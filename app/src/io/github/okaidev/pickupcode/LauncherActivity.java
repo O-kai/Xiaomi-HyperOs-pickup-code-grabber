@@ -178,6 +178,8 @@ public class LauncherActivity extends Activity {
     private UiKit.Switch notiSw, sdwSw, blurSw, netSw, reminderSw, pickupNotifySw;
     /** 取件提醒行（时间变化后要刷新副标题） */
     private LinearLayout reminderRow;
+    /** 取件码通知行（开关切换后要刷新副标题） */
+    private LinearLayout pickupNotifyRow;
     /** 「外观」行（主题/配色变化后要刷新副标题） */
     private LinearLayout appearanceRow;
     /** 「检查更新」行（自动检查开关变化后要刷新副标题） */
@@ -1974,21 +1976,21 @@ public class LauncherActivity extends Activity {
         reminderRow.setOnClickListener(v -> pickReminderTime());
         perCard.addView(reminderRow);
 
-        // v4.2.1：收件通知开关（用户要求，默认开，可手动关）。
-        // 放在「取件提醒」后面——同为通知类，前后呼应。
-        // 只管「识别到取件码后弹通知栏」；待办写入 / 内部记录 / 小组件 / 取件提醒闹钟都不受它影响。
-        // 与「通知取件提取」（notiSw，管的是从通知里读码）是两回事，文案上讲清楚避免混淆。
+        // v4.2.1：取件码通知开关（用户要求，默认开，可手动关）。
+        // 放在「取件提醒」后面——同为通知类，前后呼应。副标题按开关状态实时切一行，
+        // 跟其他开关行等高，不让两三行说明把设置页撑臃肿。
         perCard.addView(UiKit.divider(this, P));
         pickupNotifySw = new UiKit.Switch(this, P, Notifier.isEnabled(this));
         pickupNotifySw.setOnToggle(on -> {
             getSharedPreferences("dedup", MODE_PRIVATE).edit()
                     .putBoolean(Notifier.KEY_PICKUP_NOTIFY, on).apply();
-            Toast.makeText(this, on ? "已开启收件通知" : "已关闭收件通知，取件码仍会记入待办与小组件",
+            refreshPickupNotifyRow();
+            Toast.makeText(this, on ? "已开启取件码通知" : "已关闭取件码通知",
                     Toast.LENGTH_SHORT).show();
         });
-        perCard.addView(UiKit.row(this, P, R.drawable.ic_bell, "收件通知",
-                "开启：识别到取件码后在通知栏弹出\n"
-                        + "关闭：不弹通知，待办、小组件与取件提醒照常", pickupNotifySw));
+        pickupNotifyRow = UiKit.row(this, P, R.drawable.ic_bell, "取件码通知",
+                pickupNotifySub(), pickupNotifySw);
+        perCard.addView(pickupNotifyRow);
 
         // 4.0：检查更新（自动开关与手动检查合并为一行）
         perCard.addView(UiKit.divider(this, P));
@@ -4178,6 +4180,23 @@ public class LauncherActivity extends Activity {
     }
 
     /** 刷新取件提醒行的副标题与开关 */
+    /** 取件码通知开关的副标题：一行说清当前状态，与其他开关行等高 */
+    private String pickupNotifySub() {
+        return Notifier.isEnabled(this) ? "通知栏显示识别到的取件码" : "通知栏不显示识别到的取件码";
+    }
+
+    /** 开关切换后就地更新副标题（不重建整页，避免闪一下） */
+    private void refreshPickupNotifyRow() {
+        if (pickupNotifyRow == null) return;
+        try {
+            LinearLayout col = (LinearLayout) pickupNotifyRow.getChildAt(1);
+            if (col != null && col.getChildCount() >= 2) {
+                TextView sub = (TextView) col.getChildAt(1);
+                if (sub != null) sub.setText(pickupNotifySub());
+            }
+        } catch (Throwable ignored) { }
+    }
+
     private void refreshReminderRow() {
         if (reminderSw != null) reminderSw.setChecked(Reminder.isEnabled(this));
         if (reminderRow == null) return;
