@@ -307,12 +307,21 @@ public class LauncherActivity extends Activity {
         // 点击顶部的头部，就不要弹出来这个内容了；设置页依然保留。」
         // 理由很实在——那三页的标题写着功能名，点它弹版本号是纯粹的意外行为。
         View.OnClickListener verEntry = v -> {
+            // v4.2.1：设置页点名字 → 项目版本信息；首页点名字无反应（用户明确要求）。
             if (currentTab == 3) showVersionDialog();
         };
         headerTitle.setOnClickListener(verEntry);
-        // v4.2.1：版本号那一行点开「更新日志」（用户要的隐藏入口）。
-        // 标题/整行仍走 verEntry —— 那三页的标题写着功能名，点它弹版本号是意外行为。
-        headerSub.setOnClickListener(v -> showWhatsNew(false));
+        // v4.2.1 收口：更新日志**只在首页版本号位置**弹。
+        // 之前 headerSub 是全页面共用的 TextView，绑定后通知提取/高级规则/设置页点小字
+        // 都会弹更新日志——那三页的小字是功能说明，点它弹版本日志是意外行为。
+        // 现在按当前页签分派：首页→更新日志；设置页→版本信息；其余页→无反应。
+        headerSub.setOnClickListener(v -> {
+            if (currentTab == 0) {
+                showWhatsNew(false);
+            } else if (currentTab == 3) {
+                showVersionDialog();
+            }
+        });
         header.setOnClickListener(verEntry);
         page.addView(header);
 
@@ -870,12 +879,14 @@ public class LauncherActivity extends Activity {
             upgraded = pi.lastUpdateTime - pi.firstInstallTime > 60_000L;
             lastUpdateTime = pi.lastUpdateTime;
         } catch (Throwable ignored) { }
-        if (seen != 0 && seen >= cur) return;   // 这个版本已经提示过，点掉后不再出现
-
-        // v4.1.0：别没事就让人重启。
-        // 真正需要重启的只有一种情况：APK 换过了，但系统进程里跑的还是旧代码。
-        // 判断依据是 system_server 注入时写的时间戳（只在 system_server 里写）
-        // 和本次安装时间——安装之后系统进程已经加载过，就说明代码是新的，不提示。
+        // v4.2.1：升级卡的显示**只看系统状态，不看「看没看过」**。
+        // 旧逻辑有 seen >= cur 提前 return，导致用户只是点掉叉叉（没真重启）后，
+        // 卡就永久消失——本该提醒的重启被吞掉了。
+        // 新逻辑：卡是否存在只取决于「开机时间是否晚于 APK 安装时间」：
+        //   · 开机晚于安装 = 已经重启过、新代码生效 → 不显示；
+        //   · 开机早于安装 = 装完还没重启 → 每次冷启动都显示，直到用户真的重启。
+        // 叉叉只是「本次先折叠」，不代表已重启，所以不写 seen。
+        // 这套判定对以后所有「改了 system_server 代码、必须重启」的场景通用。
         if (systemHookFresh(lastUpdateTime)) {
             sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
                     .putString(KEY_SEEN_VERSION_NAME, curName).apply();
@@ -937,8 +948,9 @@ public class LauncherActivity extends Activity {
         close.setGravity(Gravity.CENTER);
         close.setPadding(dp(10), dp(8), dp(10), dp(8));
         close.setOnClickListener(v -> {
-            sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
-                    .putString(KEY_SEEN_VERSION_NAME, curName).apply();
+            // v4.2.1：叉叉只折叠本次显示，不写 seen。
+            // 只有真正重启（systemHookFresh 成立）才会清掉提醒——保证用户不会被
+            // 「点掉就永久不提醒」坑到，后续同类场景都按这个规则走。
             box.removeView(card);
         });
         card.addView(close);
@@ -2799,18 +2811,39 @@ public class LauncherActivity extends Activity {
         }).start();
     }
 
+    /** 读系统属性（反射，不依赖隐藏 API；与 Diagnostics.prop 同款写法） */
+    private static String sysProp(String key) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            return (String) sp.getMethod("get", String.class).invoke(null, key);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     private void showVersionDialog() {
         ExtractorRules r = PickupExtractor.getActiveRules();
         String counts = r == null ? "—" :
                 r.keywordAnchors.size() + " 组锚点词 / " + r.featureWords.size() + " 特征词 / "
                         + r.negativeKeywords.size() + " 负向词";
+        // v4.2.1：设备名用 marketname（Build.MODEL 只是代号，如 25102RKBEC）；
+        // HyperOS 完整版本号从 ro.build.version.incremental 读（如 OS4.0.8.0.XPMCNXM）。
+        // 这两项用户提交 bug 时最常用，给全才不用回头再问。
+        String market = sysProp("ro.product.marketname");
+        String device = (market == null || market.trim().isEmpty())
+                ? android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL : market.trim();
+        String miuiVer = sysProp("ro.miui.ui.version.name");     // 内部代号，如 V816
+        String osFull = sysProp("ro.build.version.incremental"); // 完整版本号
+        String sysLine = "小米 HyperOS " + (osFull == null || osFull.trim().isEmpty()
+                ? (miuiVer == null ? "" : miuiVer) : osFull.trim());
         String msg = "模块版本：" + appVersionLabel() + "\n"
                 + "设计：欧锴（O-kai）\n"
                 + "规则集：v" + PickupExtractor.getActiveRulesVersion() + "\n"
                 + "词表规模：" + counts + "\n"
                 + "许可协议：MIT License\n\n"
-                + "设备：" + android.os.Build.MODEL + "\n"
-                + "系统：Android " + android.os.Build.VERSION.RELEASE
+                + "设备：" + device + "\n"
+                + "系统：" + sysLine + "\n"
+                + "Android " + android.os.Build.VERSION.RELEASE
                 + " (API " + android.os.Build.VERSION.SDK_INT + ")\n"
                 + "架构：" + String.join(", ", android.os.Build.SUPPORTED_ABIS) + "\n"
                 + "写入目标：" + backendLabel();
