@@ -43,6 +43,30 @@ final class RawSources {
         return s == null || s.trim().isEmpty();
     }
 
+    /**
+     * 同一条消息的判重键：发送方 + 正文。
+     *
+     * <p>v4.2.1：多 Hook 点（短信 Provider 进程 / com.android.mms 进程）会把同一条短信
+     * 送两遍，两个进程的进程内 RECENT 各自独立挡不住；落到模块进程时两次 ingest 并发，
+     * eventHash 的「查不到就写」竞态让第二次走了同码聚合分支，于是同一个 from+text
+     * 被 add 两次（真机见 at 只差 64ms）。这里按内容判重，作为最终兜底。
+     *
+     * <p>不带 at：同一条消息转发/重收时时间戳本来就不同，带上就永远判不出重复。
+     */
+    private static String key(Item it) {
+        return (it.from == null ? "" : it.from) + "\u0000"
+                + (it.text == null ? "" : it.text);
+    }
+
+    /** 列表里是否已有同一条消息（from+text 相同） */
+    private static boolean containsSame(List<Item> items, Item it) {
+        String k = key(it);
+        for (Item x : items) {
+            if (k.equals(key(x))) return true;
+        }
+        return false;
+    }
+
     /** 追加一条来源原文，返回可直接落库的 JSON */
     static String append(String json, String type, String from, String text, long at) {
         List<Item> items = parse(json);
@@ -51,7 +75,8 @@ final class RawSources {
         it.from = from;
         it.text = text;
         it.at = at > 0 ? at : System.currentTimeMillis();
-        items.add(it);
+        // 同一条消息只留一份；并发重复进来时保留先到的时间戳
+        if (!containsSame(items, it)) items.add(it);
         try {
             JSONArray arr = new JSONArray();
             for (Item x : items) {
@@ -80,7 +105,8 @@ final class RawSources {
                 it.from = o.optString("from", "");
                 it.at = o.optLong("at", 0L);
                 it.text = o.optString("text", "");
-                out.add(it);
+                // 历史库里可能已存了重复项（并发竞态留下的），显示/复制时收敛成一条
+                if (!containsSame(out, it)) out.add(it);
             }
         } catch (Throwable ignored) { }
         return out;

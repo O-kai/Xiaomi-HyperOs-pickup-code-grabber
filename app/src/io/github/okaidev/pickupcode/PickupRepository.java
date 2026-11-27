@@ -112,8 +112,15 @@ public final class PickupRepository {
         });
     }
 
-    /** 同步写入，调用方必须是后台线程（Provider Binder / 测试线程）。 */
-    public IngestResult ingest(String sender, String body,
+    /**
+     * 同步写入，调用方必须是后台线程（Provider Binder / 测试线程）。
+     *
+     * <p>v4.2.1：加 synchronized。多条短信经不同 Hook 点（短信 Provider 进程 /
+     * com.android.mms 进程）并发进入 Provider.call，两次 ingest 同时查
+     * findByEventHash 都为 null、都走同码聚合追加来源 —— 真机见同一条短信记两次
+     * （at 只差 64ms）。加锁让「查重 → 写入/追加」原子化。
+     */
+    public synchronized IngestResult ingest(String sender, String body,
                                List<String> codes, String source, String place,
                                boolean isTest) {
         if (codes == null || codes.isEmpty()) {
