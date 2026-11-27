@@ -144,13 +144,13 @@ public class XposedEntry implements IXposedHookLoadPackage {
                         try { SmsBridge.processProviderInsert(param); } catch (Throwable t) { log("S8 err: " + t); }
                     }
                 });
-                XposedBridge.hookAllMethods(cls, "bulkInsert", new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        try { SmsBridge.processProviderBulkInsert(param); } catch (Throwable t) { log("S8b err: " + t); }
-                    }
-                });
-                log("S8 OK (" + cn + ") @" + lpparam.packageName);
+                // v4.2.1：不再 hook bulkInsert（S8b）。
+                // 正常收件一次一条，永远走不到 bulkInsert；会走它的只有云恢复 / 换机迁移 /
+                // 短信备份还原——全是历史短信。真机 11-27 账号重登触发小米云恢复，
+                // 6 分钟内 bulkInsert 灌进 799 条历史取件短信，全部被当成新件记录。
+                // 后台误杀该由用户锁后台/开自启解决，不该用「扫历史」兜底。
+                // S8（单条 insert）保留——它才是真·新短信兜底。
+                log("S8 OK (" + cn + ") @" + lpparam.packageName + " (bulkInsert disabled)");
             } catch (Throwable t) {
                 log("S8 NOT FOUND (" + cn + ") @" + lpparam.packageName + ": " + t);
             }
