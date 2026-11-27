@@ -38,8 +38,25 @@ public class Notifier {
      *   <li>每条通知各自带「已取件 <这个码>」按钮，点击也只复制这一个码。</li>
      * </ul>
      */
+    /** 收件通知开关的 prefs key；默认开（用户 2026-11-27 要求：默认弹、可手动关） */
+    public static final String KEY_PICKUP_NOTIFY = "pickup_notify";
+
+    /** 用户是否允许弹出取件码通知（默认 true；关掉后待办/内部记录/小组件照常） */
+    public static boolean isEnabled(Context ctx) {
+        if (ctx == null) return true;
+        try {
+            return ctx.getSharedPreferences("dedup", Context.MODE_PRIVATE)
+                    .getBoolean(KEY_PICKUP_NOTIFY, true);
+        } catch (Throwable t) {
+            return true;   // 读不到就按开处理，不因为 prefs 异常让用户漏通知
+        }
+    }
+
     public static void notifyCodes(Context ctx, List<String> codes, String titleExtra) {
         if (codes == null || codes.isEmpty()) return;
+        // v4.2.1：统一关断点。三个调用方（已写待办 / 仅内部记录 / 写入失败）都走这里，
+        // 关掉后不再弹通知栏，但待办、内部记录、小组件完全不受影响。
+        if (!isEnabled(ctx)) return;
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationManager nm0 = ctx.getSystemService(NotificationManager.class);

@@ -175,7 +175,7 @@ public class LauncherActivity extends Activity {
     private EditText blEdit;
 
     // ==================== 设置 ====================
-    private UiKit.Switch notiSw, sdwSw, blurSw, netSw, reminderSw;
+    private UiKit.Switch notiSw, sdwSw, blurSw, netSw, reminderSw, pickupNotifySw;
     /** 取件提醒行（时间变化后要刷新副标题） */
     private LinearLayout reminderRow;
     /** 「外观」行（主题/配色变化后要刷新副标题） */
@@ -1973,6 +1973,22 @@ public class LauncherActivity extends Activity {
                 reminderSw);
         reminderRow.setOnClickListener(v -> pickReminderTime());
         perCard.addView(reminderRow);
+
+        // v4.2.1：收件通知开关（用户要求，默认开，可手动关）。
+        // 放在「取件提醒」后面——同为通知类，前后呼应。
+        // 只管「识别到取件码后弹通知栏」；待办写入 / 内部记录 / 小组件 / 取件提醒闹钟都不受它影响。
+        // 与「通知取件提取」（notiSw，管的是从通知里读码）是两回事，文案上讲清楚避免混淆。
+        perCard.addView(UiKit.divider(this, P));
+        pickupNotifySw = new UiKit.Switch(this, P, Notifier.isEnabled(this));
+        pickupNotifySw.setOnToggle(on -> {
+            getSharedPreferences("dedup", MODE_PRIVATE).edit()
+                    .putBoolean(Notifier.KEY_PICKUP_NOTIFY, on).apply();
+            Toast.makeText(this, on ? "已开启收件通知" : "已关闭收件通知，取件码仍会记入待办与小组件",
+                    Toast.LENGTH_SHORT).show();
+        });
+        perCard.addView(UiKit.row(this, P, R.drawable.ic_bell, "收件通知",
+                "开启：识别到取件码后在通知栏弹出\n"
+                        + "关闭：不弹通知，待办、小组件与取件提醒照常", pickupNotifySw));
 
         // 4.0：检查更新（自动开关与手动检查合并为一行）
         perCard.addView(UiKit.divider(this, P));
