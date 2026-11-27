@@ -502,6 +502,49 @@ public class NotesBackend {
         return "SELECT COUNT(*) FROM todo WHERE is_finish=0 AND content" + pat + ";";
     }
 
+    /**
+     * v4.2.1：读「同一个码的未完成待办」的当前内容，供只补空缺用。
+     * 只认以「取件码 &lt;code&gt;｜」开头的行——确保只动我们自己写的待办。
+     */
+    public static String selectContentSqlOf(String b, String code) {
+        requireHonorWriter(b, "读取待办内容 SQL");
+        String pat = likeOf(code);
+        if (BACKEND_COLOROS_NOTE.equals(b)) {
+            return "SELECT text FROM rich_notes WHERE deleted=0 AND text LIKE '取件码 %'"
+                    + " AND text" + pat + " AND text NOT LIKE '%已取件%' LIMIT 1;";
+        }
+        if (BACKEND_COLOROS_TODO.equals(b)) {
+            return "SELECT content FROM Tasks WHERE deleted=0 AND finish_time IS NULL"
+                    + " AND content LIKE '取件码 %' AND content" + pat + " LIMIT 1;";
+        }
+        return "SELECT content FROM todo WHERE is_finish=0 AND content LIKE '取件码 %'"
+                + " AND content" + pat + " LIMIT 1;";
+    }
+
+    /**
+     * v4.2.1：按码更新待办内容（只补空缺后的新内容）。
+     * 三个条件同时满足才更新：未完成 + 是我们写的（取件码前缀）+ 码匹配。
+     */
+    public static String fillContentSqlOf(String b, String code, String newContent) {
+        requireHonorWriter(b, "补写待办内容 SQL");
+        String pat = likeOf(code);
+        String esc = TodoWriter.sqlEscapePub(newContent);
+        if (BACKEND_COLOROS_NOTE.equals(b)) {
+            return "UPDATE rich_notes SET text='" + esc + "', summary_content='" + esc + "',"
+                    + " update_time=strftime('%s','now')*1000"
+                    + " WHERE deleted=0 AND text LIKE '取件码 %' AND text" + pat
+                    + " AND text NOT LIKE '%已取件%';\n";
+        }
+        if (BACKEND_COLOROS_TODO.equals(b)) {
+            return "UPDATE Tasks SET content='" + esc + "', update_time=strftime('%s','now')*1000"
+                    + " WHERE deleted=0 AND finish_time IS NULL AND content LIKE '取件码 %'"
+                    + " AND content" + pat + ";\n";
+        }
+        return "UPDATE todo SET content='" + esc + "', plain_text='" + esc + "',"
+                + " last_modified_time=strftime('%s','now')*1000"
+                + " WHERE is_finish=0 AND content LIKE '取件码 %' AND content" + pat + ";\n";
+    }
+
     /** 体检用：目标表存在性/count 探针 SQL */
     public static String countProbeSql(Context ctx) { return countProbeSqlOf(detect(ctx)); }
 

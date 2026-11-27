@@ -147,6 +147,38 @@ public final class HonorWriter {
         return ok;
     }
 
+    /**
+     * v4.2.1：同码后来消息只补空缺到荣耀待办（Provider 优先）。
+     * 荣耀把内容存在 title 字段；query 出来按默认模板解析，能解析且有空缺才 update。
+     * 自定义模板/极简格式解析不出来 → TodoContentMerge 返回 unchanged → 不动。
+     */
+    public static void fillBlank(Context ctx, String backend, String code,
+                                 String source, String place) {
+        if (code == null || code.trim().isEmpty() || !Honor.hasCalendarPermission(ctx)) return;
+        Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(TASKS_URI, new String[]{"_id", "title"},
+                    "title LIKE ? AND complete=0 AND delete_flag=0",
+                    new String[]{"取件码 " + code + "%"}, null);
+            if (c == null || !c.moveToFirst()) return;
+            String oldTitle = c.getString(c.getColumnIndex("title"));
+            TodoContentMerge.Result r = TodoContentMerge.fill(oldTitle, code, source, place);
+            if (!r.changed) return;
+            ContentValues v = new ContentValues();
+            v.put("title", r.content);
+            v.put("modify_time", System.currentTimeMillis());
+            v.put("dirty", 1);
+            int n = ctx.getContentResolver().update(TASKS_URI, v,
+                    "_id=?", new String[]{String.valueOf(c.getLong(c.getColumnIndex("_id")))});
+            if (n > 0) notifyTasksChanged(ctx);
+            lastDiag = "OK（待办 Provider 补空缺 " + n + " 条）";
+        } catch (Throwable t) {
+            Log.w(TAG, "HONOR fillBlank: " + t);
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
     public static boolean markDoneWithFactory(RunnerFactory f, String code) {
         if (f == null || code == null || code.trim().isEmpty()) return false;
         for (String db : Honor.todoDbCandidates()) {

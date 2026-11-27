@@ -178,6 +178,12 @@ public class TodoWriter {
                 // 所以命中指纹后先确认目标库里还有没有**未完成**的待办，没有就照常写。
                 boolean stillThere = noTodo || activeTodoExists(ctx, todoTargets, code);
                 if (stillThere) {
+                    // v4.2.1：命中指纹后不是无脑跳过——同码后来消息带来的新信息，
+                    // 按「只补空缺」回填到已写出的系统待办（跟内部记录 mergeField 同语义）。
+                    // 只有默认模板（结构可解析）才补；自定义/极简一律不动，不猜用户格式。
+                    if (!noTodo && mode == MODE_FULL) {
+                        fillBlankInTargets(ctx, todoTargets, code, source, place);
+                    }
                     Log.i(TAG, "dedup skip: " + fingerprint);
                     if (dedupBuf.length() > 0) dedupBuf.append("; ");
                     dedupBuf.append(fingerprint);
@@ -268,6 +274,37 @@ public class TodoWriter {
             }
         }
         return false;
+    }
+
+    /**
+     * v4.2.1：同码后来消息只补空缺到系统待办（不改已有值、不改时间）。
+     *
+     * <p>每个后端独立处理：读出旧内容 → {@link TodoContentMerge#fill} 判断有没有新信息
+     * → 有才 UPDATE。自定义模板/极简模式已在调用方排除；这里再靠 merge 的解析边界兜底，
+     * 解析不出来一律不动。写入目标开关由调用方的 todoTargets 保证——关掉的后端不在这个列表里。
+     */
+    private static void fillBlankInTargets(Context ctx, java.util.List<String> targets,
+                                           String code, String source, String place) {
+        for (String t : targets) {
+            try {
+                if (NotesBackend.BACKEND_HONOR_TODO.equals(t)) {
+                    // 荣耀走 Provider：HonorWriter 按实际表结构现场拼，不用这里的通用 SQL
+                    HonorWriter.fillBlank(ctx, t, code, source, place);
+                    continue;
+                }
+                String old = runSqlForOutput(ctx, t, NotesBackend.selectContentSqlOf(t, code));
+                if (old == null || old.trim().isEmpty()) continue;
+                // sqlite3 输出可能有多行，只取第一行（SQL 已 LIMIT 1）
+                String line = old.split("\\r?\\n", 2)[0];
+                TodoContentMerge.Result r = TodoContentMerge.fill(line, code, source, place);
+                if (r.changed) {
+                    int n = runSql(ctx, t, NotesBackend.fillContentSqlOf(t, code, r.content));
+                    Log.i(TAG, "FILL BLANK: target=" + t + " code=" + code + " rows=" + n);
+                }
+            } catch (Throwable e) {
+                Log.w(TAG, "fillBlankInTargets(" + t + ") failed: " + e);
+            }
+        }
     }
 
     /** v3.1.0：去重集合读-改-写的锁（跨通道并发写入的唯一防线） */
