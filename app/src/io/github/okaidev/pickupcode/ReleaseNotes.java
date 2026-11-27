@@ -37,6 +37,20 @@ final class ReleaseNotes {
     static final String QQ_GROUP = "901543676";
 
     /**
+     * 本版是否改了 system_server / 短信 Provider 等系统进程代码、**必须重启才生效**。
+     *
+     * <p>决定「建议重启」卡的分级提醒行为：
+     * <ul>
+     *   <li>true（关键升级）：用户点掉叉叉后，下次冷启动仍会提醒——属于「重要性高、
+     *       值得多次提醒」的场景，直到用户真的重启；</li>
+     *   <li>false（一般升级）：点掉叉叉后不再显示，尊重用户的主动关闭。</li>
+     * </ul>
+     * 4.2.1 改了 SmsProvider 的 hook（去掉 bulkInsert，跑在短信进程），故为 true。
+     * 以后发版只改这一个字段，不用动提醒逻辑。
+     */
+    static final boolean NEEDS_REBOOT = true;
+
+    /**
      * 每条 = { 关键标题, 说明 }。标题单独放大加粗，说明保持正文。
      *
      * <p>当前版本 V4.2.1 的要点（随开发进度持续追加，发版前统一排版）：

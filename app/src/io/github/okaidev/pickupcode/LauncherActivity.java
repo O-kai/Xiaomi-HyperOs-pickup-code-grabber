@@ -45,6 +45,8 @@ public class LauncherActivity extends Activity {
     private static final String KEY_SEEN_VERSION_CODE = "seen_version_code";
     /** v4.0.3：上次运行过的点分版本名（只用于提示文案） */
     private static final String KEY_SEEN_VERSION_NAME = "seen_version_name";
+    /** v4.2.1：用户点掉「建议重启」叉叉的版本码（分级提醒用） */
+    private static final String KEY_REBOOT_DISMISSED = "reboot_notice_dismissed";
     private static final String KEY_SYS_DIRECT = "sys_direct_write";
     private static final String REPO_URL = "https://github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber";
     private static final String ISSUES_URL = REPO_URL + "/issues";
@@ -879,19 +881,20 @@ public class LauncherActivity extends Activity {
             upgraded = pi.lastUpdateTime - pi.firstInstallTime > 60_000L;
             lastUpdateTime = pi.lastUpdateTime;
         } catch (Throwable ignored) { }
-        // v4.2.1：升级卡的显示**只看系统状态，不看「看没看过」**。
-        // 旧逻辑有 seen >= cur 提前 return，导致用户只是点掉叉叉（没真重启）后，
-        // 卡就永久消失——本该提醒的重启被吞掉了。
-        // 新逻辑：卡是否存在只取决于「开机时间是否晚于 APK 安装时间」：
-        //   · 开机晚于安装 = 已经重启过、新代码生效 → 不显示；
-        //   · 开机早于安装 = 装完还没重启 → 每次冷启动都显示，直到用户真的重启。
-        // 叉叉只是「本次先折叠」，不代表已重启，所以不写 seen。
-        // 这套判定对以后所有「改了 system_server 代码、必须重启」的场景通用。
+        // v4.2.1 分级提醒（用户确认的方案）：
+        //   · 已重启（开机晚于安装）→ 一律不显示，并清掉 dismissed；
+        //   · 一般升级 + 用户点过叉 → 不再显示（尊重主动关闭）；
+        //   · 关键升级（NEEDS_REBOOT，改了 system_server 代码）+ 点过叉 → 仍显示
+        //     —— 属于「重要性高、值得多次提醒」的场景，副标题说明「重启后自动消失」。
+        // 「要不要反复提醒」由 ReleaseNotes.NEEDS_REBOOT 一个字段表达，以后发版只改它。
+        final int dismissed = sp.getInt(KEY_REBOOT_DISMISSED, 0);
         if (systemHookFresh(lastUpdateTime)) {
             sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
-                    .putString(KEY_SEEN_VERSION_NAME, curName).apply();
+                    .putString(KEY_SEEN_VERSION_NAME, curName)
+                    .putInt(KEY_REBOOT_DISMISSED, 0).apply();
             return;
         }
+        if (dismissed == cur && !ReleaseNotes.NEEDS_REBOOT) return;
         final boolean firstInstall = seen == 0 && !upgraded;
 
         final String head;
@@ -921,21 +924,16 @@ public class LauncherActivity extends Activity {
         t.setTypeface(null, Typeface.BOLD);
         col.addView(t);
 
-        // v4.0.6：升级提示说清"哪些已经生效、哪些还没换"。
-        // 原来只写「重启手机后新代码才会生效」，读起来像"不重启就不能用"，
-        // 实际上界面、搜索、导出、规则热更新都已经生效，只有系统进程里的解析代码没换。
-        // v4.2.0：小组件相关组件有调整（新增了导出的添加中转页），
-        // 覆盖安装后 LSPosed 里的模块状态/推荐应用可能刷新 —— 提醒去确认一遍作用域再重启。
-        // 措辞用「重新确认」，不写死「已变更」—— 代码里没有直接证据，
-        // 但用户真机上确实可能看到推荐应用列表变了。
+        // v4.2.1：升级提示说清「哪些已生效、哪些要重启才换」，措辞通用，
+        // 不再写死某一版的具体改动（之前写 4.2.0 的小组件/作用域，升到 4.2.1 就不准了）。
+        // 关键升级（NEEDS_REBOOT）多说一句「重启后这条自动消失」，
+        // 让用户理解关掉叉叉后还会再出现是设计如此，不是 bug。
         TextView sub = UiKit.text(this,
                 firstInstall
                         ? "LSPosed 要在重启后才会注入本模块；首次使用请先勾选作用域，"
                         + "尤其带「推荐应用」标记的「系统框架」那项"
-                        : "界面、搜索、规则已生效；系统进程里的解析代码要重启才换。"
-                        + "这一版小组件组件有调整，请到 LSPosed → 模块 → 取件码助手 → 作用域，"
-                        + "重新确认带「推荐应用」标记的「系统框架」等必需项都勾着，调整好再重启。"
-                        + "不重启也能用，只是新短信仍按旧逻辑认。",
+                        : "界面、搜索、规则已生效，只有短信和通知的识别代码要重启才换。"
+                        + (ReleaseNotes.NEEDS_REBOOT ? "重启后这条自动消失。" : ""),
                 11.5f, P.label);
         sub.setLineSpacing(dp(1), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -948,9 +946,10 @@ public class LauncherActivity extends Activity {
         close.setGravity(Gravity.CENTER);
         close.setPadding(dp(10), dp(8), dp(10), dp(8));
         close.setOnClickListener(v -> {
-            // v4.2.1：叉叉只折叠本次显示，不写 seen。
-            // 只有真正重启（systemHookFresh 成立）才会清掉提醒——保证用户不会被
-            // 「点掉就永久不提醒」坑到，后续同类场景都按这个规则走。
+            // v4.2.1 分级提醒：记下用户主动关闭的版本。
+            // 一般升级：下次不再显示（尊重主动关闭）；
+            // 关键升级（NEEDS_REBOOT）：仍会显示，因为这是「重要性高」的重启提醒。
+            sp.edit().putInt(KEY_REBOOT_DISMISSED, cur).apply();
             box.removeView(card);
         });
         card.addView(close);
