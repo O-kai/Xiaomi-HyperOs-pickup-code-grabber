@@ -242,6 +242,13 @@ public class SystemDirectWriter {
 
             int totalWrote = 0;
             for (String backend : targets) {
+                // 新后端依赖模块 App 的 SharedPreferences/profile（obsidian 库路径、
+                // nubia 表结构），系统进程读不到；兜底通道既不探测也不猜，直接跳过。
+                if (NotesBackend.BACKEND_NUBIA.equals(backend)
+                        || NotesBackend.BACKEND_OBSIDIAN.equals(backend)) {
+                    XposedEntry.log("SYS-WRITE skip: unsupported backend " + backend);
+                    continue;
+                }
                 String db = NotesBackend.dbPathOf(backend);
                 // v4.1.0：荣耀侧没有静态 SQL 模板（要先读表结构），走 HonorWriter 的自适应直写。
                 // 这条路本来就在「模块 App 被冻结」时才启用，直写比跨进程调 CalendarProvider 更可靠。

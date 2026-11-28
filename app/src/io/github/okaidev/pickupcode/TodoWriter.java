@@ -206,7 +206,7 @@ public class TodoWriter {
                 // 两个库各写一次；任何一个失败都算这次写入不完全成功。
                 ok = true;
                 for (String target : todoTargets) {
-                    if (!writeTodoFor(ctx, target, content, buildTitle(code, content))) {
+                    if (!writeTodoFor(ctx, target, content, buildTitle(code, content), place)) {
                         ok = false;
                     }
                 }
@@ -265,6 +265,14 @@ public class TodoWriter {
             try {
                 if (NotesBackend.BACKEND_HONOR_TODO.equals(t)) {
                     if (HonorWriter.existsAlive(ctx, t, code)) return true;
+                } else if (NotesBackend.BACKEND_OBSIDIAN.equals(t)) {
+                    String target = ObsidianBackend.targetPath(ctx);
+                    String text = target == null ? null : ObsidianStore.readText(target);
+                    if (fileHasOpenTask(text, code)) return true;
+                } else if (NotesBackend.BACKEND_NUBIA.equals(t)) {
+                    // nubia 的取件码不在 db 里（标题是「N号柜」、content 是文件名），
+                    // SQL 探针查不到，只能按候选待办的正文 XML 判。
+                    if (nubiaHasOpenItem(ctx, code)) return true;
                 } else {
                     String out = runSqlForOutput(ctx, t, NotesBackend.existsSqlOf(t, code));
                     if (out != null && out.trim().matches("\\d+") && !out.trim().equals("0")) return true;
@@ -292,6 +300,17 @@ public class TodoWriter {
                     HonorWriter.fillBlank(ctx, t, code, source, place);
                     continue;
                 }
+                // 两个 opt-in 后端不是 sqlite 目标，必须在这里分流：
+                // 走到下面的 selectContentSqlOf 会拼出一条查错误库的 SQL（Obsidian 的
+                // dbPathOf 还是空串），既补不到空缺，还会在日志里制造误导性报错。
+                if (NotesBackend.BACKEND_OBSIDIAN.equals(t)) {
+                    fillBlankObsidian(ctx, code, source, place);
+                    continue;
+                }
+                if (NotesBackend.BACKEND_NUBIA.equals(t)) {
+                    fillBlankNubia(ctx, code, source, place);
+                    continue;
+                }
                 String old = runSqlForOutput(ctx, t, NotesBackend.selectContentSqlOf(t, code));
                 if (old == null || old.trim().isEmpty()) continue;
                 // sqlite3 输出可能有多行，只取第一行（SQL 已 LIMIT 1）
@@ -307,8 +326,109 @@ public class TodoWriter {
         }
     }
 
+    /**
+     * Obsidian：同码后来消息只补空缺。
+     *
+     * <p>定位「含该码的未完成任务行」→ 正文交给 {@link TodoContentMerge#fill}
+     * → 命中且有新信息才替换那一行的正文；{@code 📅} 到期日、{@code #标签}、
+     * 缩进与复选框一律原样保留。</p>
+     */
+    private static void fillBlankObsidian(Context ctx, String code, String source, String place) {
+        String target = ObsidianBackend.targetPath(ctx);
+        if (target == null) return;
+        synchronized (ObsidianStore.writeLockFor(target)) {
+            String text = ObsidianStore.readText(target);
+            if (text == null) return;
+            ObsidianBackend.MergeResult mr =
+                    ObsidianBackend.fillBlankInText(text, code, source, place);
+            if (mr == null || !mr.changed) return;
+            ObsidianStore.Result w = ObsidianStore.writeText(target, mr.text);
+            if (w.ok) Log.i(TAG, "FILL BLANK: obsidian code=" + code);
+            else Log.w(TAG, "FILL BLANK(obsidian) 写回失败：" + w.detail);
+        }
+    }
+
+    /**
+     * nubia：同码后来消息只补空缺。
+     *
+     * <p>按候选待办逐个读正文 XML，只在「含该码的 item」上改 {@code content}；
+     * 找到第一条就写回并结束，不继续翻后面的候选。</p>
+     */
+    private static void fillBlankNubia(Context ctx, String code, String source, String place) {
+        try {
+            NubiaNotesBackend.loadProfile(ctx);
+            String query = NubiaNotesBackend.markDoneCandidateQuerySql();
+            if (query == null) return;
+            String db = NubiaNotesBackend.configuredDbPath();
+            String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db,
+                    ".timeout 5000\n" + query);
+            if (out == null) return;
+            String filesDir = NubiaNotesBackend.filesDirOf(db);
+            for (String f : NubiaNotesBackend.parseCandidateRows(out)) {
+                String xmlPath = filesDir + "/" + f;
+                synchronized (ObsidianStore.writeLockFor(xmlPath)) {
+                    String xml = ObsidianStore.readText(xmlPath);
+                    if (xml == null) continue;
+                    String merged = NubiaNotesBackend.fillBlankInXml(xml, code, source, place);
+                    if (merged == null || merged.equals(xml)) continue;
+                    ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, merged);
+                    if (w.ok) Log.i(TAG, "FILL BLANK: nubia code=" + code);
+                    else Log.w(TAG, "FILL BLANK(nubia) 写回失败：" + w.detail);
+                    return;
+                }
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "fillBlankNubia failed: " + e);
+        }
+    }
+
     /** v3.1.0：去重集合读-改-写的锁（跨通道并发写入的唯一防线） */
     private static final Object DEDUP_LOCK = new Object();
+
+    /**
+     * nubia 文件级去重：候选待办里是否还有一条承载该码、且**未勾选**的 item。
+     *
+     * <p>为什么不能用 SQL：写入侧把带柜号条目的标题精简成「N号柜」，
+     * {@code content} 列存的是 XML 文件名 —— 取件码只存在于正文 XML 的 item 里。</p>
+     */
+    private static boolean nubiaHasOpenItem(Context ctx, String code) {
+        try {
+            NubiaNotesBackend.loadProfile(ctx);
+            String query = NubiaNotesBackend.markDoneCandidateQuerySql();
+            if (query == null) return false;
+            String db = NubiaNotesBackend.configuredDbPath();
+            String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db, ".timeout 5000\n" + query);
+            if (out == null) return false;
+            String filesDir = NubiaNotesBackend.filesDirOf(db);
+            for (String f : NubiaNotesBackend.parseCandidateRows(out)) {
+                String xml = ObsidianStore.readText(filesDir + "/" + f);
+                if (xml == null) continue;
+                if (NubiaNotesBackend.xmlHasItemLike(xml, code)
+                        && NubiaNotesBackend.hasUncheckedItem(xml)) {
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "nubia dedupe 异常: " + t);
+        }
+        return false;
+    }
+
+    /**
+     * Obsidian 文件里是否还有一条**承载该取件码的未完成任务行**。
+     *
+     * <p>早先是「文件里含这个码 且 文件里有 {@code - [ ]}」，两个条件互不相干：
+     * 别的任务行 + 别处出现的码就能骗过它，于是真的新包裹会被判成「已有」而不写。</p>
+     */
+    static boolean fileHasOpenTask(String fileText, String code) {
+        if (fileText == null || code == null || code.trim().isEmpty()) return false;
+        for (String raw : fileText.split("\n")) {
+            String s = raw.trim();
+            if (!s.startsWith(ObsidianBackend.TODO.trim())) continue;
+            if (ObsidianBackend.containsCode(s, code)) return true;
+        }
+        return false;
+    }
     /**
      * v3.1.0：su + sqlite3 单次执行的超时上限。
      * 没有它，一旦 su 卡在授权弹窗就会永久挂死调用线程；而写库发生在 DEDUP_LOCK 内，
@@ -599,6 +719,24 @@ public class TodoWriter {
                     if (HonorWriter.markDone(ctx, t, code)) ok++;
                     continue;
                 }
+                // 新后端是文本/两步写入：只在自己分支做白名单校验，
+                // 不改 Xiaomi/ColorOS/Honor 既有行为。
+                if (NotesBackend.BACKEND_OBSIDIAN.equals(t)) {
+                    if (!isValidCode(code)) {
+                        Log.w(TAG, "markDone(" + t + ") rejected invalid code");
+                        continue;
+                    }
+                    if (markDoneObsidian(ctx, code)) ok++;
+                    continue;
+                }
+                if (NotesBackend.BACKEND_NUBIA.equals(t)) {
+                    if (!isValidCode(code)) {
+                        Log.w(TAG, "markDone(" + t + ") rejected invalid code");
+                        continue;
+                    }
+                    if (markDoneNubia(ctx, code)) ok++;
+                    continue;
+                }
                 if (runSql(ctx, t, NotesBackend.markDoneSqlOf(t, code)) == 0) ok++;
             } catch (Throwable e) {
                 Log.w(TAG, "markDone(" + t + ") failed: " + e);
@@ -611,10 +749,14 @@ public class TodoWriter {
      * 写入指定后端（v4.0.3 多选目标用）。
      *
      * <p>与 {@link #writeTodo} 的区别只有一处：用哪张表由 {@code backend} 决定，
-     * 不再读全局的「当前后端」。
+     * 不再读全局的「当前后端」。</p>
+     *
+     * <p>{@code place} 只有 nubia / Obsidian 用（按货柜聚合要它），
+     * 其余后端完全忽略 —— 所以没有「不带 place」的重载，
+     * 免得新后端被从一条没有地点的路径调进来、分组静默失效。</p>
      */
     private static synchronized boolean writeTodoFor(Context ctx, String backend,
-                                                     String content, String title) {
+                                                     String content, String title, String place) {
         // v4.1.0：荣耀侧先走 CalendarProvider、失败再按表结构直写，逻辑在 HonorWriter 里
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {
             boolean ok = HonorWriter.write(ctx, backend, content, title);
@@ -622,8 +764,320 @@ public class TodoWriter {
             else lastWriteDiag = "荣耀写入失败：" + HonorWriter.getLastDiag();
             return ok;
         }
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return writeObsidian(ctx, content, place);
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return writeNubia(ctx, content, place);
         String sql = ".timeout 5000\n" + NotesBackend.insertSqlOf(backend, content, title);
         return runSql(ctx, backend, sql) == 0;
+    }
+
+    /** 取件码入参白名单（新增后端在做文件/SQL 拼接前的统一防线） */
+    public static boolean isValidCode(String s) {
+        if (s == null) return false;
+        String c = s.trim();
+        return c.length() >= 3 && c.length() <= 20 && c.matches("[A-Za-z0-9-]{3,20}");
+    }
+
+    // ==================== 新增后端：Obsidian / nubia（opt-in） ====================
+
+    /**
+     * Obsidian：往配置好的 .md 文件写一条 Markdown 任务行。
+     *
+     * <p>整段「读→purge/分组/判重→写回」按目标路径持锁，避免两条短信并发时
+     * 后写者用旧快照覆盖前一条。readText 返回 null 且文件确实存在时直接失败，
+     * 防止把用户的真实笔记当成空文件覆盖（上游写入的安全铁律）。</p>
+     */
+    private static boolean writeObsidian(Context ctx, String content, String place) {
+        if (!ObsidianBackend.isConfigured(ctx)) {
+            lastWriteDiag = "未配置 Obsidian 库路径：" + ObsidianBackend.describe(ctx);
+            Log.e(TAG, "obsidian not configured: " + ObsidianBackend.describe(ctx));
+            return false;
+        }
+        String target = ObsidianBackend.targetPath(ctx);
+        if (target == null) {
+            lastWriteDiag = "Obsidian 目标路径校验未通过：" + ObsidianBackend.describe(ctx);
+            return false;
+        }
+        // 配置读取统一走 ObsidianBackend 的三个 getter，默认值与设置页保持一致
+        String tags = ObsidianBackend.tagsOf(ctx);
+        String line = ObsidianBackend.buildTaskLine(content,
+                ObsidianBackend.emojiOf(ctx),
+                ObsidianBackend.dueEnabled(ctx) ? ObsidianBackend.dueTomorrow() : "",
+                tags);
+        synchronized (ObsidianStore.writeLockFor(target)) {
+            String existing = ObsidianStore.readText(target);
+            if (ObsidianBackend.mustRefuseWrite(existing, ObsidianStore.fileExists(target))) {
+                lastWriteDiag = "Obsidian 文件存在但读取失败，为防数据丢失已跳过：" + target;
+                Log.e(TAG, "TODO SKIP(obsidian): 读取失败，拒绝写入 " + target);
+                Notifier.notifyWriteFailed(ctx, "Obsidian 笔记读取失败（已防误删，未写入）");
+                return false;
+            }
+            // 清理已完成项：只删本模块写的行，且「每日笔记」模式下不做 ——
+            // 那种模式的目标是用户当天的日记，里面的 - [x] 是用户自己的事。
+            if (existing != null && !ObsidianBackend.dailyMode(ctx)
+                    && (existing.contains("- [x]") || existing.contains("- [X]"))) {
+                ObsidianBackend.PurgeResult pr = ObsidianBackend.purgeDone(existing, tags);
+                if (pr.changed) {
+                    // 覆盖写之前留一份 .bak：清理是不可逆操作
+                    ObsidianStore.backup(target);
+                    ObsidianStore.Result w = ObsidianStore.writeText(target, pr.text);
+                    if (w.ok) existing = pr.text;
+                    else Log.w(TAG, "obsidian purgeDone 失败（不影响追加）: " + w.detail);
+                }
+            }
+            if (existing != null && containsSameCode(existing, content)) {
+                lastWriteDiag = "OK（Obsidian → 文件里已有该取件码，跳过）" + target;
+                return true;
+            }
+            String locker = ObsidianBackend.extractLockerLabel(place);
+            if (!locker.isEmpty()) {
+                ObsidianBackend.GroupResult g = ObsidianBackend.groupTask(existing, locker, line);
+                if (g.alreadyExisted) {
+                    lastWriteDiag = "OK（Obsidian → " + locker + " 下已有该取件码）";
+                    return true;
+                }
+                if (g.inserted) {
+                    boolean needHead = existing == null || existing.trim().isEmpty();
+                    String body = needHead ? ObsidianBackend.fileHeader() + g.text : g.text;
+                    ObsidianStore.Result w = ObsidianStore.writeText(target, body);
+                    lastWriteDiag = w.ok ? "OK（Obsidian → " + locker + " → " + target + "）"
+                            : "Obsidian 分组写入失败：" + w.detail;
+                    return w.ok;
+                }
+            }
+            boolean needHead = existing == null || existing.trim().isEmpty();
+            ObsidianStore.Result r = ObsidianStore.appendText(ctx, target, line + "\n",
+                    needHead ? ObsidianBackend.fileHeader() : "");
+            lastWriteDiag = r.ok ? "OK（Obsidian → " + r.detail + "）"
+                    : "Obsidian 写入失败：" + r.detail;
+            return r.ok;
+        }
+    }
+
+    /** 文件里是否已有一条承载同一个取件码的任务行（按码而非整行比对，时间戳会变） */
+    static boolean containsSameCode(String fileText, String content) {
+        if (fileText == null || content == null || content.trim().isEmpty()) return false;
+        String code = ObsidianBackend.firstCode(content);
+        for (String raw : fileText.split("\n")) {
+            String s = raw.trim();
+            if (!(s.startsWith(ObsidianBackend.TODO.trim()) || s.startsWith(ObsidianBackend.DONE.trim()))) {
+                continue;
+            }
+            // 按「带边界的取件码」比对：4-9626 是 16-4-9626 的子串，
+            // 用 contains 会把新包裹判成「已存在」而根本不写。
+            if (code.isEmpty() ? s.contains(content.trim()) : ObsidianBackend.containsCode(s, code)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** nubia：先写正文 XML，成功后再插 db 行；group/cleanup 失败不影响主写入 */
+    private static boolean writeNubia(Context ctx, String content, String place) {
+        NubiaNotesBackend.Discovery d = NubiaNotesBackend.loadProfile(ctx);
+        if (d == null || !d.usable()) {
+            lastWriteDiag = "nubia 记事本库未就绪：" + (d == null ? "profile 为空" : d.problem);
+            Log.e(TAG, "nubia not ready: " + lastWriteDiag);
+            return false;
+        }
+        // 还没有用户确认过的 profile：用内置已确认 profile 并落盘一次，之后不再运行时探测。
+        if (d.dbPath == null || !d.dbPath.equals(NubiaNotesBackend.primaryDbPath())) {
+            NubiaNotesBackend.Discovery known = NubiaNotesBackend.knownProfile(ctx);
+            if (known == null || !known.usable()) {
+                lastWriteDiag = "nubia 内置 profile 不可用";
+                return false;
+            }
+            NubiaNotesBackend.saveProfile(ctx, known);
+            d = known;
+        }
+        cleanupDoneNubia(ctx);
+        String locker = ObsidianBackend.extractLockerLabel(place);
+        String title = locker.isEmpty() ? content : locker;
+        if (!locker.isEmpty() && appendToExistingNubiaGroup(ctx, d, locker, content)) return true;
+        NubiaNotesBackend.WritePlan plan = NubiaNotesBackend.buildWrite(
+                content, title, NubiaNotesBackend.TodoConfig.todoPinned());
+        if (plan == null) {
+            lastWriteDiag = "nubia：写入方案构建失败（内部错误）";
+            return false;
+        }
+        String xmlPath = plan.xmlAbsPath(d.dbPath);
+        String xmlCmd = NubiaNotesBackend.xmlWriteCommand(xmlPath, plan.xmlContent);
+        if (xmlCmd == null) {
+            lastWriteDiag = "nubia：正文 XML 编码失败（内部错误）";
+            return false;
+        }
+        String[] xr = ObsidianStore.runShell(xmlCmd);
+        boolean xmlOk = xr != null && xr[0] != null && xr[0].contains(NubiaNotesBackend.OBS_MARK);
+        if (!xmlOk) {
+            lastWriteDiag = "nubia：写正文 XML 失败 → " + xmlPath
+                    + (xr == null ? "（无返回）" : " " + tail(xr[1] == null ? "" : xr[1], 160));
+            return false;
+        }
+        boolean ok = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
+                ".timeout 5000\n" + plan.sql) != null;
+        lastWriteDiag = ok ? "OK（nubia 待办 → " + d.dbPath + " + " + plan.xmlFileName + "）"
+                : "nubia：db 插入失败（正文 XML 已写入 " + xmlPath + "）";
+        return ok;
+    }
+
+    /**
+     * nubia 按货柜聚合：同柜的快递追加进已有待办的 XML item 列表。
+     *
+     * <p>候选可能有多条（同柜的历史待办）。必须挑一条**还没整条完成**的：
+     * 完成状态只在正文 XML 里，SQL 筛不出来；往一条已完成的待办里追加，
+     * 新包裹会挂在一个「已完成」的标题下面，用户根本看不到。</p>
+     */
+    private static boolean appendToExistingNubiaGroup(Context ctx, NubiaNotesBackend.Discovery d,
+                                                      String locker, String itemText) {
+        try {
+            String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
+                    ".timeout 5000\n" + NubiaNotesBackend.findGroupQuerySql(locker));
+            if (out == null) return false;
+            java.util.List<String[]> rows = NubiaNotesBackend.parseCleanupRows(out);
+            if (rows.isEmpty()) return false;
+            String filesDir = NubiaNotesBackend.filesDirOf(d.dbPath);
+            for (String[] row : rows) {
+                String xmlPath = filesDir + "/" + row[1];
+                synchronized (ObsidianStore.writeLockFor(xmlPath)) {
+                    String xml = ObsidianStore.readText(xmlPath);
+                    if (xml == null) continue;
+                    // 整条已完成 → 不能往里塞，换下一条候选（都没有就新建）
+                    if (NubiaNotesBackend.allItemsChecked(xml)) continue;
+                    if (NubiaNotesBackend.xmlHasItemLike(xml, itemText)) {
+                        lastWriteDiag = "OK（nubia → " + locker + " 已有该条目）";
+                        return true;
+                    }
+                    String merged = NubiaNotesBackend.addItemToXml(xml, itemText);
+                    if (merged == null) continue;
+                    ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, merged);
+                    if (!w.ok) {
+                        Log.w(TAG, "nubia group: 写回失败，改为新建。" + w.detail);
+                        return false;
+                    }
+                    runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
+                            ".timeout 5000\nUPDATE notes SET modify=1,"
+                                    + " modified=strftime('%s','now')*1000 WHERE _id=" + row[0] + ";\n");
+                    lastWriteDiag = "OK（nubia 追加到同柜待办「" + locker + "」→ " + row[1] + "）";
+                    return true;
+                }
+            }
+            return false;
+        } catch (Throwable t) {
+            Log.w(TAG, "nubia group 异常（改为新建）: " + t);
+            return false;
+        }
+    }
+
+    /**
+     * nubia 清理已完成条目：SQL 只查出**本模块写的**候选，逐条读 XML 判「全部 item 都已勾选」，
+     * 再**软删除**（{@code deleted=1}）。
+     *
+     * <p>相比早先的实现有三处收紧：</p>
+     * <ol>
+     *   <li>归属判据不再用「标题里含某中文词」，见 {@link NubiaNotesBackend#cleanupDoneQuerySql}；</li>
+     *   <li>必须所有 item 都勾选才算完成（只勾了其中一个包裹时不能整条删掉）；</li>
+     *   <li>软删除 + 保留正文 XML：应用自己就是软删，且这样还能恢复。
+     *       硬 DELETE + {@code rm} 一旦判错就彻底没了。</li>
+     * </ol>
+     */
+    private static void cleanupDoneNubia(Context ctx) {
+        try {
+            String db = NubiaNotesBackend.configuredDbPath();
+            if (db == null || db.isEmpty()) return;
+            String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db,
+                    ".timeout 5000\n" + NubiaNotesBackend.cleanupDoneQuerySql());
+            if (out == null) return;
+            java.util.List<String[]> rows = NubiaNotesBackend.parseCleanupRows(out);
+            if (rows.isEmpty()) return;
+            // filesDir 必须由**同一个** db 路径推出来（早先这里用的是内置 primaryDbPath，
+            // 换机型/换包名时会读到别的目录）
+            String filesDir = NubiaNotesBackend.filesDirOf(db);
+            java.util.List<String> ids = new ArrayList<String>();
+            for (String[] row : rows) {
+                String xml = ObsidianStore.readText(filesDir + "/" + row[1]);
+                if (xml != null && NubiaNotesBackend.allItemsChecked(xml)) {
+                    ids.add(row[0]);
+                }
+            }
+            if (ids.isEmpty()) return;
+            String del = NubiaNotesBackend.softDeleteSql(ids);
+            if (del != null) {
+                runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db, ".timeout 5000\n" + del);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "nubia cleanupDone 异常（不影响本次写入）: " + t);
+        }
+    }
+
+    /**
+     * nubia 已取件。
+     *
+     * <p>不能按标题找取件码：带柜号的待办标题是「N号柜」，码只存在于正文 XML 的 item 里。
+     * 所以先按 {@code classify=-10000 + content LIKE '%.xml'} 取候选，再逐个读 XML
+     * 在 Java 侧按 item 匹配，命中后**只把那一个 item** 置为已勾选；
+     * 只有当整条都勾完时才把 {@code todo_title_checked} 置 1。</p>
+     */
+    private static boolean markDoneNubia(Context ctx, String code) {
+        NubiaNotesBackend.loadProfile(ctx);
+        String query = NubiaNotesBackend.markDoneCandidateQuerySql();
+        if (query == null) {
+            lastWriteDiag = "nubia：库未就绪，无法标记已取件";
+            return false;
+        }
+        String db = NubiaNotesBackend.configuredDbPath();
+        String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db,
+                ".timeout 5000\n" + query);
+        if (out == null) {
+            lastWriteDiag = "nubia 已取件：查询没跑起来（su/sqlite3 不可用）";
+            return false;
+        }
+        java.util.List<String> files = NubiaNotesBackend.parseCandidateRows(out);
+        String filesDir = NubiaNotesBackend.filesDirOf(db);
+        for (String fileName : files) {
+            String xmlPath = filesDir + "/" + fileName;
+            synchronized (ObsidianStore.writeLockFor(xmlPath)) {
+                String xml = ObsidianStore.readText(xmlPath);
+                if (xml == null) continue;
+                if (!NubiaNotesBackend.xmlHasItemLike(xml, code)) continue;
+                String done = NubiaNotesBackend.markItemChecked(xml, code);
+                if (done == null) continue;
+                if (done.equals(xml)) {
+                    lastWriteDiag = "OK（nubia：该包裹已是已完成状态）";
+                    return true;
+                }
+                ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, done);
+                lastWriteDiag = w.ok ? "OK（nubia 已取件：只勾选该包裹，其余不动）"
+                        : "nubia 已取件写入失败：" + w.detail;
+                return w.ok;
+            }
+        }
+        // 找不到不是「成功」：让上层如实显示失败，否则用户以为已经标记了
+        lastWriteDiag = "nubia 已取件：没找到含该取件码的待办（" + code + "）";
+        return false;
+    }
+
+    /** Obsidian 已取件：把对应任务行的 - [ ] 改成 - [x] */
+    private static boolean markDoneObsidian(Context ctx, String code) {
+        String target = ObsidianBackend.targetPath(ctx);
+        if (target == null) {
+            lastWriteDiag = "Obsidian 目标路径不可用，无法标记已取件";
+            return false;
+        }
+        synchronized (ObsidianStore.writeLockFor(target)) {
+            String text = ObsidianStore.readText(target);
+            if (text == null) {
+                lastWriteDiag = "读取 Obsidian 文件失败：" + target;
+                return false;
+            }
+            ObsidianBackend.ChangeResult cr = ObsidianBackend.markDoneInText(text, code);
+            if (!cr.changed) {
+                lastWriteDiag = "OK（Obsidian：文件里没有该码的未完成任务行）";
+                return true;
+            }
+            ObsidianStore.Result w = ObsidianStore.writeText(target, cr.text);
+            lastWriteDiag = w.ok ? "OK（Obsidian：- [ ] → - [x]）"
+                    : "Obsidian 已取件写入失败：" + w.detail;
+            return w.ok;
+        }
     }
 
     /**

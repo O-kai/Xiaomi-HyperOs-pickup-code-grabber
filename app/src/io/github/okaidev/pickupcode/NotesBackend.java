@@ -38,10 +38,18 @@ public class NotesBackend {
     public static final String PKG_XIAOMI = "com.miui.notes";
     public static final String PKG_COLOROS_NOTE = "com.coloros.note";
     public static final String PKG_COLOROS_CALENDAR = "com.coloros.calendar";
+    /** nubia 记事本（写入由 {@link NubiaNotesBackend} 完成） */
+    public static final String PKG_NUBIA = "cn.nubia.notepad.preset";
+    /** Obsidian 官方包名（「查看待办」跳转用；写入是 Markdown 文件） */
+    public static final String PKG_OBSIDIAN = "md.obsidian";
 
     public static final String BACKEND_XIAOMI = "xiaomi";
     public static final String BACKEND_COLOROS_TODO = "coloros_todo";
     public static final String BACKEND_COLOROS_NOTE = "coloros_note";
+    /** nubia/红魔 记事本：opt-in 后端，配置由 {@link NubiaNotesBackend} 管理 */
+    public static final String BACKEND_NUBIA = "nubia_notes";
+    /** Obsidian 库 Markdown 任务：opt-in 后端，路径由 {@link ObsidianBackend} 管理 */
+    public static final String BACKEND_OBSIDIAN = "obsidian";
 
     /**
      * 荣耀 MagicOS 的日历待办（v4.1.0）。
@@ -211,6 +219,10 @@ public class NotesBackend {
             l.add(BACKEND_COLOROS_TODO);
             l.add(BACKEND_COLOROS_NOTE);
         }
+        // v4.2.0+：两个新后端始终可选，但只追加在现有目标之后，绝不自动选中；
+        // systemDefaultTodo()/propsBackend()/resolveByPackage() 都保持不变。
+        l.add(BACKEND_NUBIA);
+        l.add(BACKEND_OBSIDIAN);
         return l;
     }
 
@@ -267,7 +279,8 @@ public class NotesBackend {
             if (BACKEND_WIDGET_ONLY.equals(old)) {
                 migrated.add(TARGET_WIDGET);
             } else if (BACKEND_XIAOMI.equals(old) || BACKEND_COLOROS_TODO.equals(old)
-                    || BACKEND_COLOROS_NOTE.equals(old) || BACKEND_HONOR_TODO.equals(old)) {
+                    || BACKEND_COLOROS_NOTE.equals(old) || BACKEND_HONOR_TODO.equals(old)
+                    || BACKEND_NUBIA.equals(old) || BACKEND_OBSIDIAN.equals(old)) {
                 migrated.add(old);
                 migrated.add(TARGET_WIDGET);
             } else {
@@ -301,7 +314,9 @@ public class NotesBackend {
             if (t == null || t.trim().isEmpty()) continue;
             if (TARGET_WIDGET.equals(t)) {
                 out.add(TARGET_LOCAL);
-            } else if (TARGET_LOCAL.equals(t) || avail.contains(t)) {
+            } else if (TARGET_LOCAL.equals(t) || BACKEND_NUBIA.equals(t)
+                    || BACKEND_OBSIDIAN.equals(t) || avail.contains(t)) {
+                // 两个新后端始终合法（即使某些 ROM 上 avail 尚未枚举到也保留用户勾选）
                 out.add(t);
             }
         }
@@ -365,6 +380,8 @@ public class NotesBackend {
 
     public static String targetPkgOf(String b) {
         if (BACKEND_WIDGET_ONLY.equals(b)) return RuntimePaths.PKG;   // 旧值：只写小组件时回本 App
+        if (BACKEND_OBSIDIAN.equals(b)) return PKG_OBSIDIAN;
+        if (BACKEND_NUBIA.equals(b)) return PKG_NUBIA;
         if (BACKEND_HONOR_TODO.equals(b)) return Honor.PKG_CALENDAR;
         if (BACKEND_COLOROS_NOTE.equals(b)) return PKG_COLOROS_NOTE;
         if (b != null && b.startsWith("coloros")) return PKG_COLOROS_CALENDAR;
@@ -375,6 +392,13 @@ public class NotesBackend {
     public static String dbPath(Context ctx) { return dbPathOf(detect(ctx)); }
 
     public static String dbPathOf(String b) {
+        if (BACKEND_OBSIDIAN.equals(b)) {
+            // Obsidian 不是数据库后端（目标是 .md 文件），返回空串避免拼出畸形命令
+            return "";
+        }
+        if (BACKEND_NUBIA.equals(b)) {
+            return NubiaNotesBackend.primaryDbPath();
+        }
         if (BACKEND_HONOR_TODO.equals(b)) {
             // 真机侦察：荣耀的待办在独立的 task.db（calendar.db 是日历事件库）
             return Honor.DB_TASK;
@@ -406,6 +430,10 @@ public class NotesBackend {
     }
 
     public static String insertSqlOf(String b, String content, String title) {
+        // 新后端不走 NotesBackend 的 sqlite3 模板：Obsidian 是文本文件；
+        // nubia 的 SQL 由 NubiaNotesBackend.buildWrite() 按已确认 profile 生成。
+        // 返回 null 而不是落到小米 todo 表，避免调用方拼出打错库的 SQL。
+        if (BACKEND_NUBIA.equals(b) || BACKEND_OBSIDIAN.equals(b)) return null;
         requireHonorWriter(b, "新增待办 SQL");
         String esc = TodoWriter.sqlEscapePub(content);
         String now = "(strftime('%s','now')*1000)";
@@ -473,6 +501,8 @@ public class NotesBackend {
     public static String markDoneSql(Context ctx, String code) { return markDoneSqlOf(detect(ctx), code); }
 
     public static String markDoneSqlOf(String b, String code) {
+        // nubia 的完成态在正文 XML；Obsidian 是 Markdown 复选框，都不走本类 SQL。
+        if (BACKEND_NUBIA.equals(b) || BACKEND_OBSIDIAN.equals(b)) return null;
         requireHonorWriter(b, "标记完成 SQL");
         String pat = likeOf(code);
         if (BACKEND_COLOROS_NOTE.equals(b)) {
@@ -493,6 +523,13 @@ public class NotesBackend {
 
     /** 体检/兜底用：目标表里是否已存在包含 code 的未完成待办（进程外去重） */
     public static String existsSqlOf(String b, String code) {
+        if (BACKEND_OBSIDIAN.equals(b)) return null;        // 文本后端，文件级去重由 TodoWriter 做
+        if (BACKEND_NUBIA.equals(b)) {
+            // nubia 的取件码不在 db 的任何列里（标题是「N号柜」、content 是 XML 文件名），
+            // SQL 探针查不到 → 返回 null，由 TodoWriter 按正文 XML 做文件级去重。
+            // 调用方拿到 null 时必须走保守分支，不要拼进 shell 命令。
+            return null;
+        }
         requireHonorWriter(b, "去重查询");
         String pat = likeOf(code);
         if (BACKEND_COLOROS_TODO.equals(b)) {
@@ -553,6 +590,11 @@ public class NotesBackend {
     public static String countProbeSql(Context ctx) { return countProbeSqlOf(detect(ctx)); }
 
     public static String countProbeSqlOf(String b) {
+        if (BACKEND_OBSIDIAN.equals(b)) return null;        // 文本后端，无 count 探针
+        if (BACKEND_NUBIA.equals(b)) {
+            // 可能为 null（profile 未加载）：调用方不得把 null 拼进 shell 命令
+            return NubiaNotesBackend.countProbeSqlOfConfigured();
+        }
         if (BACKEND_HONOR_TODO.equals(b)) {
             // 荣耀的表名不固定（Tasks / task / todo…），通用 count 探针给不出准确条数。
             // 体检里荣耀走 Diagnostics.checkHonorDb 单独探测，这里只是给「不该走到」的调用方
@@ -583,6 +625,8 @@ public class NotesBackend {
     public static String targetAppName(Context ctx) { return targetAppNameOf(detect(ctx)); }
 
     public static String targetAppNameOf(String b) {
+        if (BACKEND_OBSIDIAN.equals(b)) return "Obsidian 库（Markdown 任务）";
+        if (BACKEND_NUBIA.equals(b)) return "nubia 记事本";
         if (BACKEND_HONOR_TODO.equals(b)) {
             return "荣耀日历待办（" + Honor.PKG_CALENDAR_PROVIDER + "）";
         }

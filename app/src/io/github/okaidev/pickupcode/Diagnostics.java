@@ -198,6 +198,15 @@ public class Diagnostics {
         out.add(su);
         out.add(checkScope(ctx, su.ok));                    // v2.2.0：作用域精确比对
         out.add(checkNotification(ctx));                    // v2.2.0：通知权限
+        // 新增后端（Obsidian 文件 / nubia XML）按「用户勾选的待办目标」逐项体检。
+        // 这一步只做后端选择，不执行 su：即使 root 不可用，也能说清「目标选了什么、
+        // 配置在哪一步断掉」（例如 Obsidian 未填库路径、nubia 未侦察）。
+        java.util.List<String> selected = new ArrayList<>();
+        try {
+            for (String t : NotesBackend.todoTargets(ctx)) {
+                if (t != null && !t.trim().isEmpty()) selected.add(t.trim());
+            }
+        } catch (Throwable ignored) { }
         if (su.ok) {
             out.add(checkSqlite3());
             out.add(checkNotesDb(ctx));
@@ -219,7 +228,104 @@ public class Diagnostics {
             out.add(new Check("待办库访问", false, "需要先有 root 才能检测（见上一项）"));
             out.add(new Check("配置快照", false, "需要先有 root 才能检测（见上一项）"));
         }
+        // 新后端单独成项：Obsidian 不需要 sqlite3，绝不能因为上面的 sqlite3 失败就判它不可用；
+        // nubia 的「已取件」是改 XML，不是 SQL，所以这里只探库是否可读，不复用 checkNotesDb。
+        for (String b : selected) {
+            if (NotesBackend.BACKEND_OBSIDIAN.equals(b)) {
+                out.add(checkObsidianVault(ctx));
+            } else if (NotesBackend.BACKEND_NUBIA.equals(b)) {
+                out.add(checkNubiaDb(ctx));
+            }
+        }
         return out;
+    }
+
+    /**
+     * Obsidian 库体检（按选中目标逐项执行）。
+     *
+     * <p>与 checkNotesDb 的关键区别：本项<b>不检查 sqlite3</b>——目标文件是库目录里的 .md，
+     * sqlite3 不存在也照写。文件读写全部走 {@link ObsidianStore#probe}，不在这里另开一条
+     * root 执行通道（与 nubia 正文 XML 共用同一套 su 实现）。</p>
+     */
+    private static Check checkObsidianVault(Context ctx) {
+        String title = "Obsidian 库访问";
+        if (!ObsidianBackend.isConfigured(ctx)) {
+            return new Check(title, false,
+                    ObsidianBackend.describe(ctx)
+                            + "。先在设置页选库根目录 / 文件名，再点「重新体检」");
+        }
+        String path = ObsidianBackend.targetPath(ctx);
+        if (path == null || path.isEmpty()) {
+            return new Check(title, false, ObsidianBackend.describe(ctx));
+        }
+        ObsidianStore.Result probe;
+        try {
+            probe = ObsidianStore.probe(ObsidianBackend.vaultPath(ctx));
+        } catch (Throwable t) {
+            return new Check(title, false, "探测异常：" + tail(String.valueOf(t), 140));
+        }
+        String head = "目标文件：" + path + "。";
+        if (probe == null || !probe.ok) {
+            return new Check(title, false, head + (probe == null ? "探测无返回" : probe.detail));
+        }
+        String detail = probe.detail;
+        boolean readable = detail.contains("目录存在 ✓");
+        boolean writable = detail.contains("可写 ✓");
+        return new Check(title, true,
+                head + "可读=" + (readable ? "是" : "未知") + " / 可写="
+                        + (writable ? "是" : "未知（root 直写通常仍可成功）")
+                        + "。" + detail
+                        + "。sqlite3 与本后端无关，不需要部署");
+    }
+
+    /**
+     * nubia 记事本库体检（按选中目标逐项执行）。
+     *
+     * <p>沿用 checkNotesDb 的输出字段（cmd / exit / stdout / stderr），便于用户把整段
+     * 复制给开发者；但只读探测，不写任何文件。若用户还没在设置页侦察并确认 profile，
+     * 给出一句可操作的中文指引，而不是抛一个空路径让 sqlite3 报「no such table」。</p>
+     */
+    private static Check checkNubiaDb(Context ctx) {
+        String title = "nubia 记事本库访问";
+        // 体检也要先把 profile 装进本进程缓存，否则 *OfConfigured 永远是 null，
+        // 会误报成「还没保存可用的配置」（用户明明已经配好了）。
+        NubiaNotesBackend.loadProfile(ctx);
+        String db = NubiaNotesBackend.primaryDbPath();
+        String configured = NubiaNotesBackend.configuredDbPath();
+        if (configured != null && !configured.trim().isEmpty()) db = configured;
+        String sql = NubiaNotesBackend.countProbeSqlOfConfigured();
+        if (sql == null || sql.trim().isEmpty()) {
+            return new Check(title, false,
+                    "cmd=(未生成：profile 不可用) exit=N/A stdout=(空) stderr=(空)\n"
+                            + "还没保存可用的 nubia 记事本配置 → "
+                            + "先在设置页侦察并确认 nubia 记事本配置，再重新体检。"
+                            + "（不猜库路径，避免写错库）");
+        }
+        String cmd = LD() + " " + SQLITE + " " + db + " '" + sql + "' 2>&1; echo " + PROBE_MARK;
+        String[] r = suExecPublic(cmd, 15);
+        String out = stdoutOf(r).replace(PROBE_MARK, "").trim();
+        String err = nz(r == null ? null : r[1]).trim();
+        String third = nz(r == null ? null : r[2]).trim();
+        String exit = hasMark(r) ? (out.matches("\\d+") ? "0" : "1") : "N/A";
+        String fields = "cmd=" + cmd + " exit=" + exit
+                + " stdout=" + (out.isEmpty() ? "(空)" : out)
+                + " stderr=" + (err.isEmpty() ? (third.isEmpty() ? "(空)" : third) : err);
+        if (!hasMark(r)) {
+            return new Check(title, false, fields + "\nroot 命令没跑起来：" + tail(suErr(r), 140));
+        }
+        if (out.matches("\\d+")) {
+            return new Check(title, true, fields + "\nnotes 表可读，当前 " + out + " 条 ✓");
+        }
+        if (out.contains("unable to open") || err.contains("unable to open")) {
+            return new Check(title, false,
+                    fields + "\n打不开库（权限不足或路径不对）→ "
+                            + "先在设置页侦察并确认 nubia 记事本配置");
+        }
+        if (out.contains("no such table") || err.contains("no such table")) {
+            return new Check(title, false,
+                    fields + "\n库里没有目标表 → 先在设置页侦察并确认 nubia 记事本配置");
+        }
+        return new Check(title, false, fields + "\n探测失败：" + tail(out + " " + err, 140));
     }
 
     /**
@@ -468,6 +574,17 @@ public class Diagnostics {
         // 通用分支的「一个路径 + 一个表名」模型套不上，单独一条探测。
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {
             return checkHonorDb(ctx, backend);
+        }
+        // 两个 opt-in 后端不是 sqlite 目标，必须在这里早退：
+        //  · Obsidian 的 dbPathOf 返回空串 → 命令退化成 `sqlite3 '…'`（内存库），
+        //    必然报 no such table，把配好的后端误判成红的；
+        //  · nubia 的库是 notes 表，用通用分支的 `todo` 表名探测同样必然失败。
+        // 它们各自的体检在 checkObsidianVault / checkNubiaDb 里，这里不该再报一条。
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)
+                || NotesBackend.BACKEND_NUBIA.equals(backend)) {
+            return new Check("待办库访问", true,
+                    "当前主目标是「" + NotesBackend.targetAppNameOf(backend)
+                            + "」，不走 sqlite3；本项对其不适用（见下方该项体检）");
         }
         String table = NotesBackend.BACKEND_COLOROS_TODO.equals(backend) ? "Tasks"
                 : NotesBackend.BACKEND_COLOROS_NOTE.equals(backend) ? "rich_notes" : "todo";

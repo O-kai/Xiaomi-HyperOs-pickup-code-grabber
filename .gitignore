@@ -65,3 +65,7 @@ tools/_del.py
 docs/COOLAPK-发布用-*.txt
 docs/COOLAPK-[0-9]*.md
 docs/COOLAPK-*-评论回复.md
+
+# ---------- Python 测试缓存（跑 obsidian_shell_test.py 等会生成）----------
+__pycache__/
+*.pyc

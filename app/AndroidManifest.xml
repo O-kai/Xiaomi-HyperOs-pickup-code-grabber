@@ -25,6 +25,9 @@
         <package android:name="com.hihonor.calendar" />
         <package android:name="com.hihonor.mms" />
         <package android:name="com.hihonor.notepad" />
+        <!-- 可选后端的目标 App（包可见性，Android 11+） -->
+        <package android:name="md.obsidian" />
+        <package android:name="cn.nubia.notepad.preset" />
 
         <!--
           v4.4：允许看到「有桌面入口」的应用。
