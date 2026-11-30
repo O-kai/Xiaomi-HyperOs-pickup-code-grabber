@@ -2,7 +2,6 @@ import io.github.okaidev.pickupcode.AppLabels;
 import io.github.okaidev.pickupcode.NotesFormat;
 import io.github.okaidev.pickupcode.PaletteMath;
 import io.github.okaidev.pickupcode.PureColor;
-import io.github.okaidev.pickupcode.ReminderSchedule;
 
 import java.util.Calendar;
 import java.util.TimeZone;
@@ -11,10 +10,10 @@ import java.util.TimeZone;
  * 4.0 新增功能的离线单测。
  *
  * <p>覆盖三块最容易在后续迭代里悄悄坏掉、又最不容易靠肉眼发现的逻辑：
- * 深色配色的推导与对比度、每日提醒的调度时间计算、历史导入的待办解析。
+ * 深色配色的推导与对比度、历史导入的待办解析。
  *
  * <p>这些类都不依赖 Android 运行时（颜色换算抽到了 PureColor，
- * 时间计算抽成了纯函数，解析是纯字符串处理），所以能在 JVM 上直接跑。
+ * 解析是纯字符串处理），所以能在 JVM 上直接跑。
  */
 public class FeatureTest {
 
@@ -34,7 +33,6 @@ public class FeatureTest {
     public static void main(String[] args) {
         colorTests();
         paletteContrastTests();
-        reminderTests();
         importerTests();
         notiSourceTests();
         System.out.println("--------------------------------");
@@ -146,39 +144,6 @@ public class FeatureTest {
 
     static int hex(String s) {
         return (int) Long.parseLong(s.substring(1), 16) | 0xFF000000;
-    }
-
-    // ==================== 每日提醒调度 ====================
-
-    static void reminderTests() {
-        Calendar c = Calendar.getInstance();
-        c.set(2026, Calendar.OCTOBER, 30, 8, 0, 0);
-        c.set(Calendar.MILLISECOND, 0);
-        long eightAm = c.getTimeInMillis();
-
-        // 今天 08:00 还没到 → 触发点就是今天 08:00
-        long now = eightAm - 60 * 60 * 1000L;
-        long next = ReminderSchedule.nextTriggerAt(8, 0, now);
-        check("未到点 → 今天 08:00", next == eightAm, String.valueOf(next - eightAm));
-
-        // 今天 08:00 已过 → 顺延到明天 08:00
-        long now2 = eightAm + 60 * 60 * 1000L;
-        long next2 = ReminderSchedule.nextTriggerAt(8, 0, now2);
-        check("已过点 → 明天 08:00", next2 == eightAm + 24 * 3600 * 1000L,
-                String.valueOf((next2 - eightAm) / 3600000L) + "h");
-
-        // 恰好等于触发点 → 也要顺延（避免原地反复触发）
-        long next3 = ReminderSchedule.nextTriggerAt(8, 0, eightAm);
-        check("恰好等于触发点 → 顺延到明天", next3 == eightAm + 24 * 3600 * 1000L, "");
-
-        // 分钟数会被清零
-        Calendar c2 = Calendar.getInstance();
-        c2.setTimeInMillis(eightAm + 37 * 60 * 1000L);
-        long next4 = ReminderSchedule.nextTriggerAt(8, 30, c2.getTimeInMillis());
-        Calendar c3 = Calendar.getInstance();
-        c3.setTimeInMillis(next4);
-        check("触发点分钟精确为设定值", c3.get(Calendar.MINUTE) == 30
-                && c3.get(Calendar.SECOND) == 0, "");
     }
 
     // ==================== 历史导入解析 ====================

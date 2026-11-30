@@ -177,9 +177,7 @@ public class LauncherActivity extends Activity {
     private EditText blEdit;
 
     // ==================== 设置 ====================
-    private UiKit.Switch notiSw, sdwSw, blurSw, netSw, reminderSw, pickupNotifySw;
-    /** 取件提醒行（时间变化后要刷新副标题） */
-    private LinearLayout reminderRow;
+    private UiKit.Switch notiSw, sdwSw, netSw, pickupNotifySw;
     /** 取件码通知行（开关切换后要刷新副标题） */
     private LinearLayout pickupNotifyRow;
     /** 「外观」行（主题/配色变化后要刷新副标题） */
@@ -1964,39 +1962,8 @@ public class LauncherActivity extends Activity {
         appearanceRow.setOnClickListener(v -> showAppearanceDialog());
         perCard.addView(appearanceRow);
 
-        // 4.0：模糊效果
-        perCard.addView(UiKit.divider(this, P));
-        blurSw = new UiKit.Switch(this, P, UiKit.navBlur(this));
-        blurSw.setOnToggle(on -> {
-            UiKit.setNavBlur(this, on);
-            Toast.makeText(this, on ? "底栏已切回半透明（85%）" : "底栏已切换为纯实底（最清晰）",
-                    Toast.LENGTH_SHORT).show();
-            rebuildUi();
-        });
-        perCard.addView(UiKit.row(this, P, R.drawable.ic_blur, "模糊效果",
-                "底栏半透明（85%）；关闭则使用纯实底", blurSw));
-
-        // 4.0：取件提醒
-        perCard.addView(UiKit.divider(this, P));
-        reminderSw = new UiKit.Switch(this, P, Reminder.isEnabled(this));
-        reminderSw.setOnToggle(on -> {
-            Reminder.setEnabled(this, on);
-            Toast.makeText(this, on
-                    ? "已开启取件提醒，每天 " + Reminder.timeLabel(this) + " 检查一次"
-                    : "已关闭取件提醒", Toast.LENGTH_SHORT).show();
-            refreshReminderRow();
-        });
-        reminderRow = UiKit.row(this, P, R.drawable.ic_bell, "取件提醒",
-                Reminder.isEnabled(this)
-                        ? "每天 " + Reminder.timeLabel(this) + " 提醒还有多少件没取"
-                        : "已关闭 · 点此设置每天的提醒时间",
-                reminderSw);
-        reminderRow.setOnClickListener(v -> pickReminderTime());
-        perCard.addView(reminderRow);
-
         // v4.2.1：取件码通知开关（用户要求，默认开，可手动关）。
-        // 放在「取件提醒」后面——同为通知类，前后呼应。副标题按开关状态实时切一行，
-        // 跟其他开关行等高，不让两三行说明把设置页撑臃肿。
+        // 副标题按开关状态实时切一行，跟其他开关行等高，不让两三行说明把设置页撑臃肿。
         perCard.addView(UiKit.divider(this, P));
         pickupNotifySw = new UiKit.Switch(this, P, Notifier.isEnabled(this));
         pickupNotifySw.setOnToggle(on -> {
@@ -2299,7 +2266,9 @@ public class LauncherActivity extends Activity {
 
     /** 「外观」行的副标题：主题 + 当前配色 */
     private String appearanceLabel() {
-        return UiKit.themeModeLabel(this) + " · " + P.name;
+        // v4.2.1：底栏效果搬进外观后，副标题也带上它，一眼看全三项视觉设置
+        return UiKit.themeModeLabel(this) + " · " + P.name
+                + " · " + (UiKit.navBlur(this) ? "半透明底栏" : "实底栏");
     }
 
     /** 「检查更新」行的副标题：说明自动检查状态，点行立即检查 */
@@ -2663,6 +2632,16 @@ public class LauncherActivity extends Activity {
         final int pc = paletteChecked;
         wrap.addView(segmentRow(palettes, pc, w -> {
             UiKit.setPalette(this, UiKit.ALL[w]);
+            rebuildUi();
+        }));
+
+        // v4.2.1：底栏效果从设置页独立行搬进来——同为视觉样式，跟主题/配色放一起。
+        wrap.addView(UiKit.spacer(this, 16));
+        wrap.addView(UiKit.text(this, "底栏效果", 12.5f, UiKit.INK3));
+        String[] navStyles = {"半透明", "纯实底"};
+        int navChecked = UiKit.navBlur(this) ? 0 : 1;
+        wrap.addView(segmentRow(navStyles, navChecked, w -> {
+            UiKit.setNavBlur(this, w == 0);
             rebuildUi();
         }));
 
@@ -3888,10 +3867,6 @@ public class LauncherActivity extends Activity {
         // 或某次刷新回调丢了，组件就会停在旧快照上（真机上出现过：库里已删的码
         // 还挂在组件第一行）。这条刷新很便宜，相当于给组件一个自愈机会。
         PickupWidgetProvider.refreshAsync(this);
-        // v4.2.1：提醒开着就顺手重排一次。用户可能刚从系统设置里
-        // 打开了「闹钟和提醒」权限——不重排的话，闹钟还停在原来那个不精确的那一支。
-        // 同一时刻重排是幂等的，不会把时间推后。
-        if (Reminder.isEnabled(this)) Reminder.schedule(this);
         maybeGuideMissingScope();
         refreshPickupCard();
         refreshHealth();
@@ -4080,145 +4055,6 @@ public class LauncherActivity extends Activity {
         return base + extra;
     }
 
-    /**
-     * 取件提醒设置面板（v4.2.1 重做 UI）。
-     *
-     * <p>以前是系统 {@code AlertDialog} 甩三段纯文本 + 「选择时间 / 立即测试一次 / 取消」，
-     * 和 App 里其它设置（圆角卡片 + 图标行 + 底部主按钮）完全两个风格。
-     * 现在和其它弹窗共用 UiKit.dialog + UiKit.row：
-     * 说明一行灰字，下面三行图标行（开关 / 时间 / 测试），
-     * 精确闹钟没授权时再多一行橙色的「去开启」。
-     */
-    private void pickReminderTime() {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        // 跳系统授权页前要先关掉这个面板：不关的话，用户授权回来看到的还是
-        // 打开时那份快照（「精确提醒未开启」还挂在那儿），像是没生效
-        final android.app.Dialog[] holder = new android.app.Dialog[1];
-
-        TextView desc = UiKit.text(this,
-                "每天到点检查本地取件库：还有没取的件才提醒，没有就保持安静。",
-                12.5f, UiKit.INK3);
-        desc.setLineSpacing(dp(4), 1f);
-        wrap.addView(desc);
-        // v4.2.1：开关只留外面那一个（用户原话：外面有开关、里面也有开关，去掉里面的）。
-        // 但关着的时候点进来，这里得说清楚「改了时间也不会响」。
-        if (!Reminder.isEnabled(this)) {
-            TextView off = UiKit.text(this,
-                    "提醒现在是关闭的 —— 打开设置页「取件提醒」那一行的开关才会生效。",
-                    12.5f, UiKit.WARN);
-            off.setLineSpacing(dp(4), 1f);
-            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            olp.setMargins(0, dp(8), 0, 0);
-            wrap.addView(off, olp);
-        }
-        wrap.addView(UiKit.spacer(this, 14));
-
-        LinearLayout timeRow = UiKit.row(this, P, R.drawable.ic_clock, "提醒时间",
-                "每天 " + Reminder.timeLabel(this), UiKit.chevron(this, P));
-        timeRow.setOnClickListener(v -> showReminderTimePicker(timeRow));
-        wrap.addView(timeRow);
-
-        wrap.addView(UiKit.divider(this, P));
-        wrap.addView(toolRow(R.drawable.ic_rocket, "立即测试一次",
-                "马上发一条，用来确认通知渠道是否正常", v -> testReminderNow()));
-
-        // 精确闹钟没授权：这是「提醒晚几分钟」的第二个原因，给一个能直接点的入口
-        if (!Reminder.exactAllowed(this)) {
-            wrap.addView(UiKit.divider(this, P));
-            wrap.addView(toolRow(R.drawable.ic_alert, "精确提醒未开启",
-                    "点此允许「闹钟和提醒」，否则系统会把闹钟推迟几分钟到几十分钟",
-                    v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        if (!Reminder.requestExactPermission(this)) {
-                            Toast.makeText(this,
-                                    "这个系统没有该设置页，请到 设置 → 应用 → 特殊权限 里允许「闹钟和提醒」",
-                                    Toast.LENGTH_LONG).show();
-                        }
-                    }));
-        }
-
-        holder[0] = UiKit.dialog(this, P, R.drawable.ic_bell, "取件提醒", null, wrap, 0,
-                UiKit.primary("完成", null));
-    }
-
-    /**
-     * 时间选择器（v4.2.1 换成自绘滚轮）。
-     *
-     * <p>原来的 {@code TimePickerDialog} 是 Android 4.x 的转盘 + 输入框，
-     * 和这个 App 的圆角卡片完全两个年代。现在里面是两列滚轮（时 / 分）：
-     * 中间一条高亮带、选中项最大最实、上下渐隐，松手吸附，点一下直接跳过去。
-     */
-    private void showReminderTimePicker(LinearLayout rowForSub) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setGravity(Gravity.CENTER);
-        box.setBackground(UiKit.bg(P.chipBg, this, 18));
-        box.setPadding(0, dp(4), 0, dp(4));
-
-        final WheelPicker hourWheel = new WheelPicker(this, 0, 23);
-        hourWheel.setColors(P.accentInk, P.muteInk);
-        hourWheel.setValue(Reminder.hour(this));
-
-        final WheelPicker minWheel = new WheelPicker(this, 0, 59);
-        minWheel.setColors(P.accentInk, P.muteInk);
-        minWheel.setValue(Reminder.minute(this));
-
-        // 高亮带：浅色主题用淡黑，深色主题用淡白，否则有一边看不见
-        int bandColor = UiKit.isDark(this) ? 0x2EFFFFFF : 0x14000000;
-        hourWheel.setBandColor(bandColor);
-        minWheel.setBandColor(bandColor);
-
-        TextView colon = UiKit.text(this, ":", 22f, P.muteInk);
-        colon.setPadding(dp(2), 0, dp(2), 0);
-
-        box.addView(hourWheel, new LinearLayout.LayoutParams(
-                dp(82), ViewGroup.LayoutParams.WRAP_CONTENT));
-        box.addView(colon);
-        box.addView(minWheel, new LinearLayout.LayoutParams(
-                dp(82), ViewGroup.LayoutParams.WRAP_CONTENT));
-        wrap.addView(box);
-
-        UiKit.dialog(this, P, R.drawable.ic_clock, "提醒时间", null, wrap, 0,
-                UiKit.primary("保存", () -> {
-                    Reminder.setTime(this, hourWheel.getValue(), minWheel.getValue());
-                    refreshReminderRow();
-                    setRowSubtitle(rowForSub, "每天 " + Reminder.timeLabel(this));
-                    Toast.makeText(this, "提醒时间已设为每天 " + Reminder.timeLabel(this),
-                            Toast.LENGTH_SHORT).show();
-                }),
-                UiKit.ghost("取消", null));
-    }
-
-    /** 改 UiKit.row 的副标题（row = [图标, 竖排(标题, 副标题), 右侧附件]） */
-    private void setRowSubtitle(LinearLayout row, String sub) {
-        if (row == null) return;
-        try {
-            LinearLayout col = (LinearLayout) row.getChildAt(1);
-            if (col != null && col.getChildCount() >= 2
-                    && col.getChildAt(1) instanceof TextView) {
-                ((TextView) col.getChildAt(1)).setText(sub);
-            }
-        } catch (Throwable ignored) { }
-    }
-
-    /** 立即触发一次提醒：用来确认通知渠道与权限都正常 */
-    private void testReminderNow() {
-        // Room 不允许主线程查询，必须放后台
-        new Thread(() -> {
-            final int pending = Reminder.fireNow(this);
-            runOnUiThread(() -> Toast.makeText(this, pending > 0
-                    ? "已发送提醒通知（当前 " + pending + " 件待取）\n如果没有看到通知，请检查通知权限"
-                    : "当前没有待取件，提醒按设计保持安静\n（可以先取一条快递再试）",
-                    Toast.LENGTH_LONG).show());
-        }).start();
-    }
-
-    /** 刷新取件提醒行的副标题与开关 */
     /** 取件码通知开关的副标题：一行说清当前状态，与其他开关行等高 */
     private String pickupNotifySub() {
         return Notifier.isEnabled(this) ? "通知栏显示识别到的取件码" : "通知栏不显示识别到的取件码";
@@ -4232,22 +4068,6 @@ public class LauncherActivity extends Activity {
             if (col != null && col.getChildCount() >= 2) {
                 TextView sub = (TextView) col.getChildAt(1);
                 if (sub != null) sub.setText(pickupNotifySub());
-            }
-        } catch (Throwable ignored) { }
-    }
-
-    private void refreshReminderRow() {
-        if (reminderSw != null) reminderSw.setChecked(Reminder.isEnabled(this));
-        if (reminderRow == null) return;
-        try {
-            LinearLayout col = (LinearLayout) reminderRow.getChildAt(1);
-            if (col != null && col.getChildCount() >= 2) {
-                TextView sub = (TextView) col.getChildAt(1);
-                if (sub != null) {
-                    sub.setText(Reminder.isEnabled(this)
-                            ? "每天 " + Reminder.timeLabel(this) + " 提醒还有多少件没取"
-                            : "已关闭 · 点此设置每天的提醒时间");
-                }
             }
         } catch (Throwable ignored) { }
     }
