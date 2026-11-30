@@ -661,11 +661,18 @@ public class LauncherActivity extends Activity {
         recreate();
     }
 
-    private ScrollView scrollPage() {
+    private ScrollView scrollPage() { return scrollPage(true); }
+
+    /**
+     * @param fill 内容不足视口时是否撑满。首页传 false：
+     *             fillViewport 会把内容撑到视口高度，连带吃掉 bottom padding 的滚动空间，
+     *             导致最后一张「一键链路测试」卡滚到底仍贴着底栏 scrim（看起来被挡住）。
+     */
+    private ScrollView scrollPage(boolean fill) {
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         sv.setHorizontalScrollBarEnabled(false);
-        sv.setFillViewport(true);
+        sv.setFillViewport(fill);
         sv.setClipToPadding(false);
         // 底部留出底栏高度 + 呼吸空间，保证最后一张卡能完整滚到遮罩上方。
         // 留白要比遮罩更高一截（见 NAV_CONTENT_BOTTOM_DP 的说明）——
@@ -961,7 +968,7 @@ public class LauncherActivity extends Activity {
      * 首页内容。simple=true 时追加「反馈与关于」卡片，并去掉底栏预留空间。
      */
     private View buildHomeContent(boolean simple) {
-        ScrollView sv = scrollPage();
+        ScrollView sv = scrollPage(false);   // 首页关掉 fillViewport，保证底部卡片能滚到 scrim 之上
         if (simple) {
             // 简洁模式没有底栏，底部不需要 148dp 的遮挡留白
             sv.setPadding(dp(18), dp(4), dp(18), bottomSafePadding(28));
