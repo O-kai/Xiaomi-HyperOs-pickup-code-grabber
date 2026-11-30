@@ -444,7 +444,11 @@ public class NotesBackend {
         return "INSERT INTO todo (content, plain_text, is_finish, list_type, type, category, folder_id, source,"
                 + " input_type, remind_type, priority, hide_type, custom_sort_id, sort_id, version, local_status,"
                 + " server_status, words_count, create_time, last_modified_time)\nVALUES ('" + esc + "', '" + esc
-                + "', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (SELECT COALESCE(MAX(custom_sort_id), 0) FROM todo) + 1048576,"
+                // v4.2.1：排序基准只算「未完成」待办，跟小米笔记手动新增用同一套水位。
+                // 原来算全部（含已完成）会把水位虚高：手动新增基于未完成算 block，
+                // 追不上我们抬高的全局水位 → 新手动待办插到列表中间（真机验证）。
+                + "', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,"
+                + " (SELECT COALESCE(MAX(custom_sort_id), 0) FROM todo WHERE is_finish=0) + 1048576,"
                 + " 0, 1, 0, 0, 0, " + now + ", " + now + ");\n";
     }
 
