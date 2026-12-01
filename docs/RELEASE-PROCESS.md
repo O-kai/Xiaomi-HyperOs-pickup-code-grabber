@@ -10,10 +10,10 @@
 
 | 环节 | 谁做 | 说明 |
 |---|---|---|
-| 功能开发 / 实机验证 | O-kai（本地工作区） | 工作区：`D:\project\sms-pickup-module` |
-| 正式签名 APK | O-kai（Termux + 生产 keystore） | 产物约定放入 `artifact/pickup-code-grabber-vX.Y.Z-release.apk` |
-| 源码同步 / 脱敏 / 版本号 / CHANGELOG / 提交 | 自动化助手 | 公开仓库：`D:\project\Xiaomi-HyperOs-pickup-code-grabber` |
-| 推送 / 打 tag / 建 Release / 上传 APK | 自动化助手 | 使用本地 `D:\project\_credentials\gh-token.txt` 的 fine-grained PAT |
+| 功能开发 / 实机验证 | O-kai（本地工作区） | 工作区：`D:\project\WorkBuddyData\取件码助手\pickup-code-grabber-4.0`（分支 `release/4.0`） |
+| 正式签名 APK | 主对话本地构建（生产 keystore） | 产物放入 `artifacts/pickup-code-grabber-<版本>-release.apk`（如 `4.3.0`） |
+| 源码同步 / 脱敏 / 版本号 / CHANGELOG / 提交 | 主对话统一执行 | 公开仓库：`github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber` |
+| 推送 / 打 tag / 建 Release / 上传 APK | 主对话执行（用户确认后） | 使用 `github的token/gh-classic.txt` 的 classic PAT |
 | 构建验证 + 测试 APK | GitHub Actions | 仅产出 debug 测试包（Actions 产物），**不直接发 Release** |
 | LSPosed 模块仓库同步 | 系统自动 | 从 GitHub Releases 自动镜像（modules.lsposed.org） |
 | 酷安 / Telegram / Gitee | O-kai 手动 | 文案模板在 `docs/PUBLISHING.md` |
@@ -33,7 +33,7 @@ CI 内部使用 GitHub 自动提供的仓库级 GITHUB_TOKEN，与本地 token �
 二选一，任选其一：
 
 1. **直接说**：「v2.2.0 可以发了」——我立即走下方流程；
-2. **约定信号（推荐，防遗漏）**：把签名 APK 放进 `artifact/pickup-code-grabber-vX.Y.Z-release.apk`，
+2. **约定信号（推荐，防遗漏）**：把签名 APK 放进 `artifacts/pickup-code-grabber-<版本>-release.apk`，
    我会在每次收到你消息时核查该目录；若发现新 APK 就自动理解为待发布。
 
 ## 三、标准流程（每个版本执行一次）
@@ -66,8 +66,8 @@ CI 内部使用 GitHub 自动提供的仓库级 GITHUB_TOKEN，与本地 token �
 | 对象 | 约定 | 示例 |
 |---|---|---|
 | 源码 tag | `v` + 版本号 | `v2.2.0` |
-| 本地签名 APK | `pickup-code-grabber-v{ver}-release.apk`（artifact/） | `pickup-code-grabber-v2.2.0-release.apk` |
-| 发布资产名 | `pickup-code-grabber-v{ver}.apk` | `pickup-code-grabber-v2.2.0.apk` |
+| 本地签名 APK | `pickup-code-grabber-{ver}-release.apk`（artifacts/） | `pickup-code-grabber-4.3.0-release.apk` |
+| 发布资产名 | `pickup-code-grabber-{ver}.apk` | `pickup-code-grabber-4.3.0.apk` |
 | commit | `feat:` / `fix:` / `docs:` / `chore:` 前缀 | `feat: 新增备份与恢复` |
 
 ## 六、回滚与应急
@@ -75,7 +75,7 @@ CI 内部使用 GitHub 自动提供的仓库级 GITHUB_TOKEN，与本地 token �
 - **发错版**：GitHub Releases → Edit → 删除资产/降级说明即可（tag 保留）；源码回退用新提交，不要强推 main；
 - **CI 挂了**：不影响发布（CI 只产测试包）；本地 `assembleDebug` 可独立验证；
 - **token 失效**：重新生成 fine-grained PAT（Contents RW + Workflows RW）放到
-  `D:\project\_credentials\gh-token.txt`，告诉我一声即可。
+  `github的token/gh-classic.txt`，告诉我一声即可（classic PAT，需 `repo` 权限建改 Release）。
 
 ## 七、⚠️ 已踩过的坑（务必遵守）
 
