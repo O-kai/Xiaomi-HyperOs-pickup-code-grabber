@@ -1109,7 +1109,7 @@ public class LauncherActivity extends Activity {
         ruleBadgeView = UiKit.badgeAccent(this, P, "已是最新");
         LinearLayout ruleRow = UiKit.row(this, P, R.drawable.ic_rules,
                 "官方规则集 v" + PickupExtractor.getActiveRulesVersion(),
-                "点击检查最新规则 · 长按强制用云端覆盖", ruleBadgeView);
+                "点击检查 · 长按强制覆盖", ruleBadgeView);
         ruleRow.setOnClickListener(v -> checkRulesManually());
         // v4.2.1：长按 = 强制用云端覆盖本地（本机测试版时间戳较晚时的解套出口）。
         // 副标题里说清，不藏暗门——用户得知道有这个能力。
