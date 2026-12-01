@@ -2,6 +2,7 @@ import io.github.okaidev.pickupcode.AppLabels;
 import io.github.okaidev.pickupcode.NotesFormat;
 import io.github.okaidev.pickupcode.PaletteMath;
 import io.github.okaidev.pickupcode.PureColor;
+import io.github.okaidev.pickupcode.RuleIntegrity;
 
 import java.util.Calendar;
 import java.util.TimeZone;
@@ -35,6 +36,7 @@ public class FeatureTest {
         paletteContrastTests();
         importerTests();
         notiSourceTests();
+        ruleSyncTests();
         System.out.println("--------------------------------");
         System.out.println("FeatureTest: PASS=" + pass + " FAIL=" + fail);
         if (fail > 0) System.exit(1);
@@ -191,5 +193,41 @@ public class FeatureTest {
                 "—".equals(AppLabels.notiSource("")), "");
         check("null 包名",
                 "—".equals(AppLabels.notiSource(null)), "");
+    }
+
+    // ============ v4.2.1 规则同步裁决（版本优先 / 时间兜底 / hash 断同） ============
+    static void ruleSyncTests() {
+        String t1 = "2026-12-01T10:00:00+08:00";
+        String t2 = "2026-12-01T15:00:00+08:00";
+
+        // 版本优先
+        check("云端版本高 → 应用云端", RuleIntegrity.decide(15, 14, t1, t2, "a", "b")
+                == RuleIntegrity.APPLY_REMOTE, "");
+        check("云端版本低 → 保留本地（不降级）", RuleIntegrity.decide(13, 14, t2, t1, "a", "b")
+                == RuleIntegrity.KEEP_LOCAL, "");
+
+        // 同版本：内容相同 → 不动
+        check("同版本同 hash → 保留本地", RuleIntegrity.decide(14, 14, t1, t2, "ABC", "abc")
+                == RuleIntegrity.KEEP_LOCAL, "hash 大小写不敏感");
+
+        // 同版本：内容不同 → 时间戳仲裁
+        check("同版本云端时间新 → 应用云端", RuleIntegrity.decide(14, 14, t2, t1, "a", "b")
+                == RuleIntegrity.APPLY_REMOTE, "");
+        check("同版本本地时间新 → 保留本地", RuleIntegrity.decide(14, 14, t1, t2, "a", "b")
+                == RuleIntegrity.KEEP_LOCAL, "");
+
+        // 同版本同时间不同内容 → 真冲突
+        check("同版本同时间不同 hash → 冲突", RuleIntegrity.decide(14, 14, t1, t1, "a", "b")
+                == RuleIntegrity.CONFLICT, "");
+
+        // 时间戳解析（带时区换算成 UTC）
+        long a = RuleIntegrity.parseUpdatedAt(t1);
+        long b = RuleIntegrity.parseUpdatedAt("2026-12-01T02:00:00Z"); // 同一时刻
+        check("ISO8601 时区换算正确", a == b, "" + (a - b));
+        check("时间戳缺失 → 最旧", RuleIntegrity.parseUpdatedAt("")
+                == Long.MIN_VALUE, "");
+        // 本地缺失 updatedAt 时，同版本云端有时间戳 → 云端赢
+        check("本地无 updatedAt → 云端赢", RuleIntegrity.decide(14, 14, t1, "", "a", "b")
+                == RuleIntegrity.APPLY_REMOTE, "");
     }
 }

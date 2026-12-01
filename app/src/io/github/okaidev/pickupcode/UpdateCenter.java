@@ -206,8 +206,12 @@ public class UpdateCenter {
             }
         }
 
+        // v4.2.1：锚定的「内置版本」必须真的是 APK 里的版本（GeneratedRules.VERSION），
+        // 不能传当前生效版本——本地热更过、APK 没重打时两者不同，
+        // 会把正常的同版本更新误判成 BUNDLED_MISMATCH。
+        // 另外：本地已热更到与 APK 内置【不同版本】时，跳过锚定，交给 decide() 时间戳仲裁。
         int integrity = RuleIntegrity.verify(fromA, fromB, bundledRulesHash(ctx),
-                fetchedVersion, PickupExtractor.getActiveRulesVersion());
+                fetchedVersion, GeneratedRules.VERSION);
         if (integrity == RuleIntegrity.NO_CONTENT) return 3;
         if (integrity == RuleIntegrity.MIRROR_MISMATCH) {
             Log.w(TAG, "RULES INTEGRITY: two mirrors disagree, update refused");
@@ -229,11 +233,64 @@ public class UpdateCenter {
             // 不能拿点分版本号去比——那是两套体系。
             int appVer = AppVersion.code(ctx);
             if (appVer > 0 && cand.minAppVersionCode > appVer) return 2; // 不兼容，静默跳过
-            if (RuleIntegrity.isNewer(cand.version, PickupExtractor.getActiveRulesVersion())) {
+
+            // v4.2.1：版本优先、时间兜底、hash 断同。
+            // 本地 hash 必须从缓存文件【原文】算（跟云端同格式），不能用 toJson()——
+            // 序列化后的字段顺序/空白不同会让「同内容」被误判成「不同内容」。
+            ExtractorRules local = PickupExtractor.getActiveRules();
+            int localVersion = local == null ? 0 : local.version;
+            String localUpdated = local == null ? "" : local.updatedAt;
+            String localHash = localRulesRawHash(ctx);
+            String remoteHash = RuleIntegrity.sha256(fetched);
+
+            int decision = RuleIntegrity.decide(cand.version, localVersion,
+                    cand.updatedAt, localUpdated, remoteHash, localHash);
+            if (decision == RuleIntegrity.APPLY_REMOTE) {
                 if (PickupExtractor.applyNewRules(ctx, fetched)) {
                     try { ProcessSync.push(ctx); } catch (Throwable ignored) { }
                     return 1;
                 }
+            } else if (decision == RuleIntegrity.CONFLICT) {
+                Log.w(TAG, "RULES CONFLICT: same version=" + cand.version
+                        + " and same updatedAt=" + cand.updatedAt
+                        + " but different content — refused, keep local");
+                return 4;   // 真冲突，拒绝自动处理
+            }
+            // KEEP_LOCAL：本地更新或云端更旧，不降级、不写盘
+            return 2;
+        } catch (Throwable t) {
+            return 3;
+        }
+    }
+
+    /**
+     * v4.2.1：强制用云端规则覆盖本地（用户长按「官方规则集」触发）。
+     *
+     * <p>用途：本机测试版规则时间戳较晚时，普通仲裁会一直保留本地，
+     * 用户拉不到云端正式版。这里跳过「版本/时间仲裁」，但**保留**双镜像一致性、
+     * smoke test 与 minAppVersionCode 闸门——只改「谁赢」，不放宽安全检查。
+     *
+     * @return 0=未查 1=已更新 2=已是最新（内容相同） 3=网络失败 4=完整性未通过
+     */
+    public static int fetchRulesForced(Context ctx) {
+        String a = fetchFrom(MIRROR_A);
+        String b = fetchFrom(MIRROR_B);
+        String fetched = a != null ? a : b;
+        if (fetched == null) return 3;
+        // 双镜像不一致仍拒绝（防 CDN 劫持）
+        if (a != null && b != null && !RuleIntegrity.sha256(a).equals(RuleIntegrity.sha256(b))) {
+            Log.w(TAG, "FORCED RULES: mirrors disagree, refused");
+            return 4;
+        }
+        try {
+            ExtractorRules cand = ExtractorRules.fromJson(fetched);
+            int appVer = AppVersion.code(ctx);
+            if (appVer > 0 && cand.minAppVersionCode > appVer) return 4;
+            // 内容完全一样就不写盘
+            if (!RuleIntegrity.sha256(fetched).equalsIgnoreCase(localRulesRawHash(ctx))
+                    && PickupExtractor.applyNewRules(ctx, fetched)) {
+                try { ProcessSync.push(ctx); } catch (Throwable ignored) { }
+                return 1;
             }
             return 2;
         } catch (Throwable t) {
@@ -254,6 +311,23 @@ public class UpdateCenter {
             }
         } catch (Throwable ignored) { }
         return null;
+    }
+
+    /** 本地生效规则缓存文件的原文摘要（与云端同格式，供同版本内容比对） */
+    private static String localRulesRawHash(Context ctx) {
+        try {
+            java.io.File f = new java.io.File(ctx.getFilesDir(), "rules_active.json");
+            if (!f.exists()) return "";
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[1024];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            return RuleIntegrity.sha256(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     /** APK 内置规则文件的摘要（构建期生成，用于同版本锚定） */

@@ -36,6 +36,14 @@ public final class RuleIntegrity {
     /** 只取到一个镜像，无法做一致性比对 */
     public static final int SINGLE_SOURCE = 4;
 
+    // ---- v4.2.1：本地 vs 云端的同步裁决 ----
+    /** 应用云端规则（云端更新） */
+    public static final int APPLY_REMOTE = 10;
+    /** 保留本地规则（本地更新或云端更旧，不降级） */
+    public static final int KEEP_LOCAL = 11;
+    /** 同版本、同时间、内容却不同——真冲突，拒绝自动处理 */
+    public static final int CONFLICT = 12;
+
     private RuleIntegrity() {
     }
 
@@ -77,6 +85,72 @@ public final class RuleIntegrity {
     /** 内容是否值得应用：版本必须比本地新 */
     public static boolean isNewer(int fetchedVersion, int currentVersion) {
         return fetchedVersion > currentVersion;
+    }
+
+    /**
+     * v4.2.1：本地 vs 云端的同步裁决（版本优先、时间兜底、hash 断同）。
+     *
+     * <table>
+     *   <li>云端版本更高 → {@link #APPLY_REMOTE}</li>
+     *   <li>云端版本更低 → {@link #KEEP_LOCAL}（不降级）</li>
+     *   <li>同版本 + 同 hash → {@link #KEEP_LOCAL}（内容一样，不必写盘）</li>
+     *   <li>同版本 + hash 不同 → 时间戳新的赢；时间也相同 → {@link #CONFLICT}</li>
+     * </table>
+     *
+     * @param remoteVersion  云端规则 version
+     * @param localVersion   本地生效规则 version
+     * @param remoteUpdated  云端 updatedAt（ISO 8601）
+     * @param localUpdated   本地 updatedAt（ISO 8601）
+     * @param remoteHash     云端内容 SHA-256
+     * @param localHash      本地内容 SHA-256
+     */
+    public static int decide(int remoteVersion, int localVersion,
+                             String remoteUpdated, String localUpdated,
+                             String remoteHash, String localHash) {
+        if (remoteVersion > localVersion) return APPLY_REMOTE;
+        if (remoteVersion < localVersion) return KEEP_LOCAL;
+        // 同版本：内容相同就不动
+        if (remoteHash != null && remoteHash.equalsIgnoreCase(localHash)) return KEEP_LOCAL;
+        // 同版本、内容不同：比时间戳
+        long rt = parseUpdatedAt(remoteUpdated);
+        long lt = parseUpdatedAt(localUpdated);
+        if (rt > lt) return APPLY_REMOTE;
+        if (lt > rt) return KEEP_LOCAL;
+        return CONFLICT;   // 时间也相同 → 真分叉，拒绝自动处理
+    }
+
+    /**
+     * 解析 ISO 8601 时间为 UTC 毫秒。解析失败返回 Long.MIN_VALUE（当作最旧）。
+     * 只支持本规则集生成的格式 {@code yyyy-MM-ddTHH:mm:ss+08:00} 及 Z；
+     * 不引 android.time / java.time 以兼容低版本与离线单测。
+     */
+    public static long parseUpdatedAt(String s) {
+        if (s == null || s.trim().isEmpty()) return Long.MIN_VALUE;
+        try {
+            String t = s.trim();
+            // yyyy-MM-ddTHH:mm:ss[+-]HH:mm  或 ...Z
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(Z|([+-])(\\d{2}):(\\d{2}))$")
+                    .matcher(t);
+            if (!m.matches()) return Long.MIN_VALUE;
+            int year = Integer.parseInt(m.group(1));
+            int month = Integer.parseInt(m.group(2));
+            int day = Integer.parseInt(m.group(3));
+            int hour = Integer.parseInt(m.group(4));
+            int minute = Integer.parseInt(m.group(5));
+            int second = Integer.parseInt(m.group(6));
+            java.util.Calendar cal = java.util.Calendar.getInstance(
+                    java.util.TimeZone.getTimeZone("UTC"));
+            cal.clear();
+            cal.set(year, month - 1, day, hour, minute, second);
+            long utc = cal.getTimeInMillis();
+            if ("Z".equals(m.group(7))) return utc;
+            int sign = "-".equals(m.group(8)) ? -1 : 1;
+            int offMin = Integer.parseInt(m.group(9)) * 60 + Integer.parseInt(m.group(10));
+            return utc - sign * offMin * 60_000L;
+        } catch (Throwable t) {
+            return Long.MIN_VALUE;
+        }
     }
 
     /** SHA-256 十六进制小写 */

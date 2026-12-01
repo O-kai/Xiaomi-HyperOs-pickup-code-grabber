@@ -14,6 +14,12 @@ import java.util.regex.Pattern;
 public class ExtractorRules {
 
     public int version = 1;
+    /**
+     * v4.2.1：规则内容的定稿时间（ISO 8601，带时区）。
+     * 同版本号但内容不同时，用它仲裁「本地 vs 云端」哪份更新——见 RuleIntegrity。
+     * 缺失时按最旧处理（向后兼容老版本规则文件）。
+     */
+    public String updatedAt = "";
     public int minAppVersionCode = 280;
     public String description = "内置默认规则集";
 
@@ -137,6 +143,7 @@ public class ExtractorRules {
     public static ExtractorRules createDefault() {
         ExtractorRules r = new ExtractorRules();
         r.version = GeneratedRules.VERSION;
+        r.updatedAt = GeneratedRules.UPDATED_AT;
         r.minAppVersionCode = GeneratedRules.MIN_APP_VERSION_CODE;
         r.description = GeneratedRules.DESCRIPTION;
         r.dashPatternStr = GeneratedRules.DASH_PATTERN;
@@ -178,6 +185,7 @@ public class ExtractorRules {
         JSONObject obj = new JSONObject(jsonStr);
         ExtractorRules r = new ExtractorRules();
         r.version = obj.optInt("version", 1);
+        r.updatedAt = obj.optString("updatedAt", "");
         r.minAppVersionCode = obj.optInt("minAppVersionCode", 280);
         r.description = obj.optString("description", "");
 
@@ -241,6 +249,7 @@ public class ExtractorRules {
         try {
             JSONObject obj = new JSONObject();
             obj.put("version", version);
+            obj.put("updatedAt", updatedAt == null ? "" : updatedAt);
             obj.put("minAppVersionCode", minAppVersionCode);
             obj.put("description", description);
 

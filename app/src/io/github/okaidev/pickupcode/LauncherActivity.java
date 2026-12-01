@@ -1109,8 +1109,15 @@ public class LauncherActivity extends Activity {
         ruleBadgeView = UiKit.badgeAccent(this, P, "已是最新");
         LinearLayout ruleRow = UiKit.row(this, P, R.drawable.ic_rules,
                 "官方规则集 v" + PickupExtractor.getActiveRulesVersion(),
-                "点击检查最新规则", ruleBadgeView);
+                "点击检查最新规则 · 长按强制用云端覆盖", ruleBadgeView);
         ruleRow.setOnClickListener(v -> checkRulesManually());
+        // v4.2.1：长按 = 强制用云端覆盖本地（本机测试版时间戳较晚时的解套出口）。
+        // 副标题里说清，不藏暗门——用户得知道有这个能力。
+        ruleRow.setOnLongClickListener(v -> {
+            Toast.makeText(this, "强制用云端规则覆盖本地…", Toast.LENGTH_SHORT).show();
+            checkRulesManually(true);
+            return true;
+        });
         ruleCard.addView(ruleRow);
         box.addView(ruleCard, UiKit.cardLp(this, 12));
 
@@ -3335,7 +3342,10 @@ public class LauncherActivity extends Activity {
      *  3. 过程中把徽标改成「检查中…」，给用户明确反馈
      *  4. 结束后恢复徽标并 Toast 结果；规则真的更新了才提示重启相关通道
      */
-    private void checkRulesManually() {
+    private void checkRulesManually() { checkRulesManually(false); }
+
+    /** @param force true=长按强制用云端覆盖本地（跳过版本/时间仲裁，安全检查保留） */
+    private void checkRulesManually(boolean force) {
         long now = System.currentTimeMillis();
         long delta = now - lastRuleCheckMs;
         if (delta < RULE_CHECK_INTERVAL_MS) {
@@ -3352,7 +3362,8 @@ public class LauncherActivity extends Activity {
         new Thread(() -> {
             final int rr;
             try {
-                rr = UpdateCenter.fetchRules(appCtx);
+                rr = force ? UpdateCenter.fetchRulesForced(appCtx)
+                        : UpdateCenter.fetchRules(appCtx);
             } catch (Throwable t) {
                 runOnUiThread(() -> {
                     if (ruleBadgeView != null) ruleBadgeView.setText("已是最新");
@@ -3369,7 +3380,11 @@ public class LauncherActivity extends Activity {
                     msg = "规则集已更新到 v" + after + " ✓";
                 } else if (rr == 2) {
                     label = "已是最新";
-                    msg = "规则集已是最新（v" + after + "）";
+                    msg = force ? "云端规则已与本地一致（v" + after + "）"
+                            : "规则集已是最新（v" + after + "）";
+                } else if (rr == 4) {
+                    label = "校验未过";
+                    msg = "规则校验未通过，已拒绝更新（镜像不一致或版本不兼容）";
                 } else {
                     label = "已是最新";
                     msg = "网络不可用，请检查网络后重试";

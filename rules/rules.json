@@ -1,5 +1,6 @@
 {
   "version": 14,
+  "updatedAt": "2026-12-01T15:35:29+08:00",
   "minAppVersionCode": 405,
   "description": "取件码提取规则集 v14（① byLookaheadWords 补「来」，驿小哥「凭X来取」可命中；② 承接 v13：地点成色词表判定从代码搬进规则；③ v12 的单段「字母-数字」码形与承运商尾号排除照旧）",
   "featureWords": [

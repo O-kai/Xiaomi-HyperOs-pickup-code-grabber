@@ -59,6 +59,15 @@ tasks.register('generateRules') {
         if (!parsed.containsKey('version') || !parsed.containsKey('dashPattern')) {
             throw new GradleException('rules/rules.json must define version and dashPattern')
         }
+        // v4.2.1：updatedAt 是「同版本内容分叉」的仲裁依据，必须存在且非空。
+        // 构建期拦住，比运行时发现「两个 v14 内容不一样却无从判断谁新」好得多。
+        def updatedAtRaw = parsed.updatedAt?.toString()?.trim()
+        if (!updatedAtRaw) {
+            throw new GradleException('rules/rules.json must define non-empty updatedAt (ISO 8601 with timezone)')
+        }
+        if (!(updatedAtRaw ==~ /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}/)) {
+            throw new GradleException('rules/rules.json updatedAt must be ISO 8601 with timezone, e.g. 2026-12-01T15:35:29+08:00')
+        }
 
         // Java 字符串字面量转义
         def escStr = { String s ->
@@ -87,6 +96,7 @@ tasks.register('generateRules') {
         sb.append('public final class GeneratedRules {\n')
         sb.append('    private GeneratedRules() { }\n\n')
         sb.append('    public static final int VERSION = ' + parsed.version + ';\n')
+        sb.append('    public static final String UPDATED_AT = "' + escStr(updatedAtRaw) + '";\n')
         sb.append('    public static final int MIN_APP_VERSION_CODE = ' + parsed.minAppVersionCode + ';\n')
         sb.append('    public static final String DESCRIPTION = "' + escStr(parsed.description ?: '') + '";\n')
         sb.append('    public static final String DASH_PATTERN = "' + escStr(parsed.dashPattern ?: '') + '";\n')
