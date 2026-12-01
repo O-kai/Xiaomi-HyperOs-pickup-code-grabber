@@ -30,9 +30,9 @@ package io.github.okaidev.pickupcode;
 final class ReleaseNotes {
 
     /** 与 version.properties 的 VERSION_CODE 一致 */
-    static final int CURRENT_CODE = 421;
+    static final int CURRENT_CODE = 430;
     /** 与 version.properties 的 VERSION_NAME 一致（界面统一带 V 前缀） */
-    static final String CURRENT_VERSION = "V4.2.1";
+    static final String CURRENT_VERSION = "V4.3.0";
 
     static final String QQ_GROUP = "901543676";
 
@@ -45,7 +45,7 @@ final class ReleaseNotes {
      *       值得多次提醒」的场景，直到用户真的重启；</li>
      *   <li>false（一般升级）：点掉叉叉后不再显示，尊重用户的主动关闭。</li>
      * </ul>
-     * 4.2.1 改了 SmsProvider 的 hook（去掉 bulkInsert，跑在短信进程），故为 true。
+     * 4.3.0 改了 SmsProvider 的 hook（去掉 bulkInsert，跑在短信进程），故为 true。
      * 以后发版只改这一个字段，不用动提醒逻辑。
      */
     static final boolean NEEDS_REBOOT = true;
@@ -53,7 +53,7 @@ final class ReleaseNotes {
     /**
      * 每条 = { 关键标题, 说明 }。标题单独放大加粗，说明保持正文。
      *
-     * <p>当前版本 V4.2.1 的要点（随开发进度持续追加，发版前统一排版）：
+     * <p>当前版本 V4.3.0 的要点（随开发进度持续追加，发版前统一排版）：
      * <ol>
      *   <li>取件更准 —— 拼多多通知里带括号的码能认出来；</li>
      *   <li>来源不重复 —— 同一条短信在「完整信息」里只显示一次；</li>
