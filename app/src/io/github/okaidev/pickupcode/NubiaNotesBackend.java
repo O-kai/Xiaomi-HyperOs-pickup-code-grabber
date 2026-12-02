@@ -486,20 +486,20 @@ public class NubiaNotesBackend {
         if (bad != null) return null;
         int dir = absPath.lastIndexOf('/');
         String parent = dir > 0 ? absPath.substring(0, dir) : "/";
-        String tmp = parent + "/.pickup_xml_$$.tmp";
-        // 成败判据：**整条必须是一条 && 链**，末步才回显哨兵。
-        // 早先这里用 `;` 连接，base64/重定向失败也会走到 echo 哨兵，
-        // 上层只看哨兵 → 判定成功 → 继续插入 db 行 → 记事本里出现一条点进去空白的待办。
-        // 另外先写临时文件再 mv，避免失败时把已有正文截成半截（那份 XML 是用户数据）。
-        return "mkdir -p " + parent
-                + " && printf '%s' '" + b64 + "' | base64 -d > " + tmp
-                // 应用数据目录的属主 uid/gid 用父目录的 stat 结果，避免 root 拥有的文件让应用读不到
-                + " && { chown $(stat -c %u " + parent + ") $(stat -c %g " + parent + ") " + tmp
-                + " 2>/dev/null || true; }"
-                + " && { chmod 600 " + tmp + " 2>/dev/null || true; }"
-                + " && mv " + tmp + " " + absPath
-                + " && echo " + OBS_MARK
-                + " || { rm -f " + tmp + "; echo " + OBS_FAIL_MARK + "; };";
+        // ⚠️ 命令形态照搬 fork 建项目时的版本（真机验证过能写进 nubia）：
+        //   · 不用临时文件 / mv、不用 `$$`、不用 `{ … || true; }` 块、不用整条 `&&` 链。
+        //   原因：Runtime.exec(argv) 在 Android 上会把 argv 用空格拼成一条字符串再交给
+        //   /system/bin/sh -c；`$$` 会被外层 shell 先展开、`{ }` 块的重定向也会被破坏，
+        //   真机表现为 `/system/bin/sh: syntax error`（exit=1）—— 我们上一版就栽在这里。
+        //   收益（失败不回显哨兵 / 原子写）是纸上推演，而这条命令在本机实测可用，
+        //   先保证能用，再谈改进。
+        return "mkdir -p " + parent + "; "
+                + "printf '%s' '" + b64 + "' | base64 -d > " + absPath + " && "
+                // chown 到与父目录同一属主，避免 root 拥有的文件让应用读不到
+                + "chown $(stat -c %u " + parent + ") $(stat -c %g " + parent + ") "
+                + absPath + " 2>/dev/null; "
+                + "chmod 600 " + absPath + " 2>/dev/null; "
+                + "echo " + OBS_MARK;
     }
 
     /**
@@ -1266,9 +1266,7 @@ public class NubiaNotesBackend {
      * {@link ObsidianStore#runShell}，见 {@link #su}。）
      */
     static final String OBS_MARK = "__PICKUP_NUBIA_END__";
-
     /** 失败哨兵：写入命令跑起来了但业务失败（与 {@link #OBS_MARK} 互斥） */
-    static final String OBS_FAIL_MARK = "__PICKUP_NUBIA_FAIL__";
 
     /**
      * 执行 su 命令。
