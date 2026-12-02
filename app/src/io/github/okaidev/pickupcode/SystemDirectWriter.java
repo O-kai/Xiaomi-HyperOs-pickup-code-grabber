@@ -244,6 +244,13 @@ public class SystemDirectWriter {
             for (String backend : targets) {
                 // 未适配 ROM（魅族）：跳过，绝不落回小米库默认路径
                 if (NotesBackend.BACKEND_NONE.equals(backend)) continue;
+                // 新后端依赖模块 App 的 SharedPreferences/profile（obsidian 库路径、
+                // nubia 表结构），系统进程读不到；兜底通道既不探测也不猜，直接跳过。
+                if (NotesBackend.BACKEND_NUBIA.equals(backend)
+                        || NotesBackend.BACKEND_OBSIDIAN.equals(backend)) {
+                    XposedEntry.log("SYS-WRITE skip: unsupported backend " + backend);
+                    continue;
+                }
                 String db = NotesBackend.dbPathOf(backend);
                 if (db == null || db.isEmpty()) continue;
                 // v4.1.0：荣耀侧没有静态 SQL 模板（要先读表结构），走 HonorWriter 的自适应直写。
