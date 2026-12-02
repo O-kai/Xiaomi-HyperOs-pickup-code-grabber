@@ -65,3 +65,8 @@ tools/_del.py
 docs/COOLAPK-发布用-*.txt
 docs/COOLAPK-[0-9]*.md
 docs/COOLAPK-*-评论回复.md
+docs/QQ群通知-*.txt
+
+# ---------- Issue 回复话术（一次性物料，不入库） ----------
+# 每个 issue 回复完就没意义了，和酷安文案同类；真正有价值的内容会进 CHANGELOG/代码注释。
+docs/ISSUE-REPLY-*.md
