@@ -1486,8 +1486,11 @@ public class LauncherActivity extends Activity {
         addBox.setOnClickListener(v -> showCustomSourceDialog());
 
         // v4.0 收口：把「需要重启」的两处说法合成一条提示（见上方注释）。
+        // v4.3.1：修正过时叫法——LSPosed 2.x 里这一项叫「系统框架」（system），
+        // 「Android 系统」是旧版显示名，新用户照着旧文案根本找不到这一项。
+        // 另外这里只说「来源增删」，实际规则集更新走同一条 30 秒重读通道，一并讲清。
         TextView scopeNote = UiKit.text(this,
-                "需在 LSPosed 作用域勾选「Android 系统」；来源增删约 30 秒生效，不用重启",
+                "需在 LSPosed 作用域勾选「系统框架」；来源增删、规则更新约 30 秒生效，不用重启",
                 12.5f, P.heroSubInk);
         scopeNote.setBackground(UiKit.bg(P.accentTint, this, 12));
         scopeNote.setPadding(dp(13), dp(11), dp(13), dp(11));
