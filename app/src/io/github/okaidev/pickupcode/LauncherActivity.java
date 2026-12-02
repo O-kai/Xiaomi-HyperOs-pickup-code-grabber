@@ -937,12 +937,15 @@ public class LauncherActivity extends Activity {
         // 不再写死某一版的具体改动（之前写 4.2.0 的小组件/作用域，升到 4.2.1 就不准了）。
         // 能走到这里的都是「确实需要重启」的升级，统一多说一句「重启后这条自动消失」，
         // 让用户理解关掉叉叉后还会再出现是设计如此，不是 bug。
+        // v4.3.1：把「一键链路测试能过、实际收不到」这句提前说给用户——
+        // issue #23 就是这么困惑的（测试跑在 App 内新代码，真实短信走系统进程旧代码）。
+        // 只放在这张可以关掉的提示卡里，不做成首页红色异常态。
         TextView sub = UiKit.text(this,
                 firstInstall
                         ? "LSPosed 要在重启后才会注入本模块；首次使用请先勾选作用域，"
                         + "尤其带「推荐应用」标记的「系统框架」那项"
-                        : "界面、搜索、规则已生效，只有短信和通知的识别代码要重启才换。"
-                        + "重启后这条自动消失。",
+                        : "短信和通知的识别代码要重启才换。没重启时「一键链路测试」能通过，"
+                        + "但实际收发可能抓不到。重启后这条自动消失。",
                 11.5f, P.label);
         sub.setLineSpacing(dp(1), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -3678,21 +3681,8 @@ public class LauncherActivity extends Activity {
             heroTitle.setTextColor(P.heroInk);
             heroSub.setTextColor(P.heroSubInk);
         } else {
-            // v4.3.1：如果唯一的失败项就是「系统进程代码」没换新，
-            // 说「1 项待处理」太笼统——用户不知道该干嘛。直接告诉他重启。
-            boolean onlyStaleHook = false;
-            if (failed == 1 && checks != null) {
-                for (Diagnostics.Check c : checks) {
-                    if (!c.ok && "系统进程代码".equals(c.title)) { onlyStaleHook = true; break; }
-                }
-            }
-            if (onlyStaleHook) {
-                heroTitle.setText("重启一次后生效");
-                heroSub.setText("短信和通知仍在用旧代码 · 点此查看清单");
-            } else {
-                heroTitle.setText(failed + " 项待处理");
-                heroSub.setText("体检 " + (total - failed) + "/" + total + " 通过 · 点此查看清单");
-            }
+            heroTitle.setText(failed + " 项待处理");
+            heroSub.setText("体检 " + (total - failed) + "/" + total + " 通过 · 点此查看清单");
             heroIcon.setImageResource(R.drawable.ic_alert);
             heroCard.setBackground(UiKit.bg(P.heroWarn, this, 18));
             heroIcon.setColorFilter(P.heroWarnInk, android.graphics.PorterDuff.Mode.SRC_IN);
