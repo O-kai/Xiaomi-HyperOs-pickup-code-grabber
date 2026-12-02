@@ -893,6 +893,14 @@ public class LauncherActivity extends Activity {
         //     —— 属于「重要性高、值得多次提醒」的场景，副标题说明「重启后自动消失」。
         // 「要不要反复提醒」由 ReleaseNotes.NEEDS_REBOOT 一个字段表达，以后发版只改它。
         final int dismissed = sp.getInt(KEY_REBOOT_DISMISSED, 0);
+        // 这张卡存在的意义只有一个：改了系统进程代码、必须重启才生效。
+        // NEEDS_REBOOT=false 的版本（纯 UI / 规则改动）用更新弹窗说明就够了，
+        // 再挂一张「建议重启」卡反而误导用户去做无用操作。
+        if (!ReleaseNotes.NEEDS_REBOOT) {
+            sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
+                    .putString(KEY_SEEN_VERSION_NAME, curName).apply();
+            return;
+        }
         if (systemHookFresh(lastUpdateTime)) {
             sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
                     .putString(KEY_SEEN_VERSION_NAME, curName)

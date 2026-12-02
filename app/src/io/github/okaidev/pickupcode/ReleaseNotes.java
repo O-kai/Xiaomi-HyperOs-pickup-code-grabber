@@ -46,9 +46,10 @@ final class ReleaseNotes {
      *   <li>false（一般升级）：点掉叉叉后不再显示，尊重用户的主动关闭。</li>
      * </ul>
      * 4.3.0 改了 SmsProvider 的 hook（去掉 bulkInsert，跑在短信进程），故为 true。
+     * 4.3.1 只改了小组件引导（UI 层，App 进程内），不需要重启，故为 false。
      * 以后发版只改这一个字段，不用动提醒逻辑。
      */
-    static final boolean NEEDS_REBOOT = true;
+    static final boolean NEEDS_REBOOT = false;
 
     /**
      * 每条 = { 关键标题, 说明 }。标题单独放大加粗，说明保持正文。
@@ -66,11 +67,6 @@ final class ReleaseNotes {
      */
     static final String[][] HIGHLIGHTS = {
             { "ColorOS 适配", "ColorOS 手机上添加桌面小组件时，引导会显示对应步骤（卡片 → 全部卡片 → 插件）" },
-            { "取件更准", "拼多多通知里带括号的取件码（如「取件码（1-3-0924）」）现在也能认出来" },
-            { "来源不重复", "同一条短信或通知在「完整信息」里只显示一次；以前并发时会重复出现两条" },
-            { "待办也会更新", "后来的短信补了新地点、新来源时，系统待办里也会补上空着的那几项" },
-            { "历史不重扫", "登录账号恢复短信时，不会把几天前的老取件码当成新件重新记一遍" },
-            { "小地方", "收件通知可在设置里关掉；外观设置集中到一处；待办排序更准" },
     };
 
     private ReleaseNotes() { }
