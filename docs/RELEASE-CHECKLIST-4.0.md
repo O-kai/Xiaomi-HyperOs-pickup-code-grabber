@@ -24,6 +24,14 @@ git rev-list --count v4.0.3..HEAD
 
 # ④ 真机冒烟（装最新 release 包后冷启动）
 #    期望：0 崩溃、0 次 su、完整体检 7 项全通过
+
+# ⑤ 重启提示判定（每次发版必做，见 docs/REBOOT-NOTICE.md）
+#    这一版改没改系统进程代码（XposedEntry / NotiHook / 短信 Provider）？
+#      git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/XposedEntry.java \
+#          app/src/io/github/okaidev/pickupcode/NotiHook.java
+#    有输出 → RebootNotice.NEEDS_REBOOT = true
+#    没输出 → RebootNotice.NEEDS_REBOOT = false
+#    然后真机验证「该提示」和「不该提示」两个方向
 ```
 
 ---

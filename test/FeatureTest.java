@@ -3,6 +3,7 @@ import io.github.okaidev.pickupcode.NotesFormat;
 import io.github.okaidev.pickupcode.PaletteMath;
 import io.github.okaidev.pickupcode.PureColor;
 import io.github.okaidev.pickupcode.RuleIntegrity;
+import io.github.okaidev.pickupcode.RebootNotice;
 
 import java.util.Calendar;
 import java.util.TimeZone;
@@ -37,6 +38,7 @@ public class FeatureTest {
         importerTests();
         notiSourceTests();
         ruleSyncTests();
+        rebootNoticeTests();
         System.out.println("--------------------------------");
         System.out.println("FeatureTest: PASS=" + pass + " FAIL=" + fail);
         if (fail > 0) System.exit(1);
@@ -229,5 +231,21 @@ public class FeatureTest {
         // 本地缺失 updatedAt 时，同版本云端有时间戳 → 云端赢
         check("本地无 updatedAt → 云端赢", RuleIntegrity.decide(14, 14, t1, "", "a", "b")
                 == RuleIntegrity.APPLY_REMOTE, "");
+    }
+
+    // ============ v4.3.1 重启提示判定（只看「本版本要不要重启」） ============
+    // 这条判断错了：用户要么白重启（烦），要么漏重启（新功能不生效以为坏了）。
+    static void rebootNoticeTests() {
+        // 首次安装 / 没记过版本 → 一定要提示（LSPosed 只在进程启动注入）
+        check("首次安装要提示", RebootNotice.shouldNotify(0), "");
+
+        // 之后只看 NEEDS_REBOOT：本版不改 hook 就不提示
+        check("本版不改 hook 时不提示（无论从哪升上来）",
+                RebootNotice.shouldNotify(430) == RebootNotice.NEEDS_REBOOT, "");
+        check("旧版本升上来同样按本版判定",
+                RebootNotice.shouldNotify(406) == RebootNotice.NEEDS_REBOOT, "");
+
+        // 当前 4.3.1 只改 UI，断言明确值——改错了这里会炸
+        check("4.3.1 不需要重启", !RebootNotice.NEEDS_REBOOT, "只改了小组件引导（UI 层）");
     }
 }

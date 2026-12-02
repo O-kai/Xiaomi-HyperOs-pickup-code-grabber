@@ -886,28 +886,24 @@ public class LauncherActivity extends Activity {
             upgraded = pi.lastUpdateTime - pi.firstInstallTime > 60_000L;
             lastUpdateTime = pi.lastUpdateTime;
         } catch (Throwable ignored) { }
-        // v4.2.1 分级提醒（用户确认的方案）：
-        //   · 已重启（开机晚于安装）→ 一律不显示，并清掉 dismissed；
-        //   · 一般升级 + 用户点过叉 → 不再显示（尊重主动关闭）；
-        //   · 关键升级（NEEDS_REBOOT，改了 system_server 代码）+ 点过叉 → 仍显示
-        //     —— 属于「重要性高、值得多次提醒」的场景，副标题说明「重启后自动消失」。
-        // 「要不要反复提醒」由 ReleaseNotes.NEEDS_REBOOT 一个字段表达，以后发版只改它。
-        final int dismissed = sp.getInt(KEY_REBOOT_DISMISSED, 0);
-        // 这张卡存在的意义只有一个：改了系统进程代码、必须重启才生效。
-        // NEEDS_REBOOT=false 的版本（纯 UI / 规则改动）用更新弹窗说明就够了，
-        // 再挂一张「建议重启」卡反而误导用户去做无用操作。
-        if (!ReleaseNotes.NEEDS_REBOOT) {
-            sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
-                    .putString(KEY_SEEN_VERSION_NAME, curName).apply();
-            return;
-        }
+        // v4.2.1 分级提醒，v4.3.1 简化为「只看本版本要不要重启」：
+        //   · 已重启（开机晚于安装）→ 不显示，并清掉 dismissed；
+        //   · 本版改了系统进程代码（RebootNotice.NEEDS_REBOOT）→ 显示，
+        //     且点叉后仍会提醒，直到用户真的重启（hook 跑在系统进程，不重启不生效）；
+        //   · 本版只改 UI / 规则、或首次安装 → 见 RebootNotice.shouldNotify()。
+        // 判定逻辑和文档见 docs/REBOOT-NOTICE.md。
         if (systemHookFresh(lastUpdateTime)) {
             sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
                     .putString(KEY_SEEN_VERSION_NAME, curName)
                     .putInt(KEY_REBOOT_DISMISSED, 0).apply();
             return;
         }
-        if (dismissed == cur && !ReleaseNotes.NEEDS_REBOOT) return;
+        final boolean needReboot = RebootNotice.shouldNotify(seen);
+        if (!needReboot) {
+            sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
+                    .putString(KEY_SEEN_VERSION_NAME, curName).apply();
+            return;
+        }
         final boolean firstInstall = seen == 0 && !upgraded;
 
         final String head;
@@ -939,14 +935,14 @@ public class LauncherActivity extends Activity {
 
         // v4.2.1：升级提示说清「哪些已生效、哪些要重启才换」，措辞通用，
         // 不再写死某一版的具体改动（之前写 4.2.0 的小组件/作用域，升到 4.2.1 就不准了）。
-        // 关键升级（NEEDS_REBOOT）多说一句「重启后这条自动消失」，
+        // 能走到这里的都是「确实需要重启」的升级，统一多说一句「重启后这条自动消失」，
         // 让用户理解关掉叉叉后还会再出现是设计如此，不是 bug。
         TextView sub = UiKit.text(this,
                 firstInstall
                         ? "LSPosed 要在重启后才会注入本模块；首次使用请先勾选作用域，"
                         + "尤其带「推荐应用」标记的「系统框架」那项"
                         : "界面、搜索、规则已生效，只有短信和通知的识别代码要重启才换。"
-                        + (ReleaseNotes.NEEDS_REBOOT ? "重启后这条自动消失。" : ""),
+                        + "重启后这条自动消失。",
                 11.5f, P.label);
         sub.setLineSpacing(dp(1), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -959,9 +955,9 @@ public class LauncherActivity extends Activity {
         close.setGravity(Gravity.CENTER);
         close.setPadding(dp(10), dp(8), dp(10), dp(8));
         close.setOnClickListener(v -> {
-            // v4.2.1 分级提醒：记下用户主动关闭的版本。
-            // 一般升级：下次不再显示（尊重主动关闭）；
-            // 关键升级（NEEDS_REBOOT）：仍会显示，因为这是「重要性高」的重启提醒。
+            // 记下用户主动关闭的版本（仅作记录）。
+            // 能显示这张卡的升级都是「跨过了 hook 改动」的关键升级，
+            // 所以下次冷启动仍会提醒，直到用户真的重启。
             sp.edit().putInt(KEY_REBOOT_DISMISSED, cur).apply();
             box.removeView(card);
         });
