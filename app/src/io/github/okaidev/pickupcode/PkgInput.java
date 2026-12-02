@@ -46,6 +46,7 @@ public class PkgInput {
     static {
         java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
         m.put("com.android.mms", "系统短信");
+        m.put("com.android.messaging", "系统短信");
         m.put("com.tencent.mm", "微信");
         m.put("com.eg.android.AlipayGphone", "支付宝");
         m.put("android", "系统");

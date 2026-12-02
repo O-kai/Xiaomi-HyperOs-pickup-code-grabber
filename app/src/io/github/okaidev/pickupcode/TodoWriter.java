@@ -905,11 +905,16 @@ public class TodoWriter {
             lastWriteDiag = "nubia：正文 XML 编码失败（内部错误）";
             return false;
         }
-        String[] xr = ObsidianStore.runShell(xmlCmd);
+        String[] xr = ObsidianStore.runShellDetailed(xmlCmd);
         boolean xmlOk = xr != null && xr[0] != null && xr[0].contains(NubiaNotesBackend.OBS_MARK);
         if (!xmlOk) {
-            lastWriteDiag = "nubia：写正文 XML 失败 → " + xmlPath
-                    + (xr == null ? "（无返回）" : " " + tail(xr[1] == null ? "" : xr[1], 160));
+            // 把退出码与真实输出都带上，且**原因紧跟其后**（弹窗正文会截断，
+            // 所以最有诊断价值的信息必须排在最前面）。
+            String why = xr == null ? "（无返回）"
+                    : " exit=" + xr[2]
+                    + (xr[1] == null || xr[1].isEmpty() ? "" : " · " + tail(xr[1], 140))
+                    + (xr[0] == null || xr[0].isEmpty() ? "" : " · out=" + tail(xr[0], 120));
+            lastWriteDiag = "nubia：写正文 XML 失败 → " + xmlPath + why;
             return false;
         }
         boolean ok = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,

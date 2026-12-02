@@ -818,6 +818,7 @@ public class LauncherActivity extends Activity {
         if ("android".equals(pkg)) return "系统框架（置顶、带推荐标记；旧版显示为「Android 系统」）";
         if ("com.android.phone".equals(pkg)) return "电话";
         if ("com.android.mms".equals(pkg)) return "短信";
+        if ("com.android.messaging".equals(pkg)) return "短信";
         if (Honor.PKG_MMS.equals(pkg)) return "信息（荣耀）";
         if ("com.android.providers.telephony".equals(pkg)) return "电话和短信存储";
         // v4.1.0：桌面进程 —— 用来读小组件在桌面上的真实像素位置

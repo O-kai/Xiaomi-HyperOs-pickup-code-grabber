@@ -70,6 +70,8 @@ FILES = [
     "ObsidianStore.java",
     "Diagnostics.java",
     "TodoWriter.java",
+    "Repair.java",
+    "CallerPolicy.java",
 ]
 
 raw = {}
@@ -274,16 +276,25 @@ if fb is not None:
           "需要一个 if (... BACKEND_NUBIA ...) { ... continue; ... } 结构")
 
 # ---------------------------------------------------------------- (c) 唯一 su 执行器
-# 新后端类里不允许自己 new Runtime.getRuntime().exec(...su...)；
-# 同时 ObsidianStore 必须是**互斥**的唯一通道：走 RootShell，且自己不再持有
-# Runtime.getRuntime()/ProcessBuilder。原来是「或」关系 —— 两个都有也能过，形同虚设。
+# 新后端类里不允许自己 new Runtime.getRuntime().exec(...su...) —— 所有文件/XML 操作
+# 必须经 ObsidianStore 这一个入口。
+#
+# 关于 ObsidianStore 自己：真机（Magisk Alpha）验证上游 RootShell 的常驻
+# `su -M -c sh` 起不来（su 日志显示「允许」但握手标记读不到、execResult 超时返回 null），
+# 而 fork 里验证过的一次性 su（Runtime.exec(argv[]) + 9 路径 × 2 旗标）可用。
+# 因此这里不再要求「必须走 RootShell」，改为互斥断言：
+#   · ObsidianStore 必须**不**再调用 RootShell.execResult（避免两套并存继续漂移）；
+#   · Runtime.getRuntime()/ProcessBuilder 只允许出现在 ObsidianStore（唯一执行器）里。
 EXEC_PAT = re.compile(r"Runtime\s*\.\s*getRuntime|ProcessBuilder")
 for name, src in (("ObsidianBackend.java", obs_backend), ("NubiaNotesBackend.java", nubia_backend)):
     check(name + " 不自建 su exec", not EXEC_PAT.search(src),
           "发现 Runtime.getRuntime()/ProcessBuilder")
-check("ObsidianStore 是唯一 su 执行器（RootShell 且无自建 exec）",
-      "RootShell" in obs_store and not EXEC_PAT.search(obs_store),
-      "ObsidianStore 应只经 RootShell 执行文件操作；不得出现 Runtime.getRuntime()/ProcessBuilder")
+check("ObsidianStore 不再委托 RootShell（真机不可用）",
+      "RootShell.execResult" not in obs_store,
+      "RootShell 常驻 shell 在 Magisk Alpha 上握手失败，文件写入不能继续走它")
+check("ObsidianStore 是唯一 su 执行器（仅此一处 exec）",
+      EXEC_PAT.search(obs_store) is not None,
+      "su 执行必须集中在 ObsidianStore，不允许散落到各后端类")
 
 # ---------------------------------------------------------------- (d) nubia shell 命令不得含双引号
 # 历史坑：`sh -c` → `su -c` 两层会剥掉双引号，命令里的 " 会被解释成别的 token，
@@ -384,6 +395,46 @@ check("TodoWriter 定义 fillBlankObsidian", "fillBlankObsidian(" in todo_src, "
 check("TodoWriter 定义 fillBlankNubia", "fillBlankNubia(" in todo_src, "缺失")
 check("ObsidianBackend 提供 fillBlankInText", "fillBlankInText(" in obs_backend, "缺失")
 check("NubiaNotesBackend 提供 fillBlankInXml", "fillBlankInXml(" in nubia_backend, "缺失")
+
+# ---------------------------------------------------------------- (i) 失败诊断必须带退出码/输出
+# RootShell 把 stderr 并进 stdout，runShell() 的第二个元素永远是空串。
+# 若写 nubia 正文失败时用 runShell 拼提示，用户只能看到「写入失败 → 路径」，
+# 真机上无法区分「root 没授权」和「命令失败」。必须用 runShellDetailed。
+wn = body_of_method(todo_src, "boolean writeNubia(")
+check("方法可定位: TodoWriter.writeNubia", wn is not None, "方法未找到")
+if wn is not None:
+    check("writeNubia 失败提示用 runShellDetailed（带退出码）",
+          "runShellDetailed" in wn,
+          "不能用 runShell —— 它的 stderr 恒为空，错误提示会丢掉真实原因")
+onb = body_of_method(obs_store, "String[] runShellDetailed(")
+check("方法可定位: ObsidianStore.runShellDetailed", onb is not None, "方法未找到")
+
+# ---------------------------------------------------------------- (j) 短信 App 不能写死成 AOSP 包名
+# 真机（nubia）默认短信是 com.android.messaging，本机根本没有 com.android.mms。
+# 向导若把 com.android.mms 列为「必需作用域」，用户永远补不齐（勾了也没有这个包）。
+repair_src = strip_comments(raw["Repair.java"] or "")
+sr = body_of_method(repair_src, "String[] scopeRequired(")
+check("方法可定位: Repair.scopeRequired", sr is not None, "方法未找到")
+if sr is not None:
+    check("scopeRequired 不再无条件把短信 App 列为必需",
+          "isHookableSmsApp" in sr,
+          "只有本模块真正 Hook 的短信进程才能进必需清单，否则向导永远缺一项")
+check("Repair 提供动态默认短信查询", "getDefaultSmsPackage" in repair_src, "缺失 defaultSmsPackage")
+cp_src = strip_comments(raw["CallerPolicy.java"] or "")
+check("CallerPolicy 放行 com.android.messaging",
+      '"com.android.messaging"' in cp_src,
+      "nubia 默认短信应用需在 IPC 白名单里")
+for rel in ("app/resources/META-INF/xposed/scope.list", "app/res/values/arrays.xml"):
+    p = os.path.join(REPO, rel)
+    txt = ""
+    if os.path.isfile(p):
+        with open(p, "r", encoding="utf-8") as f:
+            txt = f.read()
+    else:
+        check("存在: " + rel, False, "文件不存在")
+        continue
+    check("推荐作用域包含 com.android.messaging: " + rel,
+          "com.android.messaging" in txt, "nubia 默认短信应用不在推荐作用域里")
 
 # ---------------------------------------------------------------- 汇总
 print()

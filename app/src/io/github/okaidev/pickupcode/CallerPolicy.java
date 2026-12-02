@@ -35,6 +35,7 @@ final class CallerPolicy {
      */
     private static final Set<String> TRUSTED_SMS_PACKAGES = new HashSet<>(Arrays.asList(
             "com.android.mms",
+            "com.android.messaging",  // nubia/原生 AOSP Messaging（本机默认短信应用）
             "com.miui.mms",
             "com.oplus.mms",
             "com.coloros.mms",

@@ -814,6 +814,7 @@ public class Diagnostics {
             for (String p : injected) sb.append("  ").append(p).append("\n");
             boolean self = injected.contains("io.github.okaidev.pickupcode");
             boolean anyTarget = injected.contains("com.android.mms")
+                    || injected.contains("com.android.messaging")
                     || injected.contains("com.android.phone")
                     || injected.contains("com.android.providers.telephony")
                     || injected.contains("android");

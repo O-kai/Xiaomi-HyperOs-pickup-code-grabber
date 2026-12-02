@@ -32,8 +32,6 @@ public class ObsidianStore {
 
     private static final String TAG = "PICKUPDEBUG";
 
-    /** 上游唯一 su 通道：{@link RootShell}。不再在此维护 9×2 的 su 探测矩阵。 */
-    private static final long SU_TIMEOUT_MS = 15_000L;
 
     private ObsidianStore() { }
 
@@ -421,11 +419,15 @@ public class ObsidianStore {
     private static final String FAIL_MARK = "__PICKUP_OBS_FAIL__";
 
     /**
-     * 跑一条业务命令：委托给上游唯一的 su 实现 {@link RootShell}。
+     * 一次性 su（真机验证过的 fork 实现）。
      *
-     * <p>stdout/stderr 分离：RootShell.Result 只有 output，stderr 已经由
-     * {@code 2>&1} 并入 output，因此这里 stderr 固定为空串；非 0 退出时把
-     * output 放进 why 供上层诊断。</p>
+     * <p>上游 RootShell 的常驻 {@code su -M -c sh} 在本机（Magisk Alpha）起不来：
+     * su 日志显示「允许」、命令也执行了，但握手标记 __PC_READY__ 读不到，
+     * execResult 超时返回 null。fork 里的一次性 su 从没这个问题 —— 因为
+     * ① 覆盖 /debug_ramdisk/su、/data/adb/ksu/bin/su、/data/adb/ap/bin/su 等路径；
+     * ② 用 {@code Runtime.exec(argv[])} 把整条命令作为**单个参数**传给 su -c，
+     *    而不是拼成 {@code sh -c "su -M -c \"…\""}（后者会让外层 shell 先展开
+     *    {@code $()}、吃掉引号与 {@code ;}，把命令截断）。</p>
      *
      * @return {stdout, stderr, why, exitCode}；shell 不可用时返回 {null,null,原因,"-1"}
      */
@@ -433,14 +435,100 @@ public class ObsidianStore {
         return runSu(cmd, SU_TIMEOUT_MS);
     }
 
-    /** 同上，可指定超时（调用方约定的超时参数） */
+    /** 同上，可指定超时 */
     public static String[] runSu(String cmd, long timeoutMs) {
-        RootShell.Result r = RootShell.execResult(cmd + " 2>&1", timeoutMs);
-        if (r == null) return new String[]{null, null, "root shell unavailable", "-1"};
-        return new String[]{r.output, "", r.ok() ? "" : r.output,
-                String.valueOf(r.code)};
+        String[] win = suResolve();
+        if (win == null) {
+            return new String[]{null, null,
+                    "找不到可用的 su（已试 " + SU_BINS.length + " 路径 × " + SU_FLAGS.length + " 旗标）", "-1"};
+        }
+        String[] argv = new String[win.length + 1];
+        argv[0] = win[0];
+        System.arraycopy(win, 1, argv, 1, win.length - 1);
+        argv[argv.length - 1] = cmd;
+        Process p = null;
+        try {
+            p = Runtime.getRuntime().exec(argv);
+            StringBuilder out = new StringBuilder();
+            StringBuilder err = new StringBuilder();
+            Thread t1 = drainThread(p.getInputStream(), out);
+            Thread t2 = drainThread(p.getErrorStream(), err);
+            boolean done = p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            int exit = -1;
+            if (!done) { p.destroyForcibly(); } else { exit = p.exitValue(); }
+            joinBounded(t1); joinBounded(t2);
+            String so = out.toString();
+            String why = err.length() > 0 ? err.toString() : so;
+            return new String[]{so, err.toString(), why.trim(), String.valueOf(exit)};
+        } catch (Throwable t) {
+            if (p != null) { try { p.destroyForcibly(); } catch (Throwable ignored) { } }
+            return new String[]{null, null, "su 执行异常：" + t, "-1"};
+        }
     }
 
+    private static final String[] SU_BINS = {
+            "su", "/system/bin/su", "/debug_ramdisk/su", "/product/bin/su",
+            "/sbin/su", "/su/bin/su", "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su",
+            "/system/xbin/su"
+    };
+    private static final String[][] SU_FLAGS = {{"-M", "-c"}, {"-c"}};
+    private static final long SU_TIMEOUT_MS = 15_000L;
+    private static volatile String[] suWorking;
+
+    /** 探测可用 su（成功组合缓存）；授权后可调 suInvalidate 清除 */
+    public static synchronized String[] suResolve() {
+        String[] cached = suWorking;
+        if (cached != null) return cached;
+        String probe = "id && echo " + SU_MARK + " || echo " + FAIL_MARK;
+        for (String suBin : SU_BINS) {
+            for (String[] flags : SU_FLAGS) {
+                String[] argv = new String[flags.length + 2];
+                argv[0] = suBin;
+                System.arraycopy(flags, 0, argv, 1, flags.length);
+                argv[argv.length - 1] = probe;
+                Process p = null;
+                try {
+                    p = Runtime.getRuntime().exec(argv);
+                    StringBuilder out = new StringBuilder();
+                    StringBuilder err = new StringBuilder();
+                    Thread t1 = drainThread(p.getInputStream(), out);
+                    Thread t2 = drainThread(p.getErrorStream(), err);
+                    boolean done = p.waitFor(8_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (!done) { p.destroyForcibly(); continue; }
+                    joinBounded(t1); joinBounded(t2);
+                    if (out.indexOf(SU_MARK) >= 0) {
+                        String[] win = new String[flags.length + 1];
+                        win[0] = suBin;
+                        System.arraycopy(flags, 0, win, 1, flags.length);
+                        suWorking = win;
+                        return win;
+                    }
+                } catch (Throwable ignored) {
+                    if (p != null) { try { p.destroyForcibly(); } catch (Throwable t2) { } }
+                }
+            }
+        }
+        return null;
+    }
+
+    public static void suInvalidate() { suWorking = null; }
+
+    private static Thread drainThread(java.io.InputStream in, StringBuilder sb) {
+        Thread t = new Thread(() -> {
+            try {
+                byte[] buf = new byte[2048];
+                int n;
+                while ((n = in.read(buf)) != -1) sb.append(new String(buf, 0, n, "UTF-8"));
+            } catch (Throwable ignored) { }
+        }, "pickup-obs-drain");
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    private static void joinBounded(Thread t) {
+        try { t.join(1000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
     /** 一条独立命令（诊断用）：跑完返回 {stdout, stderr} */
     public static String[] runShell(String cmd) {
         // 这里可以安全地用 `;` 追加哨兵：调用方只关心「命令有没有跑起来」，
@@ -449,6 +537,24 @@ public class ObsidianStore {
         if (r == null) return new String[]{"", ""};
         String so = r[0] == null ? "" : r[0].replace(SU_MARK, "");
         return new String[]{so, r[1] == null ? "" : r[1]};
+    }
+
+    /**
+     * 诊断用：跑一条命令并返回 <b>{stdout(已去哨兵), why, exit}</b>。
+     *
+     * <p>与 {@link #runShell} 的唯一区别是**保留退出码与失败原因**。
+     * 这一点很关键：{@code RootShell} 把 stderr 已经 {@code 2>&1} 并进 stdout，
+     * 所以 {@code runShell} 返回的第二个元素**永远是空串** —— 拿它拼错误提示，
+     * 用户只能看到一句「写入失败 → 路径」，既分不清「root 起不来」还是「命令失败」，
+     * 也看不到真实报错。真机排查必须用这个。</p>
+     */
+    public static String[] runShellDetailed(String cmd) {
+        String[] r = runSu(cmd + "; echo " + SU_MARK);
+        if (r == null) return new String[]{"", "root shell unavailable", "-1"};
+        String so = r[0] == null ? "" : r[0].replace(SU_MARK, "");
+        String why = r[2] == null ? "" : r[2];
+        String exit = r[3] == null ? "?" : r[3];
+        return new String[]{so, why, exit};
     }
 
     // ==================== 小工具 ====================

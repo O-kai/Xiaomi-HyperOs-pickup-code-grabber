@@ -14,6 +14,9 @@
         <item>android</item>
         <item>com.android.phone</item>
         <item>com.android.mms</item>
+        <!-- nubia/原生 AOSP Messaging：本机默认短信应用可能不是 com.android.mms，
+             而是 com.android.messaging。未安装时 LSPosed 自动忽略，并存不冲突。 -->
+        <item>com.android.messaging</item>
         <!-- v4.1.0：桌面进程里读小组件真实像素矩形，用于预览 1:1 对齐 -->
         <item>com.miui.home</item>
         <item>com.hihonor.mms</item>

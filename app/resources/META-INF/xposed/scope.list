@@ -7,5 +7,6 @@ system
 com.android.phone
 com.miui.home
 com.android.mms
+com.android.messaging
 com.hihonor.mms
 com.android.providers.telephony
