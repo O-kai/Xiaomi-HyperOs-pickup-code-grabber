@@ -187,19 +187,32 @@ public class BackendDispatchTest {
         check("propsBackend 不返回 nubia", !nubia.equals(props), String.valueOf(props));
 
         // ---- availableTodoTargets：新后端追加在最后，默认不选中 ----
+        // v4.3.1：nubia 只在 nubia/红魔/中兴系机型露出（别的机器上没有那个库，
+        // 露出来等于「勾了没反应」），Obsidian 与 ROM 无关、始终可选。
+        // JVM 上 Build.BRAND 为 null，因此这里按「非 nubia 机型」断言 3 个目标。
         Object availRaw = invoke(notes, "availableTodoTargets", new Class<?>[0]);
         java.util.List<?> avail = availRaw instanceof java.util.List
                 ? (java.util.List<?>) availRaw : null;
-        check("availableTodoTargets 在 JVM 上是 4 个目标（2 旧 + 2 新）",
-                avail != null && avail.size() == 4,
+        boolean nubiaRom;
+        try {
+            nubiaRom = Boolean.TRUE.equals(
+                    invoke(cls("NubiaNotesBackend"), "looksLikeNubia", new Class<?>[0]));
+        } catch (Throwable t) {
+            nubiaRom = false;   // 反射失败就按「非 nubia」继续，不掩盖下面的大小断言
+        }
+        int want = nubiaRom ? 4 : 3;
+        check("availableTodoTargets 在 JVM 上是 " + want + " 个目标（2 旧 + "
+                        + (nubiaRom ? "nubia + " : "") + "obsidian）",
+                avail != null && avail.size() == want,
                 avail == null ? "null" : String.valueOf(avail));
-        if (avail != null && avail.size() == 4) {
+        if (avail != null && avail.size() == want) {
             check("availableTodoTargets 首个仍为 coloros_todo",
                     "coloros_todo".equals(String.valueOf(avail.get(0))), String.valueOf(avail.get(0)));
-            check("availableTodoTargets 倒数第二个为 nubia_notes",
-                    "nubia_notes".equals(String.valueOf(avail.get(2))), String.valueOf(avail.get(2)));
             check("availableTodoTargets 最后一个为 obsidian",
-                    "obsidian".equals(String.valueOf(avail.get(3))), String.valueOf(avail.get(3)));
+                    "obsidian".equals(String.valueOf(avail.get(avail.size() - 1))),
+                    String.valueOf(avail.get(avail.size() - 1)));
+            check("非 nubia 机型不露出 nubia_notes",
+                    nubiaRom || !avail.contains("nubia_notes"), String.valueOf(avail));
         }
 
         // 默认勾选（ctx==null 的保守分支）= 内部记录 + 系统默认后端，不含两个新后端

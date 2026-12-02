@@ -234,9 +234,12 @@ public class NotesBackend {
             l.add(BACKEND_COLOROS_TODO);
             l.add(BACKEND_COLOROS_NOTE);
         }
-        // v4.2.0+：两个新后端始终可选，但只追加在现有目标之后，绝不自动选中；
+        // v4.3.1：两个新后端都是 opt-in，只追加在现有目标之后，绝不自动选中；
         // systemDefaultTodo()/propsBackend()/resolveByPackage() 都保持不变。
-        l.add(BACKEND_NUBIA);
+        // nubia 只在 nubia/红魔/中兴系机型上露出——别的机器上那个库不存在，
+        // 露出来只会让用户勾了之后发现「写了没反应」。
+        if (NubiaNotesBackend.looksLikeNubia()) l.add(BACKEND_NUBIA);
+        // Obsidian 与 ROM 无关（目标是共享存储里的 .md），始终可选。
         l.add(BACKEND_OBSIDIAN);
         return l;
     }

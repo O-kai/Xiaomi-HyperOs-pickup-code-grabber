@@ -3099,11 +3099,15 @@ public class LauncherActivity extends Activity {
         wrap.addView(obsidianConfig);
         wrap.addView(UiKit.divider(this, P));
 
-        TextView nubiaRecon = UiKit.button(this, P, "侦察 nubia 记事本…", "ghostLine");
-        nubiaRecon.setOnClickListener(v ->
-                ObsidianNubiaUi.showNubiaRecon(this));
-        wrap.addView(nubiaRecon);
-        wrap.addView(UiKit.divider(this, P));
+        // 侦察入口只在 nubia/红魔/中兴系机型露出：别的机器上没有那个库，
+        // 摆一个「侦察」按钮只会让人点进去看到一堆「没找到」。
+        if (NubiaNotesBackend.looksLikeNubia()) {
+            TextView nubiaRecon = UiKit.button(this, P, "侦察 nubia 记事本…", "ghostLine");
+            nubiaRecon.setOnClickListener(v ->
+                    ObsidianNubiaUi.showNubiaRecon(this));
+            wrap.addView(nubiaRecon);
+            wrap.addView(UiKit.divider(this, P));
+        }
 
         boolean onDesk = WidgetPresence.has(this);
         addTargetRow(wrap, "软件内部记录",

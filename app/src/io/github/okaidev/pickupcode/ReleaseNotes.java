@@ -51,6 +51,8 @@ final class ReleaseNotes {
      * 「更新日志」「QQ 群」不列为更新要点（QQ 群按钮是弹窗常驻入口，另算）。
      */
     static final String[][] HIGHLIGHTS = {
+            { "Obsidian 待办", "取件码追加成 Obsidian 库里的 Markdown 任务，Tasks 插件可按「#取件」筛" },
+            { "nubia 记事本", "努比亚 / 红魔机型可写进系统记事本待办；其他机型不显示这一项" },
             { "魅族适配", "魅族 Flyme 上短信和通知可以正常抓取；系统待办暂未适配，只写软件内部记录" },
             { "ColorOS 适配", "ColorOS 手机上添加桌面小组件时，引导会显示对应步骤（卡片 → 全部卡片 → 插件）" },
     };

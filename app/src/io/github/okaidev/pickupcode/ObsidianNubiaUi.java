@@ -99,7 +99,7 @@ public final class ObsidianNubiaUi {
                 content, 0,
                 UiKit.keepOpen("保存设置", () ->
                         saveObsidian(activity, vault, file, tags, daily)),
-                UiKit.keepOpen("🧪 探测库", () ->
+                UiKit.keepOpen("探测", () ->
                         probeObsidian(activity, vault)),
                 UiKit.keepOpen("测试写入", () ->
                         testWriteObsidian(activity, vault, file, tags, daily)),

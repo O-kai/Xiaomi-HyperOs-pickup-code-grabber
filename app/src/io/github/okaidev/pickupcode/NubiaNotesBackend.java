@@ -2,10 +2,12 @@ package io.github.okaidev.pickupcode;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -52,6 +54,33 @@ public class NubiaNotesBackend {
      */
     static final String[] PKG_PREFIXES = {"cn.nubia", "com.nubia", "com.zte", "nubia"};
 
+    /** {@link #looksLikeNubia()} 的缓存（null = 还没算） */
+    private static volatile Boolean nubiaRom;
+
+    /**
+     * 本机是不是 nubia / 红魔 / 中兴系（不需要 Context，可在任意进程调用）。
+     *
+     * <p>用途：{@code availableTodoTargets()} 用它决定「写入目标」里要不要露出 nubia 这一项。
+     * 之前是无条件露出，小米机上也能勾——勾了必然失败（那台机器上根本没有这个库），
+     * 等于把「本机没这个功能」做成了「功能坏了」。</p>
+     *
+     * <p>只决定「要不要主动露出」：已经不显示时，用户历史勾选仍保留在
+     * {@code normalize()} 里，不会因为换了判定条件就把设置清掉。</p>
+     */
+    public static boolean looksLikeNubia() {
+        Boolean c = nubiaRom;
+        if (c != null) return c;
+        boolean v;
+        try {
+            String brand = (Build.BRAND + " " + Build.MANUFACTURER).toLowerCase(Locale.ROOT);
+            v = brand.contains("nubia") || brand.contains("redmagic") || brand.contains("zte");
+        } catch (Throwable t) {
+            v = false;
+        }
+        nubiaRom = v;
+        return v;
+    }
+
     /** 包名里出现任一关键字就认为是候选（配合上面的前缀） */
     static final String[] PKG_KEYWORDS = {"note", "notes", "notepad", "memo", "todo", "task", "记事", "便签"};
 
@@ -74,12 +103,13 @@ public class NubiaNotesBackend {
      * extra_1 INTEGER NOT NULL DEFAULT 0,second_title TEXT)}。</p>
      *
      * <p>应用里有独立的待办模块（{@code cn/nubia/notepad/todo/CreateOrEditTodoDialog}、
-     * {@code TodoRecyclerAdapter}、{@code CompleteTodoItem}），推测待办与笔记**共用 notes 表**。</p>
+     * {@code TodoRecyclerAdapter}、{@code CompleteTodoItem}），待办与笔记**共用 notes 表**。</p>
      *
-     * <p>⚠️ 但用户导出的那份库里**一行待办都没有**，所以「待办行在 title 里长什么样、
-     * 完成后如何标记」目前**没有证据**。不要据样本里几条以 '2' 开头的 title 去推断
-     * 完成语义 —— 那些只是用户手打的普通文字恰好以 2 开头（与完成状态无关）。
-     * 具体缺口见 PR 描述。</p>
+     * <p>待办的写入形态另有两道证据（见 {@link #buildNoteXml} 与 {@link #markItemChecked}）：
+     * 作者在真机上抓到的待办样本为
+     * {@code <nubia-note todo_title_checked="0"><item type="text" checked="0" content="…" /></nubia-note>}，
+     * 完成态只体现在正文 XML、db 里没有完成列。早先这里写过「库里一行待办都没有、
+     * 完成语义没有证据」，那是导出样本阶段的结论，已被后续真机抓包推翻，别再据此判断。</p>
      */
     static final String[][] TABLE_CANDIDATES = {
             {"notes", "note"},
