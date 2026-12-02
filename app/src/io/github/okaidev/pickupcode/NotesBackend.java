@@ -54,6 +54,15 @@ public class NotesBackend {
      * 先试 CalendarProvider，失败再按实际表结构拼 SQL。
      */
     public static final String BACKEND_HONOR_TODO = "honor_todo";
+
+    /**
+     * 没有可用的系统待办后端（魅族 Flyme 等未适配 ROM）。
+     *
+     * <p>语义是「明确没有」而不是「随便挑一个」：拿到这个值时必须跳过写入，
+     * 绝不能落回小米库的默认路径——那会往一个不存在的 todo.db 里写数据。
+     * 用户侧的表现是「系统待办」一栏只剩「软件内部记录」，首页与小组件照常可用。
+     */
+    public static final String BACKEND_NONE = "none";
     /**
      * 多选目标里的「软件内部记录」（v4.0.3 第二轮）。
      *
@@ -178,6 +187,7 @@ public class NotesBackend {
     public static String systemDefaultTodo() {
         if (isMiuiRom()) return BACKEND_XIAOMI;
         if (Honor.isHonor()) return BACKEND_HONOR_TODO;
+        if (Flyme.isFlyme()) return BACKEND_NONE;   // 魅族：备忘录库未适配，不猜路径
         return BACKEND_COLOROS_TODO;
     }
 
@@ -191,6 +201,7 @@ public class NotesBackend {
     public static String cloudAccountName() {
         if (isMiuiRom()) return "小米账号";
         if (Honor.isHonor()) return "荣耀账号";
+        if (Flyme.isFlyme()) return "魅族账号";
         return "OPPO 账号";
     }
 
@@ -207,6 +218,10 @@ public class NotesBackend {
             l.add(BACKEND_XIAOMI);
         } else if (Honor.isHonor()) {
             l.add(BACKEND_HONOR_TODO);
+        } else if (Flyme.isFlyme()) {
+            // 魅族：Flyme 备忘录库结构没有实测，这里【不】给出待办目标。
+            // 列表为空时 normalize() 只保留 TARGET_LOCAL，用户得到的是
+            // 「取件码照常抓、落在内部库、首页与小组件可用」，而不是一个写不进去的开关。
         } else {
             l.add(BACKEND_COLOROS_TODO);
             l.add(BACKEND_COLOROS_NOTE);
@@ -340,6 +355,7 @@ public class NotesBackend {
     public static String propsBackend() {
         if (isMiuiRom()) return BACKEND_XIAOMI;
         if (Honor.isHonor()) return BACKEND_HONOR_TODO;
+        if (Flyme.isFlyme()) return BACKEND_NONE;   // 系统进程直写兜底：魅族没有可信库路径
         return BACKEND_COLOROS_TODO;
     }
 
@@ -348,7 +364,9 @@ public class NotesBackend {
         try {
             hasMiuiNotes = ctx.getPackageManager().getPackageInfo(PKG_XIAOMI, 0) != null;
         } catch (Throwable t) { }
-        return (hasMiuiNotes || isMiuiRom()) ? BACKEND_XIAOMI : BACKEND_COLOROS_TODO;
+        if (hasMiuiNotes || isMiuiRom()) return BACKEND_XIAOMI;
+        if (Flyme.isFlyme()) return BACKEND_NONE;
+        return BACKEND_COLOROS_TODO;
     }
 
     /**
@@ -365,6 +383,7 @@ public class NotesBackend {
 
     public static String targetPkgOf(String b) {
         if (BACKEND_WIDGET_ONLY.equals(b)) return RuntimePaths.PKG;   // 旧值：只写小组件时回本 App
+        if (BACKEND_NONE.equals(b)) return RuntimePaths.PKG;          // 无系统后端：回本 App
         if (BACKEND_HONOR_TODO.equals(b)) return Honor.PKG_CALENDAR;
         if (BACKEND_COLOROS_NOTE.equals(b)) return PKG_COLOROS_NOTE;
         if (b != null && b.startsWith("coloros")) return PKG_COLOROS_CALENDAR;
@@ -375,6 +394,9 @@ public class NotesBackend {
     public static String dbPath(Context ctx) { return dbPathOf(detect(ctx)); }
 
     public static String dbPathOf(String b) {
+        // 未适配 ROM（魅族）：没有可信的库路径 → 空串，调用方据此跳过写入。
+        // 这里不做任何「默认落到小米库」的兜底，那是把数据写进不存在的文件。
+        if (BACKEND_NONE.equals(b)) return "";
         if (BACKEND_HONOR_TODO.equals(b)) {
             // 真机侦察：荣耀的待办在独立的 task.db（calendar.db 是日历事件库）
             return Honor.DB_TASK;
@@ -588,6 +610,7 @@ public class NotesBackend {
         }
         if (BACKEND_COLOROS_NOTE.equals(b)) return "ColorOS 便签";
         if (BACKEND_COLOROS_TODO.equals(b)) return "日历待办（com.android.providers.calendar）";
+        if (BACKEND_NONE.equals(b)) return "无系统待办（仅内部记录）";
         return "小米笔记";
     }
 

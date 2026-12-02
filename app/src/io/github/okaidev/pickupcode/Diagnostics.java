@@ -421,7 +421,9 @@ public class Diagnostics {
 
         // 通道建不起来（没装 Magisk / 未授权）→ 回退到逐路径探测，
         // 给出与原来一样的可操作提示。
-        String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"};
+        String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/system/xbin/su",
+                "/sbin/su", "/su/bin/su", "/debug_ramdisk/su",
+                "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su"};
         for (String suBin : suBins) {
             String[] r = suExec(suBin, "id", 20);
             if (r != null && r[0] != null && r[0].contains("uid=0")) {
@@ -464,6 +466,14 @@ public class Diagnostics {
     private static Check checkNotesDb(Context ctx) {
         String db = NotesBackend.dbPath(ctx);
         String backend = NotesBackend.detect(ctx);
+        // 魅族等未适配 ROM：没有系统待办后端，这项本来就不适用。
+        // 以前会拿空路径去跑 su，把「没有这个功能」报成「root 命令没跑起来」，
+        // 让人以为是权限问题去折腾 Magisk。
+        if (NotesBackend.BACKEND_NONE.equals(backend) || db == null || db.isEmpty()) {
+            return new Check("待办库访问", true,
+                    "不适用：本机没有适配的系统待办后端，取件码只写模块内部记录 ✓"
+                            + "（抓取与列表不受影响）");
+        }
         // v4.1.0：荣耀有 task.db / calendar.db 两个候选库，表名也不固定，
         // 通用分支的「一个路径 + 一个表名」模型套不上，单独一条探测。
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {
@@ -942,6 +952,7 @@ public class Diagnostics {
             putIf(dev, "miOs", prop("ro.mi.os.version.name"));
             putIf(dev, "miui", prop("ro.miui.ui.version.name"));
             putIf(dev, "colorOs", prop("ro.build.version.oplusRom"));
+            putIf(dev, "flyme", Flyme.version());
             putIf(dev, "magicOs", Honor.isHonor() ? Honor.magicVersion() : "");
             putIf(dev, "magisk", prop("magisk.version"));
             root.put("device", dev);

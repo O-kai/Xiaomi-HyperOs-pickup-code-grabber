@@ -52,7 +52,8 @@ public final class RootShell {
      * 而一次性 su 的老路径一直带着 -M，所以两者行为必须一致。
      */
     private static final String[] SU_BINS = {
-            "su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"
+            "su", "/product/bin/su", "/system/bin/su", "/system/xbin/su", "/sbin/su",
+            "/su/bin/su", "/debug_ramdisk/su", "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su"
     };
 
     private static final long READ_POLL_MS = 30;

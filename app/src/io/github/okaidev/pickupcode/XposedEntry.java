@@ -40,6 +40,13 @@ public class XposedEntry implements IXposedHookLoadPackage {
             } else if (pkg.equals(Honor.PKG_MMS)) {
                 // v4.1.0：荣耀的「信息」是独立包名，AOSP 的 com.android.mms 在这代机器上不存在
                 hookHonorMms(lpparam);
+            } else if (Flyme.isMmsApp(pkg)) {
+                // 魅族 Flyme：信息 App 类名沿用 AOSP（com.android.mms.transaction.*），
+                // 与 com.android.mms 同一条链路，直接复用。
+                hookMmsApp(lpparam);
+            } else if (Flyme.isPhone(pkg)) {
+                // 魅族电话进程：收 SMS_RECEIVED 广播，与 com.android.phone 同一条链路
+                hookTelephony(lpparam);
             } else if (pkg.equals("com.android.phone")
                     || pkg.equals("android")          // 部分 ROM 将 systemserver 报告为 android
                     || pkg.equals("system")) {         // LSPosed 常见写法
@@ -91,6 +98,7 @@ public class XposedEntry implements IXposedHookLoadPackage {
             "com.google.android.apps.nexuslauncher",// Pixel
             "com.coloros.launcher",                 // ColorOS
             "com.oppo.launcher",
+            Flyme.PKG_LAUNCHER,                     // 魅族 Flyme
             "com.bbk.launcher2",                    // vivo
             "com.sec.android.app.launcher"          // 三星
     };

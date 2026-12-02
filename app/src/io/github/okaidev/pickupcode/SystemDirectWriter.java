@@ -242,7 +242,10 @@ public class SystemDirectWriter {
 
             int totalWrote = 0;
             for (String backend : targets) {
+                // 未适配 ROM（魅族）：跳过，绝不落回小米库默认路径
+                if (NotesBackend.BACKEND_NONE.equals(backend)) continue;
                 String db = NotesBackend.dbPathOf(backend);
+                if (db == null || db.isEmpty()) continue;
                 // v4.1.0：荣耀侧没有静态 SQL 模板（要先读表结构），走 HonorWriter 的自适应直写。
                 // 这条路本来就在「模块 App 被冻结」时才启用，直写比跨进程调 CalendarProvider 更可靠。
                 if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {

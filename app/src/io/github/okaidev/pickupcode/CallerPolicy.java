@@ -40,6 +40,9 @@ final class CallerPolicy {
             "com.coloros.mms",
             "com.hihonor.mms",      // v4.1.0：荣耀「信息」（独立后的包名）
             "com.huawei.mms",       // 同源 EMUI 机型，一并放行
+            Flyme.PKG_MMS,          // 魅族 Flyme（部分版本）
+            Flyme.PKG_MMS_ALT,
+            Flyme.PKG_PHONE,
             "com.android.phone",
             "com.android.providers.telephony"
     ));
