@@ -30,9 +30,9 @@ package io.github.okaidev.pickupcode;
 final class ReleaseNotes {
 
     /** 与 version.properties 的 VERSION_CODE 一致 */
-    static final int CURRENT_CODE = 430;
+    static final int CURRENT_CODE = 431;
     /** 与 version.properties 的 VERSION_NAME 一致（界面统一带 V 前缀） */
-    static final String CURRENT_VERSION = "V4.3.0";
+    static final String CURRENT_VERSION = "V4.3.1";
 
     static final String QQ_GROUP = "901543676";
 
@@ -65,6 +65,7 @@ final class ReleaseNotes {
      * 「更新日志」「QQ 群」不列为更新要点（QQ 群按钮是弹窗常驻入口，另算）。
      */
     static final String[][] HIGHLIGHTS = {
+            { "ColorOS 适配", "ColorOS 手机上添加桌面小组件时，引导会显示对应步骤（卡片 → 全部卡片 → 插件）" },
             { "取件更准", "拼多多通知里带括号的取件码（如「取件码（1-3-0924）」）现在也能认出来" },
             { "来源不重复", "同一条短信或通知在「完整信息」里只显示一次；以前并发时会重复出现两条" },
             { "待办也会更新", "后来的短信补了新地点、新来源时，系统待办里也会补上空着的那几项" },
