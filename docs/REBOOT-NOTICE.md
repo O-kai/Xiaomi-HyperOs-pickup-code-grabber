@@ -93,41 +93,74 @@ bash tools/run_all_tests.sh
 如果这版不需要重启但卡片还是弹了，或者卡片说「建议重启」但文案讲不出为什么要重启，
 说明判定和文案对不上，先修再发。
 
-## 五、补充：不重启系统也能重载 hook（实测）
+## 五、为什么只有一部分改动需要重启
 
-**这一点很重要**——它意味着「漏提示重启」的后果没那么严重，也给未来优化留了路。
+**本质原因**：LSPosed 只在「进程启动时」注入一次，注入后代码就固定了。
+所以「改了哪个进程里的代码」，就要「重启那个进程」。
 
-### 实测结论（HyperOS，2026-12-03）
+我们模块的 hook 分在三种进程里：
+
+| 进程 | 里面跑什么 | 能单独重启吗 |
+|---|---|---|
+| App 自己（`io.github.okaidev.pickupcode`） | UI、数据库、工具类 | ✅ 装新包时系统自动杀，不用管 |
+| `com.android.mms` | 短信应用的多点冗余 Hook（S2-S11） | ✅ 杀了几秒自恢复 |
+| `com.android.phone` | 短信 Provider 的 insert Hook（S8） | ✅ 杀了几秒自恢复（期间短暂断信号） |
+| **`system_server`（`android`）** | **`NotiHook` 通知管线 + `ColorOsProviderWake`** | ❌ **杀掉 = 软重启** |
+
+所以判定标准只有一条：
+
+> **这次改的代码，有没有落在 `system_server` 里？**
+> 落在里面（`NotiHook.java` / `ColorOsProviderWake.java`）→ 必须重启。
+> 没落在里面 → 不用重启（用户无感）。
+
+### 实测记录（HyperOS，2026-12-03）
+
+**短信链路可 kill 重载**：
 
 ```
 kill 前 pid: 29831 (com.android.mms)
 $ su -c 'killall com.android.mms'
-kill 后 pid: 18374          ← 系统自动拉起新进程
+kill 后 pid: 18374                        ← 系统自动拉起
 LSPosed 日志: S6 OK (BeidouSmsReceiver)   ← 自动重新注入
+kill 前插短信 → 识别 ✅    kill 后插短信 → 识别 ✅
 ```
 
-**杀掉目标进程，系统会自己拉起，LSPosed 会重新注入模块**，不需要重启整台手机。
+**短信 Provider 可 kill 重载**：
 
-### 可以按进程粒度重载的范围
+```
+kill 前 pid: 5968 (com.android.phone)
+$ su -c 'killall com.android.phone'
+kill 后 pid: 12066
+日志: S8 OK ... (bulkInsert disabled)     ← 加载的是 4.3.0 新代码
+信号: 5G 正常（没影响通话数据）   短信识别: 正常
+```
 
-| Hook 位置 | 重载方式 | 用户感知 |
-|---|---|---|
-| 短信进程（`com.android.mms`） | `killall com.android.mms` | 无感（秒级恢复） |
-| 短信 Provider（`com.android.providers.telephony`） | `killall` 或等它按需重启 | 无感 |
-| 通知（`system_server` 内） | 只能软重启（`setprop ctl.restart zygote`） | 界面重建，20~30 秒 |
+**结论**：4.2.0 → 4.3.0 只改了 bulkInsert 这一个 Hook（在 `com.android.phone`），
+理论上可以不重启手机完成升级——但这**不代表所有版本都能这么干**。
 
-**注意**：`system_server` 里的 Hook 没法单独重载——它和整个框架是同一个进程，
-只能软重启（比完整重启快，但用户仍会看到桌面重建）。
+### 为什么不做「自动重载」功能
 
-### 未来可做的优化
+技术上可行（App 有 root，能 `su killall`），但**不建议**：
 
-在重启卡上加一个「立即重载」按钮：检测到只涉及短信/Provider 的改动时，
-直接 `su killall` 对应进程，用户不用重启手机。
+1. 要维护一张「版本 → 改了哪些进程」的表，漏填就出错
+2. 自动杀系统进程风险不对称——万一某台机器卡住，用户会以为 App 把手机搞坏了
+3. 大多数版本会同时动 `system_server`，那时还是得重启，按钮用不上
 
-**前提**：需要 root（本模块本来就需要），且不同 ROM 的进程名要兼容。
-**收益**：把「重启手机」降级成「点一下按钮」，体验提升明显。
+### 不用重启的场景，靠什么保证用户能用
 
-暂未实现，记录在此备查。
+不是靠「不提示」，而是靠**体检项把状态亮出来**：
+
+`Diagnostics.checkHookFresh()`（v4.3.1 新增，轻量体检就带，不需要 root）：
+
+- `NEEDS_REBOOT = false` → 恒通过，显示「本版不需要重启」
+- `NEEDS_REBOOT = true` + 装完没重启 → **未通过**，首页状态卡变成
+  **「重启一次后生效」**（红色），不再显示「一切正常·已激活」
+
+判定方式：开机时间 vs 安装时间（同一口径见 `systemHookFresh()`）。
+
+**为什么必须有这一项**：issue #23 的用户就是「一键链路测试没问题，实际收不到短信」——
+测试跑在 App 进程（新代码），真实短信走系统进程（旧代码）。
+没有这一项时，首页照样显示「一切正常」，用户完全无从判断。
 
 ## 六、与其他文档的关系
 
