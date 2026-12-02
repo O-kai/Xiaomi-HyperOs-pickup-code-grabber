@@ -52,10 +52,10 @@
 
 | 项目 | 要求 |
 |---|---|
-| 系统 | HyperOS / MIUI、ColorOS 16（一加 / OPPO / realme），或荣耀 MagicOS 7+；Android 9 及以上 |
+| 系统 | HyperOS / MIUI、ColorOS 16（一加 / OPPO / realme）、荣耀 MagicOS 7+，或魅族 Flyme；Android 9 及以上 |
 | Root | Magisk 或 KernelSU（需要 `su`；写入系统待办依赖 root。荣耀侧给日历权限后可不 root 写入） |
 | 框架 | LSPosed 或兼容实现（Vector 等） |
-| 作用域 | 必勾 4 项：**系统框架**（LSPosed 2.x 叫「系统框架 / system」，旧版叫「Android 系统 / android」，两者等价，勾一个即可）、**电话**、**短信**（小米/一加是 `com.android.mms`，荣耀是 `com.hihonor.mms`）、**电话和短信存储**（`com.android.providers.telephony`）。可选加强项：**系统桌面**（读组件在桌面上的真实像素矩形，预览 1:1；不勾则按格子换算，误差 1~2px）；「小米笔记」和重复的「Android 系统」不再推荐勾选（勾着也不影响） |
+| 作用域 | 必勾 4 项：**系统框架**（LSPosed 2.x 叫「系统框架 / system」，旧版叫「Android 系统 / android」，两者等价，勾一个即可）、**电话**、**短信**（小米/一加是 `com.android.mms`，荣耀是 `com.hihonor.mms`，魅族部分版本是 `com.meizu.mms`）、**电话和短信存储**（`com.android.providers.telephony`）。可选加强项：**系统桌面**（读组件在桌面上的真实像素矩形，预览 1:1；不勾则按格子换算，误差 1~2px）；「小米笔记」和重复的「Android 系统」不再推荐勾选（勾着也不影响） |
 
 > ⚠️ 作用域里的**框架那一项**（新版叫「系统框架」、旧版叫「Android 系统」）最容易被漏掉——
 > 漏勾它，模块会显示已激活却什么都抓不到。勾完必须**重启手机**。
@@ -71,7 +71,7 @@
 5. 打开 App → 点开首页状态卡 → **点击体检**。全绿就装好了。
 
 `sqlite3` 会由 App 自己部署到应用私有目录——**不需要手动推文件、不需要 Termux**。
-写入目标默认按系统自动选（小米笔记 / ColorOS 日历待办 / 荣耀日历待办），也能在首页手动调整。
+写入目标默认按系统自动选（小米笔记 / ColorOS 日历待办 / 荣耀日历待办）；魅族暂只写软件内部记录，系统待办见下方 FAQ。也能在首页手动调整。
 
 ---
 
@@ -98,7 +98,7 @@
 
 | 目标 | 表现 |
 |---|---|
-| 系统待办 | 小米笔记待办；ColorOS 是日历待办与便签（两个独立的库，可同时写）；荣耀是日历「待办」（MagicOS 走 CalendarProvider，给日历权限后无需 root） |
+| 系统待办 | 小米笔记待办；ColorOS 是日历待办与便签（两个独立的库，可同时写）；荣耀是日历「待办」（MagicOS 走 CalendarProvider，给日历权限后无需 root）；**魅族暂无**（备忘录库未适配，只写内部记录） |
 | 软件内部记录 | 首页顶部「待取件」；桌面小组件读的也是它 |
 
 桌面小组件不是第三个目标——它没有自己的库，只是「软件内部记录」的展示投影。
@@ -159,6 +159,22 @@
 4.0.3 又补了三处 ColorOS 专属适配（短信 Hook 类名、冻结后的 Provider 唤醒放行、配置 SELinux 标签），
 但这三处**维护者没有实机验证过**。体检里会多一项「ColorOS 唤醒」告诉你适配目标还在不在——
 用 ColorOS 的话欢迎带日志反馈，我按你的日志调。
+
+**魅族（Flyme）能用吗？**
+能抓，但**没有系统待办**。
+
+Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
+`NotificationManagerService#enqueueNotificationInternal`、短信库 `SmsProvider#insert`），
+所以短信和通知不需要单独适配，装上就能用。
+
+**缺的是待办写入**：Flyme 备忘录（`com.meizu.notepaper`）的库结构没有实测样本，
+宁可只写软件内部记录，也不拿别的 ROM 的库路径硬写——那会把数据写进不存在的文件。
+所以魅族用户拿到的是：取件码照常抓、记录在 App 里、首页与桌面小组件正常显示，
+只是不会同步到系统备忘录。
+
+社区在魅族 21 Note（Flyme 12.7.0.0A / Android 16）上验证过短信与通知链路；
+**维护者没有魅族实机**，这部分依据的是社区测试记录。
+后续要做系统待办，需要那台机器上的备忘录库结构样本。
 
 **荣耀能用吗？**
 4.1.0 起支持：短信抓取走 AOSP 的 `SmsProvider`（与 ROM 无关），
@@ -264,6 +280,7 @@ CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（1
 | [`docs/WIDGET-HYPEROS-2026-10-30.md`](docs/WIDGET-HYPEROS-2026-10-30.md) | 桌面小组件的坑（资源 ID / dp 缩放 / RemoteViews 白名单） |
 | [`docs/WIDGET-COLOROS.md`](docs/WIDGET-COLOROS.md) | ColorOS 16 桌面小组件添加路径（卡片 → 全部卡片 → 插件） |
 | [`docs/REBOOT-NOTICE.md`](docs/REBOOT-NOTICE.md) | 重启提示怎么判、怎么验（发版必读） |
+| [`docs/MEIZU-NOTES.md`](docs/MEIZU-NOTES.md) | 魅族 Flyme：适配现状与待办后端的补齐方法 |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | 决策记录：为什么这么选，以及哪些决定被推翻了 |
 | [`docs/HISTORY.md`](docs/HISTORY.md) | 完整演进史 |
 | [`docs/legacy/`](docs/legacy/README.md) | 4.0 之前的分析文档（不维护，可能误导，慎入） |

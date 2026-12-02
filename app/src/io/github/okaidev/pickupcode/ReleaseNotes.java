@@ -51,6 +51,7 @@ final class ReleaseNotes {
      * 「更新日志」「QQ 群」不列为更新要点（QQ 群按钮是弹窗常驻入口，另算）。
      */
     static final String[][] HIGHLIGHTS = {
+            { "魅族适配", "魅族 Flyme 上短信和通知可以正常抓取；系统待办暂未适配，只写软件内部记录" },
             { "ColorOS 适配", "ColorOS 手机上添加桌面小组件时，引导会显示对应步骤（卡片 → 全部卡片 → 插件）" },
     };
 
