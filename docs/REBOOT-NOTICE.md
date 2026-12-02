@@ -186,4 +186,4 @@ kill 后 pid: 12066
 | `docs/RELEASE-CHECKLIST-4.0.md` | 发版操作清单 |
 | **本文** | 重启提示怎么判、怎么验、怎么重载 |
 | `ReleaseNotes.HIGHLIGHTS` | 本版更新说明（只放当前版本新增） |
-| `docs/MEIZU-NOTES.md` | 魅族适配现状与待办后端补齐方法 |
+| `docs/19-flyme-adaptation.md` | 魅族适配现状与待办后端补齐方法 |

@@ -2887,6 +2887,18 @@ public class LauncherActivity extends Activity {
         dlp.setMargins(0, dp(6), 0, 0);
         head.addView(desc, dlp);
 
+        // v4.3.1：补一行「支持哪些系统」。
+        // 之前只有 README 和 FAQ 里散着写，App 里看不到——用户拿到模块后
+        // 第一件事就是想确认「我这台能不能用」。
+        TextView platforms = UiKit.text(this,
+                "支持 HyperOS / MIUI · ColorOS · MagicOS · Flyme",
+                12f, UiKit.INK3);
+        platforms.setLineSpacing(dp(2), 1.05f);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.setMargins(0, dp(4), 0, 0);
+        head.addView(platforms, plp);
+
         // —— 作者：单独一块，名字加粗放大，角色缩进在下面 ——
         TextView authorTag = UiKit.text(this, "作者", 11.5f, P.label);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
