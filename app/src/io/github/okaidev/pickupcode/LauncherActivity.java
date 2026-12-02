@@ -3678,8 +3678,21 @@ public class LauncherActivity extends Activity {
             heroTitle.setTextColor(P.heroInk);
             heroSub.setTextColor(P.heroSubInk);
         } else {
-            heroTitle.setText(failed + " 项待处理");
-            heroSub.setText("体检 " + (total - failed) + "/" + total + " 通过 · 点此查看清单");
+            // v4.3.1：如果唯一的失败项就是「系统进程代码」没换新，
+            // 说「1 项待处理」太笼统——用户不知道该干嘛。直接告诉他重启。
+            boolean onlyStaleHook = false;
+            if (failed == 1 && checks != null) {
+                for (Diagnostics.Check c : checks) {
+                    if (!c.ok && "系统进程代码".equals(c.title)) { onlyStaleHook = true; break; }
+                }
+            }
+            if (onlyStaleHook) {
+                heroTitle.setText("重启一次后生效");
+                heroSub.setText("短信和通知仍在用旧代码 · 点此查看清单");
+            } else {
+                heroTitle.setText(failed + " 项待处理");
+                heroSub.setText("体检 " + (total - failed) + "/" + total + " 通过 · 点此查看清单");
+            }
             heroIcon.setImageResource(R.drawable.ic_alert);
             heroCard.setBackground(UiKit.bg(P.heroWarn, this, 18));
             heroIcon.setColorFilter(P.heroWarnInk, android.graphics.PorterDuff.Mode.SRC_IN);

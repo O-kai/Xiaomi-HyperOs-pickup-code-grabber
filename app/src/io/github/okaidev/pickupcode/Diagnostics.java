@@ -198,6 +198,7 @@ public class Diagnostics {
         out.add(su);
         out.add(checkScope(ctx, su.ok));                    // v2.2.0：作用域精确比对
         out.add(checkNotification(ctx));                    // v2.2.0：通知权限
+        out.add(checkHookFresh(ctx));                       // v4.3.1：系统进程代码是否最新
         if (su.ok) {
             out.add(checkSqlite3());
             out.add(checkNotesDb(ctx));
@@ -241,7 +242,48 @@ public class Diagnostics {
         List<Check> out = new ArrayList<>();
         out.add(checkLsposedInject(ctx));
         out.add(checkNotification(ctx));
+        // v4.3.1：系统进程里的 hook 是不是当前版本。
+        // 不需要 root，很轻，但正好盖住最容易让用户困惑的一种状态：
+        // 装完没重启 → 「一键链路测试」走 App 内新代码能通过，
+        // 实际收短信却还在用旧代码，表现为「测试好好的，就是抓不到」。
+        out.add(checkHookFresh(ctx));
         return out;
+    }
+
+    /**
+     * 系统进程代码是否为当前版本（v4.3.1）。
+     *
+     * <p>LSPosed 只在进程启动时注入，装完包不重启的话，
+     * system_server / 短信进程里跑的还是旧代码。
+     * 这时 App 自己的「一键链路测试」用的是新代码、能通过，
+     * 但真实短信走的是旧 hook —— 用户会得出「软件坏了」的结论。
+     *
+     * <p>判定方式：开机时间晚于安装时间 = 装完重启过。
+     * 与 {@code LauncherActivity.systemHookFresh()} 同一口径。
+     */
+    static Check checkHookFresh(Context ctx) {
+        if (!RebootNotice.NEEDS_REBOOT) {
+            return new Check("系统进程代码", true, "本版不需要重启");
+        }
+        long lastUpdate = 0L;
+        try {
+            android.content.pm.PackageInfo pi = ctx.getPackageManager()
+                    .getPackageInfo(ctx.getPackageName(), 0);
+            lastUpdate = pi.lastUpdateTime;
+        } catch (Throwable ignored) { }
+        if (lastUpdate <= 0) {
+            return new Check("系统进程代码", true, "读不到安装时间，跳过");
+        }
+        long uptime = android.os.SystemClock.elapsedRealtime();
+        long bootWallClock = System.currentTimeMillis() - uptime;
+        // 留 5 秒余量：安装与开机时间都可能被取整
+        if (bootWallClock > lastUpdate + 5_000L) {
+            return new Check("系统进程代码", true, "已是最新");
+        }
+        return new Check("系统进程代码", false,
+                "装完还没重启，短信和通知仍在用旧代码。\n"
+                        + "这时「一键链路测试」能通过（它跑在 App 里，是新代码），\n"
+                        + "但实际收到短信可能抓不到——请重启一次手机。");
     }
 
     /** 供 Repair 调用的 su 执行器（多路径：HyperOS 的 su 常不在应用 PATH） */
