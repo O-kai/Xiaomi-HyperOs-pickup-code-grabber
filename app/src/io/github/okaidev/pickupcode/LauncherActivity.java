@@ -2942,6 +2942,12 @@ public class LauncherActivity extends Activity {
         addCredit(list, 6, "wangzhen9331", "桌面小组件方案参考",
                 "小组件的行数自适应与「立即刷 + 补刷」时序参考其改版；"
                         + "实现与数据口径仍为本项目自有");
+        addCredit(list, 7, "QQ群社区用户", "ColorOS 小组件引导",
+                "ColorOS 16 上系统不出确认框，实测出「卡片 → 全部卡片 → 插件」"
+                        + "这条二级入口并提供初版补丁");
+        addCredit(list, 8, "QQ群社区用户", "魅族 Flyme 适配",
+                "确认 Flyme 沿用 AOSP 类名、短信与通知无需新增 Hook；"
+                        + "待办后端按「没有样本就不猜」处理，只写内部记录");
 
         TextView tail = UiKit.text(this,
                 "LSPosed 模块仓库已上架，酷安同步更新\n遇到问题欢迎到 QQ 群或酷安主页找作者",
