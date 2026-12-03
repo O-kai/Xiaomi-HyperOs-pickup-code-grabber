@@ -230,16 +230,17 @@ public class NotesBackend {
             // 魅族：Flyme 备忘录库结构没有实测，这里【不】给出待办目标。
             // 列表为空时 normalize() 只保留 TARGET_LOCAL，用户得到的是
             // 「取件码照常抓、落在内部库、首页与小组件可用」，而不是一个写不进去的开关。
+        } else if (NubiaNotesBackend.looksLikeNubia()) {
+            // 努比亚 / 红魔 / 中兴系：系统待办只有记事本，不该再列出 ColorOS 的两个库
+            // （那台机器上没有它们，勾了必然写不出去）。
+            l.add(BACKEND_NUBIA);
         } else {
             l.add(BACKEND_COLOROS_TODO);
             l.add(BACKEND_COLOROS_NOTE);
         }
         // v4.3.1：两个新后端都是 opt-in，只追加在现有目标之后，绝不自动选中；
         // systemDefaultTodo()/propsBackend()/resolveByPackage() 都保持不变。
-        // nubia 只在 nubia/红魔/中兴系机型上露出——别的机器上那个库不存在，
-        // 露出来只会让用户勾了之后发现「写了没反应」。
-        if (NubiaNotesBackend.looksLikeNubia()) l.add(BACKEND_NUBIA);
-        // Obsidian 与 ROM 无关（目标是共享存储里的 .md），始终可选。
+        // Obsidian 与 ROM 无关（目标是共享存储里的 .md），始终可选，排在最后。
         l.add(BACKEND_OBSIDIAN);
         return l;
     }

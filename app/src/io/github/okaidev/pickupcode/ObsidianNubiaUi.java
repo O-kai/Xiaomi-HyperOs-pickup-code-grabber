@@ -224,15 +224,20 @@ public final class ObsidianNubiaUi {
     private static void showReconDialog(Activity activity, String text) {
         if (activity.isFinishing()) return;
         final UiKit.Palette p = UiKit.palette(activity);
-        TextView output = UiKit.text(activity, clip(sanitize(text), 8000), 13f, UiKit.INK2);
+        final String shown = clip(sanitize(text), 8000);
+        TextView output = UiKit.text(activity, shown, 13f, UiKit.INK2);
         output.setLineSpacing(UiKit.dp(activity, 3), 1f);
+        output.setTextIsSelectable(true);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.addView(output);
 
         UiKit.dialog(activity, p, R.drawable.ic_target, "侦察 nubia 记事本",
-                "这是只读检查，不会改动记事本里的内容。结果只显示在本机弹窗里。",
+                "这是只读检查，不会改动记事本里的内容。结果只显示在本机，"
+                        + "可以「复制结果」发给作者。",
                 content, 65,
+                UiKit.keepOpen("复制结果", () ->
+                        copyText(activity, "nubia 侦察结果", shown)),
                 UiKit.keepOpen("保存侦察结果", () ->
                         saveNubiaProfile(activity)),
                 UiKit.ghost("关闭", null));
@@ -320,5 +325,21 @@ public final class ObsidianNubiaUi {
     /** 简短提示弹窗；校验失败时主设置弹窗用 keepOpen 保留，这里只弹一层说明。 */
     private static Dialog note(Activity a, String title, String message) {
         return UiKit.info(a, UiKit.palette(a), R.drawable.ic_target, title, sanitize(message));
+    }
+
+    /** 复制一段文本到剪贴板（侦察结果反馈用） */
+    private static void copyText(Activity a, String label, String text) {
+        if (a == null || text == null || text.isEmpty()) return;
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    a.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
+            android.widget.Toast.makeText(a, "已复制，可直接粘贴发出去",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            android.widget.Toast.makeText(a, "复制失败：" + t.getMessage(),
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
 }

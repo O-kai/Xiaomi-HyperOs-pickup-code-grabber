@@ -3087,6 +3087,16 @@ public class LauncherActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
+        // 顺序：本机记录 → 系统待办 → 可选后端（Obsidian 永远最后，紧挨它的配置入口）。
+        // 本机记录放第一，是因为它默认就开、也是用户最容易理解的那一项。
+        boolean onDesk = WidgetPresence.has(this);
+        addTargetRow(wrap, "软件内部记录",
+                onDesk
+                        ? "首页「待取件」和桌面小组件都读它"
+                        : "首页显示「待取件」 · 可在桌面添加小组件",
+                NotesBackend.TARGET_LOCAL, sel);
+        wrap.addView(UiKit.divider(this, P));
+
         for (String t : NotesBackend.availableTodoTargets()) {
             addTargetRow(wrap, todoLabel(t), todoSub(t), t, sel);
             wrap.addView(UiKit.divider(this, P));
@@ -3108,13 +3118,6 @@ public class LauncherActivity extends Activity {
             wrap.addView(nubiaRecon);
             wrap.addView(UiKit.divider(this, P));
         }
-
-        boolean onDesk = WidgetPresence.has(this);
-        addTargetRow(wrap, "软件内部记录",
-                onDesk
-                        ? "首页「待取件」和桌面小组件都读它"
-                        : "首页显示「待取件」 · 可在桌面添加小组件",
-                NotesBackend.TARGET_LOCAL, sel);
 
         UiKit.dialog(this, P, R.drawable.ic_target, "取件码写入目标",
                 "默认两处都开：系统待办（跟着" + NotesBackend.cloudAccountName()
