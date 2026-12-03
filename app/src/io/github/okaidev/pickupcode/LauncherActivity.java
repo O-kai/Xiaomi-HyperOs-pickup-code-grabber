@@ -3117,15 +3117,12 @@ public class LauncherActivity extends Activity {
                 NotesBackend.TARGET_LOCAL, sel);
 
         UiKit.dialog(this, P, R.drawable.ic_target, "取件码写入目标",
-                "取件码最多可以同时存到两处，默认都开。\n\n"
-                        + "· 系统待办：写进笔记 / 日历，跟着" + NotesBackend.cloudAccountName()
-                        + "云同步——同账号的平板、另一台手机也能收到。\n"
-                        + "· 软件内部记录：只在这台手机上。App 顶部显示「待取件」，"
-                        + "桌面小组件读的也是它。\n\n"
-                        + "想跨设备看就选系统待办，只想本机留一份选内部记录——"
-                        + "所以默认两处都开。\n"
-                        + "两处至少保留一个；关掉内部记录会清空 App 内的记录并移除桌面小组件，"
-                        + "系统待办里的记录不受影响。",
+                "默认两处都开：系统待办（跟着" + NotesBackend.cloudAccountName()
+                        + "云同步，别的设备也能看到）和软件内部记录（只在本机，首页与小组件读它）。\n\n"
+                        + "需要的话还能加一个可选的 Obsidian：把码写进你库里的 .md，"
+                        + "不用账号，也不联网。\n\n"
+                        + "至少留一个目标。关掉内部记录会清空 App 内记录并移除桌面小组件，"
+                        + "系统待办不受影响。",
                 wrap, 0, UiKit.primary("完成", null));
     }
 
@@ -3164,6 +3161,12 @@ public class LauncherActivity extends Activity {
                     // 组件被停用时就一起放回来；桌面上原来那个实例已经被系统摘掉，
                     // 需要用户重新添加——这正是「关掉就没意义，打开再加回来」的路径。
                     LocalRecord.restoreWidget(this);
+                }
+                // 打开 Obsidian 却没配库路径时，写入会失败得无声无息。
+                // 当场把配置弹出来，用户填完就能用；取消也不回滚开关（副标题已写明要配）。
+                if (NotesBackend.BACKEND_OBSIDIAN.equals(target)
+                        && !ObsidianBackend.isConfigured(this)) {
+                    ObsidianNubiaUi.showObsidianSettings(this);
                 }
                 afterTargetChanged();
                 return;
@@ -3275,7 +3278,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "写进小米笔记的待办列表";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "写进日历的「待办」（MagicOS 默认，无需 root）";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "在便签里建一条置顶笔记";
-        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "写进 Obsidian 库的 Markdown 任务";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "写进库里的 Markdown 任务（需先配置路径）";
         if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "写进 nubia 记事本待办";
         return "写进日历的「待办」（ColorOS 16 默认）";
     }

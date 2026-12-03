@@ -88,14 +88,13 @@ public final class ObsidianNubiaUi {
         content.addView(UiKit.divider(activity, p));
         final UiKit.Switch daily = addSwitchRow(content, activity, p, "使用每日笔记",
                 sp.getInt(ObsidianBackend.KEY_DAILY, 0) == 1,
-                "打开后目标文件自动变成当天日期的 .md（该模式下不会自动清理已完成项）");
+                "目标文件自动变成当天日期；该模式不自动清理");
 
         UiKit.dialog(activity, p, R.drawable.ic_target, "配置 Obsidian 库",
-                "取件码会追加成库里的 Markdown 任务，可直接用 Tasks 插件筛选。"
-                        + "路径只在本地保存，不会上传。\n\n"
-                        + "写入前会清掉本模块自己写、且已勾选的取件任务"
-                        + "（只认带取件码的行，你自己的任务不动；改前会留一份 .bak）。"
-                        + "「每日笔记」模式下不做清理。",
+                "取件码会追加成库里的 Markdown 任务，可用 Tasks 插件筛选。"
+                        + "路径只存本地，不上传。\n\n"
+                        + "写入前只清理本模块写过、且已勾选的条目"
+                        + "（你自己的任务不动，改前留一份 .bak）。",
                 content, 0,
                 UiKit.keepOpen("保存设置", () ->
                         saveObsidian(activity, vault, file, tags, daily)),

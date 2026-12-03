@@ -428,18 +428,26 @@ public class ChainTestActivity extends Activity {
                     + "\n\n可回主界面点「规则 → 排查问题向导」按向导定位。";
         } else {
             title = "全链路已跑通";
-            // v4.0.3 第二轮：写入目标现在是两处（系统待办 + 软件内部记录），
-            // 结果文案要按用户实际勾选说清楚「这条到底落在哪」，
-            // 不能一律说「已写入待办」——只留内部记录的人会去笔记里找一个不存在的待办。
-            boolean hasTodo = !NotesBackend.todoTargets(this).isEmpty();
+            // 结果文案必须说清「这条到底落在哪」，不能一律说「系统待办」——
+            // 4.3.1 起待办目标是开放的（系统待办 / nubia 记事本 / Obsidian），
+            // 只勾 Obsidian 的人会被指去笔记里找一个不存在的系统待办。
+            java.util.List<String> targets = NotesBackend.todoTargets(this);
+            boolean hasTodo = !targets.isEmpty();
             boolean hasLocal = NotesBackend.localSelected(this);
+            StringBuilder names = new StringBuilder();
+            for (String t : targets) {
+                // 复用体检用的通俗名，去掉括号里的包名/实现说明，读起来更短
+                String n = NotesBackend.targetAppNameOf(t).replaceAll("（.*）$", "");
+                if (names.length() > 0) names.append("、");
+                names.append(n);
+            }
             String where;
             if (hasTodo && hasLocal) {
-                where = "系统待办里已经有这条，App 的「待取件」和桌面小组件也同步了。";
+                where = "已写进：" + names + "；App 的「待取件」和桌面小组件也同步了。";
             } else if (hasTodo) {
-                where = "系统待办里已经有这条（你关掉了软件内部记录，App 里不会留）。";
+                where = "已写进：" + names + "（你关掉了软件内部记录，App 里不会留）。";
             } else {
-                where = "这条只记进了 App 的「待取件」——你关掉了系统待办，桌面小组件也同步了。";
+                where = "这条只记进了 App 的「待取件」——你关掉了所有待办目标，桌面小组件也同步了。";
             }
             msg = "解析：通过　识别：通过　写入：通过　去重：通过　通知：通过\n\n"
                     + "整条链路工作正常。" + where + "\n"
