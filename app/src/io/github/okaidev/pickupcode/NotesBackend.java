@@ -196,6 +196,9 @@ public class NotesBackend {
         if (isMiuiRom()) return BACKEND_XIAOMI;
         if (Honor.isHonor()) return BACKEND_HONOR_TODO;
         if (Flyme.isFlyme()) return BACKEND_NONE;   // 魅族：备忘录库未适配，不猜路径
+        // vivo / iQOO：AOSP calendar 有库但没有 Tasks 表（V2606A 真机报告证实），
+        // 与魅族同策略——不给后端，避免「显示成日历待办、体检报没有 Tasks 表」。
+        if (isVivoRom()) return BACKEND_NONE;
         return BACKEND_COLOROS_TODO;
     }
 
@@ -379,6 +382,7 @@ public class NotesBackend {
         if (isMiuiRom()) return BACKEND_XIAOMI;
         if (Honor.isHonor()) return BACKEND_HONOR_TODO;
         if (Flyme.isFlyme()) return BACKEND_NONE;   // 系统进程直写兜底：魅族没有可信库路径
+        if (isVivoRom()) return BACKEND_NONE;       // 同上：vivo 的 Tasks 表不存在，别写
         return BACKEND_COLOROS_TODO;
     }
 
@@ -389,6 +393,7 @@ public class NotesBackend {
         } catch (Throwable t) { }
         if (hasMiuiNotes || isMiuiRom()) return BACKEND_XIAOMI;
         if (Flyme.isFlyme()) return BACKEND_NONE;
+        if (isVivoRom()) return BACKEND_NONE;
         return BACKEND_COLOROS_TODO;
     }
 

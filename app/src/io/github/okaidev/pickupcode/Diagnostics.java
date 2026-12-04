@@ -938,6 +938,10 @@ public class Diagnostics {
         // RootShell 直接把脚本喂给 root shell 的 stdin，不做引号替换，
         // 所以这里可以正常用双引号：$(...) 必须加引号，否则输出会被再次分词/通配展开
         // （schema 里的 `strftime('%s','now') * 1000` 会被当成通配符，把根目录文件列进去）。
+        //
+        // v4.3.2：待办表的建表语句【单独取】。原来只打整库 .schema 的前 600 字，
+        // 而 notes.db 这种库里 notestable 排在第一位，notes_todo / memo_todo 的结构
+        // 永远被截掉——vivo 那份报告就是这样：知道有表，但看不到字段，没法适配。
         String script = "for p in $(pm list packages 2>/dev/null | sed 's/^package://' "
                 + "| grep -Ei 'note|calendar|todo|memo|task' | head -12); do "
                 + "echo PKG=$p; "
@@ -946,8 +950,13 @@ public class Diagnostics {
                 + "echo DB=$db; "
                 + "echo \"TABLES=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
                 + " \"$db\" .tables 2>/dev/null | tr '\\n' ' ' | cut -c1-300)\"; "
-                + "echo \"SCHEMA=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$db\" .schema 2>/dev/null | tr '\\n' ' ' | cut -c1-600)\"; "
+                + "for t in $(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$db\" .tables 2>/dev/null | tr ' ' '\\n' | grep -Ei 'todo|task' | head -4); do "
+                + "echo \"DDL[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$db\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-700)\"; "
+                + "echo \"ROWS[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$db\" \"select count(*) from $t\" 2>/dev/null)\"; "
+                + "done; "
                 + "done; done; echo " + PROBE_MARK;
         // ⚠️ 必须走常驻 RootShell，不能走 suExecPublic：后者把命令塞进
         // `sh -c "su -M -c \"<script>\""`，脚本里的 $(...) 会被【外层】shell
@@ -1111,9 +1120,14 @@ public class Diagnostics {
             // v3.0.1：日志只反映"进程启动那一刻"的注入情况，
             // 刚重启/刚升级后可能尚未刷新到最新，因此措辞不再断言"未注入"，
             // 改为给出线索 + 指向实时检测结论，避免误判。
+            // v4.3.2：目标进程那半句不再打 ✗。注入日志是【开机时】打的，报告只取近 400 行，
+            // 开机久了必然滚出去——vivo 那份报告就是这样：system_server 明明注入了
+            // （后面还有它 reload 规则的日志），却显示「Hook 目标进程本次未见 ✗」。
             sb.append("日志线索（仅供参考，最终以体检首项的实时检测为准）：")
-              .append("模块自身").append(self ? "出现过 ✓" : "本次未见 ✗")
-              .append("；Hook 目标进程").append(anyTarget ? "有 ✓" : "本次未见 ✗（可能作用域未勾选或进程尚未重启）")
+              .append("模块自身").append(self ? "出现过 ✓" : "本次未见")
+              .append("；Hook 目标进程").append(anyTarget
+                      ? "有 ✓"
+                      : "本次日志窗口内没看到（开机时打的注入日志可能已滚出，以体检首项为准）")
               .append("\n");
         }
         sb.append("\n");
