@@ -393,6 +393,32 @@ public class ObsidianTextTest {
 
         check("fillBlank 空码返回 null", ObsidianBackend.fillBlankInText(fbLine, "", "x", "y") == null, "");
 
+
+        // ---------- 本轮审计修复的回归断言 ----------
+        // 1) 已勾选的父任务 [X] 不应被 groupTask 复用（应新建 [ ] 父任务）
+        String parentX = "- [X] 1号柜\n"
+                + "  - [ ] 📦 取件码 " + CODE + "｜菜鸟驿站｜" + PLACE + "\n";
+        ObsidianBackend.GroupResult gx = ObsidianBackend.groupTask(parentX, "1号柜", "📦 取件码 " + CODE_B);
+        check("groupTask 不复用已勾选 [X] 父任务", gx.createdParent, gx.text);
+
+        // 2) 已勾选的子任务 [X] 不算「该码已存在」
+        String childX = "- [ ] 1号柜\n"
+                + "  - [X] 📦 取件码 " + CODE + "｜菜鸟驿站｜" + PLACE + "\n";
+        ObsidianBackend.GroupResult gcx = ObsidianBackend.groupTask(childX, "1号柜", "📦 取件码 " + CODE);
+        check("groupTask 不把 [X] 子任务判为已存在", !gcx.alreadyExisted && gcx.inserted, gcx.text);
+
+        // 3) 调用方误传带 "- [ ] " 前缀的正文时，groupTask 不写出双前缀
+        String withPrefix = ObsidianBackend.TODO + "📦 取件码 " + CODE;
+        ObsidianBackend.GroupResult gp = ObsidianBackend.groupTask("", "1号柜", withPrefix);
+        check("groupTask 防重剥离 TODO 前缀",
+                !gp.text.contains("- [ ] - [ ]") && gp.text.contains("📦 取件码 " + CODE), gp.text);
+
+        // 4) purgeDone 兼容大写 [X]
+        String upperDone = "- [ ] 📦 取件码 " + CODE + "｜菜鸟驿站｜" + PLACE + " #取件\n"
+                + "- [X] 📦 取件码 " + CODE_B + "｜菜鸟驿站｜" + PLACE + " #取件\n";
+        ObsidianBackend.PurgeResult pu = ObsidianBackend.purgeDone(upperDone, "取件");
+        check("purgeDone 删除大写 [X] 的已完成行",
+                pu.removed == 1 && !pu.text.contains(CODE_B), pu.text);
         System.out.println();
         System.out.println("TOTAL pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);

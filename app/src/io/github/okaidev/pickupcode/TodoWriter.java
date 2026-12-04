@@ -371,7 +371,7 @@ public class TodoWriter {
                     if (xml == null) continue;
                     String merged = NubiaNotesBackend.fillBlankInXml(xml, code, source, place);
                     if (merged == null || merged.equals(xml)) continue;
-                    ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, merged);
+                    ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, merged);
                     if (w.ok) Log.i(TAG, "FILL BLANK: nubia code=" + code);
                     else Log.w(TAG, "FILL BLANK(nubia) 写回失败：" + w.detail);
                     return;
@@ -830,7 +830,8 @@ public class TodoWriter {
             }
             String locker = ObsidianBackend.extractLockerLabel(place);
             if (!locker.isEmpty()) {
-                ObsidianBackend.GroupResult g = ObsidianBackend.groupTask(existing, locker, line);
+                String subtaskBody = line.startsWith(ObsidianBackend.TODO) ? line.substring(ObsidianBackend.TODO.length()) : line;
+                ObsidianBackend.GroupResult g = ObsidianBackend.groupTask(existing, locker, subtaskBody);
                 if (g.alreadyExisted) {
                     lastWriteDiag = "OK（Obsidian → " + locker + " 下已有该取件码）";
                     return true;
@@ -953,7 +954,7 @@ public class TodoWriter {
                     }
                     String merged = NubiaNotesBackend.addItemToXml(xml, itemText);
                     if (merged == null) continue;
-                    ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, merged);
+                    ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, merged);
                     if (!w.ok) {
                         Log.w(TAG, "nubia group: 写回失败，改为新建。" + w.detail);
                         return false;
@@ -1049,7 +1050,7 @@ public class TodoWriter {
                     lastWriteDiag = "OK（nubia：该包裹已是已完成状态）";
                     return true;
                 }
-                ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, done);
+                ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, done);
                 lastWriteDiag = w.ok ? "OK（nubia 已取件：只勾选该包裹，其余不动）"
                         : "nubia 已取件写入失败：" + w.detail;
                 return w.ok;

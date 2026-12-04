@@ -331,6 +331,39 @@ public class NubiaXmlTest {
         check("fillBlankInXml 自定义模板不动",
                 NubiaNotesBackend.fillBlankInXml(fbXmlCustom, CODE, "菜鸟驿站", "") == null, "");
 
+
+        // ---------- 本轮审计修复的回归断言 ----------
+        String auditTwoItems = XML_HEAD
+                + "<nubia-note todo_title_checked=\"0\">"
+                + "<item type=\"text\" checked=\"0\" content=\"取件码 " + CODE + "｜菜鸟驿站｜" + PLACE + "\" />"
+                + "<item type=\"text\" checked=\"1\" content=\"取件码 " + CODE_B + "｜菜鸟驿站｜" + PLACE + "\" />"
+                + "</nubia-note>";
+
+        // 1) 按单个 item 判重：未勾选的同码 → true
+        check("hasOpenItemForCode 命中未勾选的 item",
+                NubiaNotesBackend.hasOpenItemForCode(auditTwoItems, CODE), auditTwoItems);
+
+        // 2) 只有已勾选的同码 → false
+        check("hasOpenItemForCode 忽略已勾选的 item",
+                !NubiaNotesBackend.hasOpenItemForCode(auditTwoItems, CODE_B), auditTwoItems);
+
+        // 3) fillBlankInXml 不补已勾选 item
+        check("fillBlankInXml 跳过 checked=1 的 item",
+                NubiaNotesBackend.fillBlankInXml(auditTwoItems, CODE_B, "别的来源", "别的柜") == null,
+                auditTwoItems);
+
+        // 4) setAttr 替换值含 \$ / \\ 不抛异常（Matcher.quoteReplacement）
+        try {
+            java.lang.reflect.Method sm = NubiaNotesBackend.class.getDeclaredMethod(
+                    "setAttr", String.class, String.class, String.class);
+            sm.setAccessible(true);
+            String tag = "<item type=\"text\" checked=\"0\" content=\"old\" />";
+            String replaced = (String) sm.invoke(null, tag, "content", "a\\$b");
+            check("setAttr 对反斜杠与美元符号安全",
+                    replaced != null && replaced.contains("a\\$b"), String.valueOf(replaced));
+        } catch (Throwable t) {
+            check("setAttr 对反斜杠与美元符号安全", false, String.valueOf(t));
+        }
         System.out.println();
         System.out.println("TOTAL pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);

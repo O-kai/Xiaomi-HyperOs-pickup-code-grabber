@@ -269,6 +269,42 @@ public class ObsidianStore {
     }
 
     /**
+     * 应用私有目录下文件的覆盖写：先写 tmp、按父目录属主 chown + chmod 600，再 mv 原子替换。
+     *
+     * <p>nubia 正文 XML 属于记事本 App（另一个 UID）。普通 writeCommand 由 root 写出
+     * 的文件是 root:root 0644，记事本 App 会失去写权限。这里还原属主和权限。</p>
+     */
+    public static String writeAppOwnedCommand(String absPath, String text) {
+        if (validateShellSafe(absPath) != null) return null;
+        String b64 = b64(text);
+        if (!isSafeB64(b64)) return null;
+        int slash = absPath.lastIndexOf('/');
+        String parent = slash > 0 ? absPath.substring(0, slash) : "/";
+        String tmp = parent + "/.pickup_appowned_$$.tmp";
+        return "mkdir -p " + parent + " && "
+                + "printf '%s' '" + b64 + "' | base64 -d > " + tmp
+                + " && { chown $(stat -c %u " + parent + ") $(stat -c %g " + parent + ") " + tmp
+                + " 2>/dev/null || true; }"
+                + " && { chmod 600 " + tmp + " 2>/dev/null || true; }"
+                + " && mv " + tmp + " " + absPath
+                + " && echo " + SU_MARK
+                + " || { rm -f " + tmp + "; echo " + FAIL_MARK + "; }";
+    }
+
+    /** 同 writeText，但保持应用属主（用于 nubia 正文 XML 的后续更新） */
+    public static Result writeAppOwnedText(String absPath, String text) {
+        String vErr = validateShellSafe(absPath);
+        if (vErr != null) return new Result(false, "路径不可用：" + vErr);
+        String cmd = writeAppOwnedCommand(absPath, text);
+        if (cmd == null) return new Result(false, "内部错误：内容编码异常");
+        String[] r = runSu(cmd);
+        if (r == null) return new Result(false, "su 执行异常（无返回）");
+        if (r[0] != null && r[0].contains(SU_MARK)) return new Result(true, absPath);
+        return new Result(false, (r[2] == null || r[2].isEmpty() ? "写入失败" : r[2])
+                + "\n[目标] " + absPath);
+    }
+
+    /**
      * 覆盖写之前先留一份 {@code <file>.bak}。
      *
      * <p>清理已完成项、批量改写都属不可逆操作；留一份副本，
@@ -529,11 +565,18 @@ public class ObsidianStore {
     private static void joinBounded(Thread t) {
         try { t.join(1000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
+    /** 去掉命令末尾多余的分号，避免再拼 \; echo ...\ 时产生 \;;\ 触发 sh 语法错误 */
+    private static String stripTrailingSemis(String cmd) {
+        String s = cmd == null ? "" : cmd.trim();
+        while (s.endsWith(";")) s = s.substring(0, s.length() - 1).trim();
+        return s;
+    }
+
     /** 一条独立命令（诊断用）：跑完返回 {stdout, stderr} */
     public static String[] runShell(String cmd) {
         // 这里可以安全地用 `;` 追加哨兵：调用方只关心「命令有没有跑起来」，
         // 不把哨兵当作业务成功的判据（业务命令各自带自己的哨兵）。
-        String[] r = runSu(cmd + "; echo " + SU_MARK);
+        String[] r = runSu(stripTrailingSemis(cmd) + "; echo " + SU_MARK);
         if (r == null) return new String[]{"", ""};
         String so = r[0] == null ? "" : r[0].replace(SU_MARK, "");
         return new String[]{so, r[1] == null ? "" : r[1]};
@@ -549,7 +592,7 @@ public class ObsidianStore {
      * 也看不到真实报错。真机排查必须用这个。</p>
      */
     public static String[] runShellDetailed(String cmd) {
-        String[] r = runSu(cmd + "; echo " + SU_MARK);
+        String[] r = runSu(stripTrailingSemis(cmd) + "; echo " + SU_MARK);
         if (r == null) return new String[]{"", "root shell unavailable", "-1"};
         String so = r[0] == null ? "" : r[0].replace(SU_MARK, "");
         String why = r[2] == null ? "" : r[2];

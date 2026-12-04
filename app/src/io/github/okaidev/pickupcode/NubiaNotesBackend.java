@@ -486,20 +486,19 @@ public class NubiaNotesBackend {
         if (bad != null) return null;
         int dir = absPath.lastIndexOf('/');
         String parent = dir > 0 ? absPath.substring(0, dir) : "/";
-        // ⚠️ 命令形态照搬 fork 建项目时的版本（真机验证过能写进 nubia）：
-        //   · 不用临时文件 / mv、不用 `$$`、不用 `{ … || true; }` 块、不用整条 `&&` 链。
-        //   原因：Runtime.exec(argv) 在 Android 上会把 argv 用空格拼成一条字符串再交给
-        //   /system/bin/sh -c；`$$` 会被外层 shell 先展开、`{ }` 块的重定向也会被破坏，
-        //   真机表现为 `/system/bin/sh: syntax error`（exit=1）—— 我们上一版就栽在这里。
-        //   收益（失败不回显哨兵 / 原子写）是纸上推演，而这条命令在本机实测可用，
-        //   先保证能用，再谈改进。
-        return "mkdir -p " + parent + "; "
-                + "printf '%s' '" + b64 + "' | base64 -d > " + absPath + " && "
-                // chown 到与父目录同一属主，避免 root 拥有的文件让应用读不到
-                + "chown $(stat -c %u " + parent + ") $(stat -c %g " + parent + ") "
-                + absPath + " 2>/dev/null; "
-                + "chmod 600 " + absPath + " 2>/dev/null; "
-                + "echo " + OBS_MARK;
+        String tmp = parent + "/.pickup_xml_$$.tmp";
+        // 成败判据：整条走 && 链 + 原子 tmp/mv，只有写入与 mv 均成功才回显 OBS_MARK；
+        // 末尾**故意不加分号**，以免上层 runShellDetailed 再拼 `; echo ...` 时形成 `;;` 语法错误。
+        // 真机 `sh: syntax error` 的真正根因就是旧版本末尾的 `;`（见 ObsidianStore.stripTrailingSemis），
+        // 不是 `$$` / `{ }` / `mv` 本身。
+        return "mkdir -p " + parent
+                + " && printf '%s' '" + b64 + "' | base64 -d > " + tmp
+                + " && { chown $(stat -c %u " + parent + ") $(stat -c %g " + parent + ") " + tmp
+                + " 2>/dev/null || true; }"
+                + " && { chmod 600 " + tmp + " 2>/dev/null || true; }"
+                + " && mv " + tmp + " " + absPath
+                + " && echo " + OBS_MARK
+                + " || { rm -f " + tmp + "; echo " + OBS_FAIL_MARK + "; }";
     }
 
     /**
@@ -905,6 +904,7 @@ public class NubiaNotesBackend {
             String content = attrOf(tag, "content");
             String text = content == null ? "" : xmlUnescape(content);
             if (text.isEmpty() || !ObsidianBackend.containsCode(text, code)) continue;
+            if ("1".equals(attrOf(tag, "checked"))) continue;   // 已勾选的条目不再补空缺
             TodoContentMerge.Result r = TodoContentMerge.fill(text, code, newSource, newPlace);
             if (!r.changed) return null;               // 找到这条了，但没有新信息
             return xml.substring(0, m.start())
@@ -912,6 +912,19 @@ public class NubiaNotesBackend {
                     + xml.substring(m.end());
         }
         return null;                                    // 没有该码的 item
+    }
+
+    /** 是否存在「含该取件码且仍未勾选」的 item（按单个 item 判断，不用整份 XML contains） */
+    public static boolean hasOpenItemForCode(String xml, String code) {
+        if (xml == null || code == null || code.trim().isEmpty()) return false;
+        java.util.regex.Matcher m = ITEM_TAG.matcher(xml);
+        while (m.find()) {
+            String tag = m.group();
+            if ("1".equals(attrOf(tag, "checked"))) continue;
+            String c = attrOf(tag, "content");
+            if (c != null && ObsidianBackend.containsCode(xmlUnescape(c), code)) return true;
+        }
+        return false;
     }
 
     /** 取标签上某个属性的值（不带引号）；没有该属性返回 null */
@@ -927,7 +940,7 @@ public class NubiaNotesBackend {
         String q = java.util.regex.Pattern.quote(name);
         java.util.regex.Pattern p = java.util.regex.Pattern.compile("\\b" + q + "=\"[^\"]*\"");
         if (p.matcher(tag).find()) {
-            return p.matcher(tag).replaceFirst(name + "=\"" + value + "\"");
+            return p.matcher(tag).replaceFirst(java.util.regex.Matcher.quoteReplacement(name + "=\"" + value + "\""));
         }
         int slash = tag.lastIndexOf("/>");
         if (slash >= 0) return tag.substring(0, slash) + " " + name + "=\"" + value + "\"" + tag.substring(slash);
@@ -1266,6 +1279,8 @@ public class NubiaNotesBackend {
      * {@link ObsidianStore#runShell}，见 {@link #su}。）
      */
     static final String OBS_MARK = "__PICKUP_NUBIA_END__";
+    /** 写入链失败哨兵（与成功哨兵互斥，供上层定位） */
+    static final String OBS_FAIL_MARK = "__PICKUP_NUBIA_FAIL__";
     /** 失败哨兵：写入命令跑起来了但业务失败（与 {@link #OBS_MARK} 互斥） */
 
     /**

@@ -3172,7 +3172,8 @@ public class LauncherActivity extends Activity {
     }
 
     /** 目标变了之后要一起刷新的一串界面与跨进程状态 */
-    private void afterTargetChanged() {
+    /** 目标变更后刷新（包级可见：ObsidianNubiaUi 保存后端配置后也需触发） */
+    void afterTargetChanged() {
         ProcessSync.push(this);
         refreshBackendValue();
         applyBackendDependentUi();

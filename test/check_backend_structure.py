@@ -433,8 +433,35 @@ for rel in ("app/resources/META-INF/xposed/scope.list", "app/res/values/arrays.x
     else:
         check("存在: " + rel, False, "文件不存在")
         continue
-    check("推荐作用域包含 com.android.messaging: " + rel,
-          "com.android.messaging" in txt, "nubia 默认短信应用不在推荐作用域里")
+    check("推荐作用域不含未 Hook 的 com.android.messaging: " + rel,
+          "com.android.messaging" not in txt,
+          "模块并不 Hook com.android.messaging，勾了只会记 SCOPE-NOT-TARGET，不应列为推荐作用域")
+
+# ---------------------------------------------------------------- (k) 本轮审计修复的回归断言
+obs_store_src = strip_comments(raw["ObsidianStore.java"] or "")
+check("ObsidianStore 有 stripTrailingSemis（修 ;; 语法错误）",
+      "stripTrailingSemis" in obs_store_src,
+      "xmlWriteCommand 末尾的分号 + 上层 '; echo' 形成 ';;'，真机 sh 语法错误")
+check("runShell/runShellDetailed 都过 stripTrailingSemis",
+      obs_store_src.count("stripTrailingSemis(cmd)") >= 2,
+      "两个 helper 都必须剥离尾分号")
+check("ObsidianStore 有 writeAppOwnedCommand（保持应用属主）",
+      "writeAppOwnedCommand" in obs_store_src,
+      "nubia 正文 XML 后续更新不能被写成 root:root")
+nub_src = strip_comments(raw["NubiaNotesBackend.java"] or "")
+check("xmlWriteCommand 恢复 tmp/mv 原子写",
+      ".pickup_xml_" in nub_src and " && mv " in nub_src,
+      "不能再退回分号直写（假成功风险）")
+check("NubiaNotesBackend 有 hasOpenItemForCode",
+      "hasOpenItemForCode" in nub_src,
+      "按单个 item 判重，不能用整份 XML contains")
+check("setAttr 用 Matcher.quoteReplacement",
+      "quoteReplacement" in nub_src,
+      "替换值含 \$ / \\ 时必须转义，否则抛异常")
+todo_src2 = strip_comments(raw["TodoWriter.java"] or "")
+check("writeObsidian 传裸正文给 groupTask",
+      "subtaskBody" in todo_src2 and "groupTask(existing, locker, subtaskBody)" in todo_src2,
+      "不能把带 '- [ ] ' 前缀的整行传进去（写出双前缀）")
 
 # ---------------------------------------------------------------- 汇总
 print()

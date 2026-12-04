@@ -160,7 +160,7 @@ public final class ObsidianNubiaUi {
             note(a, "库路径不能用", err);
             return;
         }
-        String rel = daily.isChecked() ? ObsidianBackend.relFile(a) : safeText(file);
+        String rel = daily.isChecked() ? ObsidianBackend.dailyFileName() : safeText(file);
         if (rel.isEmpty()) rel = ObsidianBackend.DEFAULT_FILE;
         final String target = ObsidianStore.joinSafe(vaultPath, rel);
         if (target == null) {
@@ -178,9 +178,11 @@ public final class ObsidianNubiaUi {
                     ObsidianBackend.emojiOf(a),
                     "",
                     tagsLine);
-            ObsidianStore.Result r = ObsidianStore.appendText(a, target, line + "\n",
-                    ObsidianBackend.fileHeader());
-            return msg(r.ok ? "测试写入成功" : "测试写入失败", r.detail);
+            synchronized (ObsidianStore.writeLockFor(target)) {
+                ObsidianStore.Result r = ObsidianStore.appendText(a, target, line + "\n",
+                        ObsidianBackend.fileHeader());
+                return msg(r.ok ? "测试写入成功" : "测试写入失败", r.detail);
+            }
         });
     }
 
@@ -247,6 +249,7 @@ public final class ObsidianNubiaUi {
         NotesBackend.saveSelection(a, sel);
         NotesBackend.invalidateCache();
         ProcessSync.push(a);
+        if (a instanceof LauncherActivity) ((LauncherActivity) a).afterTargetChanged();
         note(a, "已保存侦察结果",
                 "nubia 记事本已加入写入目标；原有目标保持不变。");
     }

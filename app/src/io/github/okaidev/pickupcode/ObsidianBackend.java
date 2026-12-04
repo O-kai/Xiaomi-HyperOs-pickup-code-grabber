@@ -92,6 +92,8 @@ public class ObsidianBackend {
     public static final String TODO = "- [ ] ";
     /** 任务行前缀：已完成 */
     public static final String DONE = "- [x] ";
+    /** Tasks 插件把任务标记完成时使用的大写形态 */
+    private static final String DONE_UPPER = "- [X] ";
 
     /**
      * 取件码形态（带边界）。三选一：多段横线码 / 字母+数字 / 纯数字。
@@ -172,13 +174,18 @@ public class ObsidianBackend {
     public static String relFile(Context ctx) {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         if (p.getInt(KEY_DAILY, 0) == 1) {
-            return new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date()) + ".md";
+            return dailyFileName();
         }
         String f = p.getString(KEY_FILE, DEFAULT_FILE);
         if (f == null || f.trim().isEmpty()) f = DEFAULT_FILE;
         f = f.trim().replace('\\', '/');
         if (!f.endsWith(".md")) f = f + ".md";
         return f;
+    }
+
+    /** 「每日笔记」模式的目标文件名（yyyy-MM-dd.md），与 relFile 保持同一口径 */
+    public static String dailyFileName() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date()) + ".md";
     }
 
     /** 是否已配置到「可以写」的程度 */
@@ -465,7 +472,7 @@ public class ObsidianBackend {
         // ① 直接归属：自己带取件码 / 标签
         for (int i = 0; i < lines.length; i++) {
             String t = lines[i].trim();
-            if (!(t.startsWith(TODO.trim()) || t.startsWith(DONE.trim()))) continue;
+            if (!(t.startsWith(TODO.trim()) || t.startsWith(DONE.trim()) || t.startsWith(DONE_UPPER.trim()))) continue;
             String body = t.substring(TODO.trim().length()).trim();
             own[i] = isOwnTaskBody(body, tags);
         }
@@ -474,7 +481,7 @@ public class ObsidianBackend {
         //    从下往上扫，保证多层嵌套时子层先算完。
         for (int i = lines.length - 1; i >= 0; i--) {
             String t = lines[i].trim();
-            if (!(t.startsWith(TODO.trim()) || t.startsWith(DONE.trim()))) continue;
+            if (!(t.startsWith(TODO.trim()) || t.startsWith(DONE.trim()) || t.startsWith(DONE_UPPER.trim()))) continue;
             if (own[i]) continue;
             int indent = indentOf(lines[i]);
             for (int j = i + 1; j < lines.length; j++) {
@@ -567,6 +574,12 @@ public class ObsidianBackend {
                 || subtask == null || subtask.trim().isEmpty()) {
             return r;
         }
+        // 防御：调用方应传裸正文，但历史 bug 曾把带 "- [ ] " 前缀的整行传来，
+        // 写出 "  - [ ] - [ ] …" 双前缀并破坏 fillBlankInText。这里统一再剥一次。
+        String bare = subtask.trim();
+        if (bare.startsWith(TODO.trim())) bare = bare.substring(TODO.trim().length()).trim();
+        subtask = bare;
+
         String[] lines = r.text.split("\n", -1);
 
         // ① 找「父任务」：顶层（无缩进）的任务行，去掉前缀后以货柜标题开头。
@@ -578,7 +591,7 @@ public class ObsidianBackend {
         int parent = -1;
         for (int i = 0; i < lines.length; i++) {
             String t = lines[i].trim();
-            if (!(t.startsWith(TODO) || t.startsWith(DONE))) continue;
+            if (!t.startsWith(TODO)) continue;   // 已勾选的父任务不复用
             if (indentWidth(lines[i]) != 0) continue;          // 父任务必须在顶层
             String body = t.substring(TODO.length()).trim();
             if (!body.startsWith(gt)) continue;
@@ -609,7 +622,7 @@ public class ObsidianBackend {
             if (indentWidth(lines[j]) <= parentIndent) break;   // 子块结束
             lastChild = j;
             String ct = lines[j].trim();
-            if (!(ct.startsWith(TODO) || ct.startsWith(DONE))) continue;
+            if (!ct.startsWith(TODO)) continue;  // 已完成子任务不算「已存在」
             String cbody = ct.substring(TODO.length()).trim();
             // 「该码已在这个柜子下面」的判据：能取到码就按码比（带边界），
             // 取不到才退回整行包含（模板里可能没有标准码形态）。
