@@ -939,31 +939,48 @@ public class Diagnostics {
         // 所以这里可以正常用双引号：$(...) 必须加引号，否则输出会被再次分词/通配展开
         // （schema 里的 `strftime('%s','now') * 1000` 会被当成通配符，把根目录文件列进去）。
         //
-        // v4.3.2：待办表的建表语句【单独取】。原来只打整库 .schema 的前 600 字，
-        // 而 notes.db 这种库里 notestable 排在第一位，notes_todo / memo_todo 的结构
-        // 永远被截掉——vivo 那份报告就是这样：知道有表，但看不到字段，没法适配。
-        String script = "for p in $(pm list packages 2>/dev/null | sed 's/^package://' "
-                + "| grep -Ei 'note|calendar|todo|memo|task' | head -12); do "
+        // v4.3.2 第二轮：这份扫描的定位是「发一次报告就能适配一个新 ROM」，
+        // 所以不能只列表名——要一次给全：文件属主/权限/SELinux 标签（决定能不能直写）、
+        // 每张表的行数（判断哪张是真在用的）、待办表的完整建表语句、以及一条样例值
+        // （时间戳是秒还是毫秒、状态位怎么表示，光看 DDL 猜不出来）。
+        //
+        // 上一版只打整库 .schema 的前 600 字，notes.db 里 notestable 排第一，
+        // notes_todo / memo_todo 永远被截掉——vivo 那份报告就是这样：知道有表，看不到字段。
+        String script = "echo \"VIVO_PKGS=$(pm list packages 2>/dev/null | sed 's/^package://' "
+                + "| grep -Ei 'com\\.vivo|com\\.bbk' | tr '\\n' ' ' | cut -c1-600)\"; "
+                + "for p in $(pm list packages 2>/dev/null | sed 's/^package://' "
+                + "| grep -Ei 'note|calendar|todo|memo|task|remind' | head -14); do "
                 + "echo PKG=$p; "
                 + "for db in /data/user/0/$p/databases/*.db; do "
                 + "[ -f \"$db\" ] || continue; "
                 + "echo DB=$db; "
-                + "echo \"TABLES=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$db\" .tables 2>/dev/null | tr '\\n' ' ' | cut -c1-300)\"; "
-                + "for t in $(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$db\" .tables 2>/dev/null | tr ' ' '\\n' | grep -Ei 'todo|task' | head -4); do "
-                + "echo \"DDL[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$db\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-700)\"; "
-                + "echo \"ROWS[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + "echo \"LS=$(ls -lZ \"$db\" 2>/dev/null | awk '{print $1, $3, $4, $5}')\"; "
+                + "T=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$db\" .tables 2>/dev/null | tr '\\n' ' '); "
+                + "echo \"TABLES=$(echo $T | cut -c1-400)\"; "
+                // 只有含待办表的库才展开：行数 + 建表语句 + 样例值。
+                // 否则日历库那十几张表的行数就能把 12KB 额度吃光，轮不到 notes.db。
+                + "if echo \"$T\" | grep -Eqi 'todo|task'; then "
+                + "for t in $(echo $T | tr ' ' '\\n' | head -20); do "
+                + "echo \"N[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
                 + " \"$db\" \"select count(*) from $t\" 2>/dev/null)\"; "
                 + "done; "
+                + "for t in $(echo $T | tr ' ' '\\n' | grep -Ei 'todo|task' | head -4); do "
+                + "echo \"DDL[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$db\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-900)\"; "
+                + "echo \"SAMPLE[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " -separator '|' \"$db\" \"select * from $t limit 1\" 2>/dev/null"
+                + " | tr '\\n' ' ' | cut -c1-400)\"; "
+                + "done; "
+                + "fi; "
                 + "done; done; echo " + PROBE_MARK;
         // ⚠️ 必须走常驻 RootShell，不能走 suExecPublic：后者把命令塞进
         // `sh -c "su -M -c \"<script>\""`，脚本里的 $(...) 会被【外层】shell
         // 以 App 的 uid 先展开一遍——`pm list packages` 在 App 身份下拿不到列表，
         // 于是整段扫描静默返回空（真机踩到过，报告里显示「没有匹配到候选包」）。
         // RootShell 是把脚本直接喂给 root shell 的 stdin，不存在外层展开。
-        RootShell.Result r = RootShell.execResult(script, 30_000L);
+        // 行数 + 结构 + 样例比原来多出十几倍查询，超时放宽到 45 秒。
+        RootShell.Result r = RootShell.execResult(script, 45_000L);
         if (r == null) return "(root 常驻通道不可用，跳过扫描)\n";
         String out = r.output == null ? "" : r.output.trim();
         out = out.replace(PROBE_MARK, "").trim();
@@ -971,7 +988,8 @@ public class Diagnostics {
             return "(没有匹配到候选包：note / calendar / todo / memo / task"
                     + (r.ok() ? "" : "；exit=" + r.code) + ")\n";
         }
-        if (out.length() > 6000) out = out.substring(0, 6000) + "\n…(已截断)";
+        // 上限放宽：一份完整证据大概 6-10KB，截太早又会漏掉后面的包
+        if (out.length() > 12000) out = out.substring(0, 12000) + "\n…(已截断)";
         return out + "\n";
     }
 
