@@ -1016,7 +1016,10 @@ public class Diagnostics {
           .append(NotesBackend.targetAppName(ctx)).append("）\n");
         sb.append("Magisk: ").append(prop("magisk.version") ).append("\n");
         sb.append("模块版本: V").append(ver)
-          .append("（构建号 ").append(verCode).append("）\n");
+          .append("（构建号 ").append(verCode).append("）")
+          .append(" · ").append(AppVersion.buildLabel(ctx)).append("\n");
+        // 同版本号可能对应多次构建，装机时间才是「手机上这份是哪一次打的」的唯一线索
+        sb.append("装机时间: ").append(AppVersion.installedAt(ctx)).append("\n");
         sb.append("\n");
 
         sb.append("---- LSPosed 配置库查询（原始结果，用于定位作用域判定问题）----\n");
@@ -1337,6 +1340,8 @@ public class Diagnostics {
             app.put("version", AppVersion.dotted(ctx));
             app.put("versionLabel", AppVersion.label(ctx));
             app.put("versionCode", AppVersion.code(ctx));
+            app.put("buildType", AppVersion.isDebug(ctx) ? "debug" : "release");
+            app.put("installedAt", AppVersion.installedAt(ctx));
             try {
                 app.put("rulesVersion", PickupExtractor.getActiveRulesVersion());
             } catch (Throwable ignored) { }

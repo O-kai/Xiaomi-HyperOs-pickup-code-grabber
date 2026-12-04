@@ -80,6 +80,47 @@ public final class AppVersion {
     }
 
     /**
+     * 当前装的是不是 debug 版（可调试包）。
+     *
+     * <p>判断依据是 ApplicationInfo.FLAG_DEBUGGABLE，也就是构建类型本身，
+     * 不看包名后缀、不看签名——那两个都能在发布包里被改成和 debug 一样。
+     * 同一版本号可能既有正式包又有自测包，装机后必须一眼能分清。
+     */
+    public static boolean isDebug(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            return (ctx.getApplicationInfo().flags
+                    & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 构建类型标签：{@code 正式版} / {@code debug 版} */
+    public static String buildLabel(Context ctx) {
+        return isDebug(ctx) ? "debug 版" : "正式版";
+    }
+
+    /**
+     * 这个 APK 装进手机的最后一刻，格式 {@code yyyy-MM-dd HH:mm:ss}。
+     *
+     * <p>版本号相同、构建不同时，只有它能区分「现在手机上跑的是哪一次打出来的包」。
+     * 取的是 PackageManager 的 lastUpdateTime（覆盖安装会刷新），读不到返回 {@code —}。
+     */
+    public static String installedAt(Context ctx) {
+        if (ctx == null) return "—";
+        try {
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            long t = pi.lastUpdateTime;
+            if (t <= 0) return "—";
+            return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
+                    java.util.Locale.CHINA).format(new java.util.Date(t));
+        } catch (Throwable t) {
+            return "—";
+        }
+    }
+
+    /**
      * 比较两个点分版本号。
      *
      * <p>返回 &gt;0 表示 a 更新，&lt;0 表示 a 更旧，0 表示相同。

@@ -2838,7 +2838,8 @@ public class LauncherActivity extends Activity {
         String osFull = sysProp("ro.build.version.incremental"); // 完整版本号
         String sysLine = "小米 HyperOS " + (osFull == null || osFull.trim().isEmpty()
                 ? (miuiVer == null ? "" : miuiVer) : osFull.trim());
-        String msg = "模块版本：" + appVersionLabel() + "\n"
+        String msg = "模块版本：" + appVersionLabel() + " · " + AppVersion.buildLabel(this) + "\n"
+                + "更新时间：" + AppVersion.installedAt(this) + "\n"
                 + "设计：欧锴（O-kai）\n"
                 + "规则集：v" + PickupExtractor.getActiveRulesVersion() + "\n"
                 + "词表规模：" + counts + "\n"
