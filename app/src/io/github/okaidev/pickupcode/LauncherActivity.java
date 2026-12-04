@@ -2834,18 +2834,16 @@ public class LauncherActivity extends Activity {
         String market = sysProp("ro.product.marketname");
         String device = (market == null || market.trim().isEmpty())
                 ? android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL : market.trim();
-        String miuiVer = sysProp("ro.miui.ui.version.name");     // 内部代号，如 V816
-        String osFull = sysProp("ro.build.version.incremental"); // 完整版本号
-        String sysLine = "小米 HyperOS " + (osFull == null || osFull.trim().isEmpty()
-                ? (miuiVer == null ? "" : miuiVer) : osFull.trim());
+        // v4.3.1：系统那一行以前写死「小米 HyperOS」，魅族 / OPPO / 荣耀机器上显示是错的。
+        // 现在与诊断报告共用 Diagnostics.osLabel()，按 ROM 分派，一处改两处同步。
         String msg = "模块版本：" + appVersionLabel() + " · " + AppVersion.buildLabel(this) + "\n"
-                + "更新时间：" + AppVersion.installedAt(this) + "\n"
+                + "构建时间：" + AppVersion.builtAt(this) + "\n"
                 + "设计：欧锴（O-kai）\n"
                 + "规则集：v" + PickupExtractor.getActiveRulesVersion() + "\n"
                 + "词表规模：" + counts + "\n"
                 + "许可协议：MIT License\n\n"
                 + "设备：" + device + "\n"
-                + "系统：" + sysLine + "\n"
+                + "系统：" + Diagnostics.osLabel() + "\n"
                 + "Android " + android.os.Build.VERSION.RELEASE
                 + " (API " + android.os.Build.VERSION.SDK_INT + ")\n"
                 + "架构：" + String.join(", ", android.os.Build.SUPPORTED_ABIS) + "\n"

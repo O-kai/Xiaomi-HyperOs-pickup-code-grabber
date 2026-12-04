@@ -102,21 +102,30 @@ public final class AppVersion {
     }
 
     /**
-     * 这个 APK 装进手机的最后一刻，格式 {@code yyyy-MM-dd HH:mm:ss}。
+     * 这一份 APK 的构建时刻，格式 {@code yyyy-MM-dd HH:mm:ss}。
      *
-     * <p>版本号相同、构建不同时，只有它能区分「现在手机上跑的是哪一次打出来的包」。
-     * 取的是 PackageManager 的 lastUpdateTime（覆盖安装会刷新），读不到返回 {@code —}。
+     * <p>由构建脚本写进 {@code assets/build_info.properties}（见 app/build.gradle 的
+     * {@code generateBuildInfo}）。<b>不能用安装时间代替</b>：同一个包重装一次，
+     * 安装时间就变了；而版本号相同、构建不同时，只有构建时间能说清
+     * 「手机上跑的到底是哪一次打出来的包」。
+     *
+     * <p>读不到（老版本 APK 没有这个文件）返回 {@code —}，不编造。
      */
-    public static String installedAt(Context ctx) {
+    public static String builtAt(Context ctx) {
         if (ctx == null) return "—";
+        java.io.InputStream in = null;
         try {
-            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            long t = pi.lastUpdateTime;
-            if (t <= 0) return "—";
-            return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
-                    java.util.Locale.CHINA).format(new java.util.Date(t));
+            in = ctx.getAssets().open("build_info.properties");
+            java.util.Properties p = new java.util.Properties();
+            p.load(in);
+            String v = p.getProperty("builtAt");
+            return (v == null || v.trim().isEmpty()) ? "—" : v.trim();
         } catch (Throwable t) {
             return "—";
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Throwable ignored) { }
+            }
         }
     }
 

@@ -1000,16 +1000,11 @@ public class Diagnostics {
           .append("（").append(Build.DEVICE).append("）\n");
         sb.append("系统: Android ").append(Build.VERSION.RELEASE)
           .append(" (SDK ").append(Build.VERSION.SDK_INT).append(") / build ").append(Build.DISPLAY).append("\n");
-        String miui = prop("ro.miui.ui.version.name");
-        String miOs = prop("ro.mi.os.version.name");
-        if (miOs != null && !miOs.isEmpty()) sb.append("澎湃OS: ").append(miOs).append("\n");
-        else if (miui != null && !miui.isEmpty()) sb.append("MIUI: ").append(miui).append("\n");
-        // v2.7.0：多 ROM 支持——ColorOS 版本与当前写入后端一并写入报告
-        String oplus = prop("ro.build.version.oplusRom");
-        if (oplus != null && !oplus.isEmpty()) sb.append("ColorOS: ").append(oplus).append("\n");
-        // v4.1.0：荣耀（MagicOS）——版本号取自 ro.build.version.magic，老机型回落 EMUI
+        // v4.3.1：系统标识收口到 osLabel()，版本信息弹窗用的是同一个方法——
+        // 以前报告里分四行判断、弹窗里写死「小米 HyperOS」，魅族/OPPO 机器上直接显示错。
+        sb.append("系统标识: ").append(osLabel()).append("\n");
+        // v4.1.0：荣耀（MagicOS）——待办库与系统名是两件事，单独一行
         if (Honor.isHonor()) {
-            sb.append("荣耀: ").append(Honor.describe()).append("\n");
             sb.append("荣耀待办库: ").append(Honor.dbHint()).append("\n");
         }
         sb.append("写入后端: ").append(NotesBackend.detect(ctx)).append("（")
@@ -1018,8 +1013,8 @@ public class Diagnostics {
         sb.append("模块版本: V").append(ver)
           .append("（构建号 ").append(verCode).append("）")
           .append(" · ").append(AppVersion.buildLabel(ctx)).append("\n");
-        // 同版本号可能对应多次构建，装机时间才是「手机上这份是哪一次打的」的唯一线索
-        sb.append("装机时间: ").append(AppVersion.installedAt(ctx)).append("\n");
+        // 同版本号可能对应多次构建，构建时间才是「手机上这份是哪一次打的」的唯一线索
+        sb.append("构建时间: ").append(AppVersion.builtAt(ctx)).append("\n");
         sb.append("\n");
 
         sb.append("---- LSPosed 配置库查询（原始结果，用于定位作用域判定问题）----\n");
@@ -1280,6 +1275,44 @@ public class Diagnostics {
         }
     }
 
+    /**
+     * 一行系统标识，如 {@code 小米 HyperOS OS4.0.8.0.XPMCNXM} / {@code MagicOS 9.0} /
+     * {@code Flyme 12.7.0.0A} / {@code ColorOS V15.0.1}。
+     *
+     * <p>版本信息弹窗与诊断报告共用这一个方法：以前弹窗里写死「小米 HyperOS」，
+     * 魅族 / OPPO / 荣耀机器上打开版本信息会显示成小米，而报告那边是另一套判断，
+     * 两边各写各的，改一处漏一处。
+     *
+     * <p>顺序有讲究：小米系属性最具体（HyperOS 也会带 MIUI 代号），先判；
+     * 荣耀的老机型厂商字段是 HUAWEI，靠 MagicOS 版本号认；最后才回落到厂商 + 内部版本号。
+     */
+    public static String osLabel() {
+        String inc = prop("ro.build.version.incremental");
+        String miOs = prop("ro.mi.os.version.name");
+        if (!isBlank(miOs)) {
+            // incremental 形如 OS4.0.8.0.XPMCNXM，和 HyperOS 前缀重复一个 OS
+            String v = isBlank(inc) ? miOs : inc;
+            if (v.startsWith("OS")) v = v.substring(2);
+            return "小米 HyperOS " + v;
+        }
+        String miui = prop("ro.miui.ui.version.name");
+        if (!isBlank(miui)) return "MIUI " + (isBlank(inc) ? miui : inc);
+        if (Honor.isHonor()) return Honor.describe();
+        if (Flyme.isFlyme()) {
+            String v = Flyme.version();
+            return v.isEmpty() ? "Flyme（版本号未暴露）" : "Flyme " + v;
+        }
+        String oplus = prop("ro.build.version.oplusRom");
+        if (!isBlank(oplus)) return "ColorOS " + oplus;
+        // 都不命中：厂商 + 内部版本号，至少能看出是哪台机器
+        String disp = Build.DISPLAY == null ? "" : Build.DISPLAY.trim();
+        return Build.MANUFACTURER + (isBlank(disp) ? " " + Build.MODEL : " " + disp);
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
     /** LSPosed 模块日志（多路径尝试） */
     private static String readModulesLog() {
         String[] paths = {
@@ -1341,7 +1374,7 @@ public class Diagnostics {
             app.put("versionLabel", AppVersion.label(ctx));
             app.put("versionCode", AppVersion.code(ctx));
             app.put("buildType", AppVersion.isDebug(ctx) ? "debug" : "release");
-            app.put("installedAt", AppVersion.installedAt(ctx));
+            app.put("builtAt", AppVersion.builtAt(ctx));
             try {
                 app.put("rulesVersion", PickupExtractor.getActiveRulesVersion());
             } catch (Throwable ignored) { }
