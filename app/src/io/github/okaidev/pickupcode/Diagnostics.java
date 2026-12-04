@@ -931,6 +931,59 @@ public class Diagnostics {
      *
      * <p>输出有上限：包/库多的时候截断到 6000 字符，避免报告过大。</p>
      */
+    /**
+     * 链路预演（只读，零副作用）：用内置样例跑一遍识别，再查目标库能不能写。
+     *
+     * <p>为什么要它：以前一份报告回答不了「这台机器上识别引擎正不正常」——
+     * 得让用户手动点一次「一键链路测试」，而那一步会真往库里写一条记录。
+     * 这里改用纯函数 + 只读探测：不写内部库、不写系统待办，
+     * 但足以判断「规则命中 / 后端选对 / 库可写」三件事。
+     *
+     * <p>真正写入是否生效（系统 App 会不会显示）仍然只能在真机上验一次，
+     * 那是适配后的第二轮，不是这一轮能替代的。
+     */
+    private static String pipelinePreview(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        // ① 识别引擎：短信与通知两种形态各一条，与内置规则同源
+        String[][] cases = {
+                {"1069888877", "取件码 4-3-5120，请到菜鸟驿站领取"},
+                {"通知:com.taobao.taobao", "您的包裹已到站，取件码 4-3-5120，请及时领取"},
+        };
+        for (String[] c : cases) {
+            String got;
+            try {
+                java.util.List<String> codes = PickupExtractor.extract(c[0], c[1]);
+                got = (codes == null || codes.isEmpty()) ? "未识别" : codes.toString();
+            } catch (Throwable t) {
+                got = "异常：" + t;
+            }
+            sb.append("样例[").append(c[0].startsWith("通知:") ? "通知" : "短信").append("] ")
+              .append(tail(c[1], 40)).append(" → ").append(got).append("\n");
+        }
+        // ② 后端选择：这台机器到底会写去哪
+        String backend = NotesBackend.detect(ctx);
+        sb.append("后端: ").append(backend).append("（")
+          .append(NotesBackend.targetAppNameOf(backend)).append("）\n");
+        String db = NotesBackend.dbPathOf(backend);
+        if (db == null || db.isEmpty()) {
+            sb.append("目标库: 无（写入只会落到内部记录）\n");
+        } else {
+            sb.append("目标库: ").append(db).append("\n");
+            // ③ 只读探测：文件在不在、root 能不能写（不建表、不插数据）
+            String[] r = suExecPublic("[ -f " + db + " ] && echo F1 || echo F0; "
+                    + "[ -w " + db + " ] && echo W1 || echo W0; echo " + PROBE_MARK, 10);
+            if (hasMark(r)) {
+                String o = stdoutOf(r);
+                sb.append("库文件: ").append(o.contains("F1") ? "存在 ✓" : "不存在 ✗")
+                  .append(" / 可写: ").append(o.contains("W1") ? "是 ✓" : "否 ✗").append("\n");
+            } else {
+                sb.append("库文件: 探测失败（su 没跑起来）\n");
+            }
+        }
+        sb.append("内部记录: ").append(NotesBackend.localSelected(ctx) ? "开" : "关").append("\n");
+        return sb.toString();
+    }
+
     private static String scanTodoCandidates() {
         // ⚠️ suExec() 会把命令里的双引号全部替换成单引号（防止外层 sh 提前展开），
         // 所以这里【不能出现双引号】：一旦写了 "\"$p\"" 就会变成 '$p'，整段脚本静默失效。
@@ -1042,6 +1095,16 @@ public class Diagnostics {
           .append(" · ").append(AppVersion.buildLabel(ctx)).append("\n");
         // 同版本号可能对应多次构建，构建时间才是「手机上这份是哪一次打的」的唯一线索
         sb.append("构建时间: ").append(AppVersion.builtAt(ctx)).append("\n");
+        sb.append("\n");
+
+        // v4.3.2：链路预演——让一份报告就能回答「识别引擎正不正常、后端选对没、库能不能写」，
+        // 不用再让用户手动跑一次「一键链路测试」（那一步会真写一条记录）。
+        sb.append("---- 链路预演（只读，不写任何库）----\n");
+        try {
+            sb.append(pipelinePreview(ctx));
+        } catch (Throwable t) {
+            sb.append("预演异常：").append(t).append("\n");
+        }
         sb.append("\n");
 
         sb.append("---- LSPosed 配置库查询（原始结果，用于定位作用域判定问题）----\n");

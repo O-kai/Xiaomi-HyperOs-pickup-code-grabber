@@ -1937,6 +1937,19 @@ public class LauncherActivity extends Activity {
         // 设置页行数从 21 降到 13，功能一项没少。
         // v4.0.3：打赏从「关于」提到设置页最上方（用户要求）。
         // 单独一张单行卡，不并进「基础设置」——它不是设置项，混进去反而更难找。
+        // v4.3.2：debug 包专属的「诊断模式」入口。
+        // debug 包的用途是给不同 ROM 的用户做适配取证，不是日常使用——
+        // 所以单独一张卡放在最上面，点一下就把体检、候选库扫描、链路预演、日志
+        // 全跑一遍并导出，用户不用再找「排查向导 → 导出」那条路。
+        // 正式包不显示：普通用户没有这个场景，多一行只会让人问「这是干什么的」。
+        if (AppVersion.isDebug(this)) {
+            LinearLayout diagCard = UiKit.card(this, P);
+            diagCard.addView(toolRow(R.drawable.ic_shield, "诊断模式（debug 专用）",
+                    "一键采集：体检 · 候选库扫描 · 链路预演 · 日志",
+                    v -> exportDiag()));
+            box.addView(diagCard, UiKit.cardLp(this, 12));
+        }
+
         LinearLayout donateCard = UiKit.card(this, P);
         donateCard.addView(toolRow(R.drawable.ic_heart, "打赏作者", "纯自愿，不影响任何功能",
                 v -> startActivity(new Intent(this, DonateActivity.class))));
