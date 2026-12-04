@@ -3629,7 +3629,7 @@ public class LauncherActivity extends Activity {
             return;
         }
         heroTitle.setText("正在检查…");
-        heroSub.setText(force ? "完整体检需要 root 授权，约需 2-5 秒" : "快速检查，不触发 root 授权");
+        heroSub.setText(force ? "完整体检需要 root 授权，约需 5-10 秒" : "快速检查，不触发 root 授权");
         heroIcon.setImageResource(R.drawable.ic_check);
         heroCard.setBackground(UiKit.bg(P.hero, this, 18));
         heroIcon.setColorFilter(P.heroInk, android.graphics.PorterDuff.Mode.SRC_IN);
@@ -3800,28 +3800,32 @@ public class LauncherActivity extends Activity {
      *
      * 和「体检清单」的区别：清单是「哪里出问题了」，本向导是「接下来该做什么」。
      * 两者并存：清单给已用起来的用户看诊断结果，向导给第一次装的用户照着做。
+     *
+     * <p>v4.3.1：体检里加了通知钩子自检（发一条通知等回执，最长约 4 秒），
+     * 这个方法原来在 UI 线程同步跑完整体检，点一下会白屏好几秒，改成后台线程。
      */
     private void showSetupGuide() {
-        final java.util.List<Diagnostics.Check> checks;
-        try {
-            checks = Diagnostics.healthCheck(this);
-        } catch (Throwable t) {
-            Toast.makeText(this, "读取体检结果失败：" + t, Toast.LENGTH_LONG).show();
-            return;
-        }
+        Toast.makeText(this, "正在检查…（约 5-10 秒）", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final java.util.List<Diagnostics.Check> checks;
+            try {
+                checks = Diagnostics.healthCheck(this);
+            } catch (Throwable t) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "读取体检结果失败：" + t, Toast.LENGTH_LONG).show());
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showSetupGuideDialog(checks);
+            });
+        }, "pickup-setup-guide").start();
+    }
 
+    private void showSetupGuideDialog(java.util.List<Diagnostics.Check> checks) {
         StringBuilder sb = new StringBuilder();
         sb.append("按下面顺序做，每步做完回到这里看是否变成「已通过」。\n")
           .append("全部通过后，收到取件短信就会按你的写入目标自动保存。\n\n");
-
-        String[] howTo = {
-                "在 LSPosed 里启用本模块，并勾选作用域「Android 系统」",
-                "给 Magisk / KernelSU 授权 root（本模块需要读写待办库）",
-                "LSPosed 作用域里勾选：电话、短信、com.android.providers.telephony",
-                "点首页「一键部署 sqlite3」（若已存在则跳过这步）",
-                "确认「取件码写入目标」是你想写入的 App",
-                "点首页「一键链路测试」，验证「识别 → 写入」整条链路",
-        };
 
         int passed = 0;
         for (int i = 0; i < checks.size(); i++) {
@@ -3831,8 +3835,9 @@ public class LauncherActivity extends Activity {
               .append("第 ").append(i + 1).append(" 步：").append(c.title)
               .append(c.ok ? "（已通过）" : "")
               .append("\n");
-            if (!c.ok && i < howTo.length) {
-                sb.append("    → ").append(howTo[i]).append("\n");
+            String hint = setupHint(c.title);
+            if (!c.ok && hint != null) {
+                sb.append("    → ").append(hint).append("\n");
             }
         }
         sb.append("\n当前进度：").append(passed).append(" / ").append(checks.size()).append(" 通过");
@@ -3847,6 +3852,35 @@ public class LauncherActivity extends Activity {
         UiKit.dialog(this, P, R.drawable.ic_rocket, "开始配置", null, sv, 72,
                 UiKit.primary("去排查向导", () -> runTroubleshoot()),
                 UiKit.ghost("关闭", null)).show();
+    }
+
+    /**
+     * 每一步「该怎么做」。
+     *
+     * <p>按<b>检查项标题</b>取，不按数组下标取：体检项会随适配的 ROM 增删
+     * （v4.3.1 就多了一项「通知钩子」），用下标一一对应的话，
+     * 中间插一项，后面所有步骤的说明全部错位——说错话比不说更糟。
+     */
+    private String setupHint(String title) {
+        if (title == null) return null;
+        switch (title) {
+            case "LSPosed 注入":
+                return "在 LSPosed 里启用本模块，并勾选作用域「Android 系统」";
+            case "root 授权":
+                return "给 Magisk / KernelSU 授权 root（本模块需要读写待办库）";
+            case "LSPosed 作用域":
+                return "LSPosed 作用域里勾选：电话、短信、com.android.providers.telephony";
+            case "通知权限":
+                return "系统设置 → 应用 → 取件码助手 → 通知，允许通知";
+            case "通知钩子":
+                return "作用域要勾「系统框架」；装完或改完必须重启手机，这一项才会变绿";
+            case "sqlite3 部署":
+                return "点首页「一键部署 sqlite3」（若已存在则跳过这步）";
+            case "待办库访问":
+                return "确认「取件码写入目标」是你想写入的 App";
+            default:
+                return null;
+        }
     }
 
     // ================================================================
@@ -4227,7 +4261,7 @@ public class LauncherActivity extends Activity {
     // ================================================================
 
     private void runTroubleshoot() {
-        Toast.makeText(this, "正在排查…（约 2-5 秒）", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "正在排查…（约 5-10 秒）", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             List<Diagnostics.Check> checks;
             try {

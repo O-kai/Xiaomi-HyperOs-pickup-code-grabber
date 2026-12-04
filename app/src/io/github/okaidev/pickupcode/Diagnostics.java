@@ -42,6 +42,14 @@ public class Diagnostics {
     private static final String TAG = "PICKUPDEBUG";
     private static final String LIBS = RuntimePaths.LIBS;
     private static final String SQLITE = RuntimePaths.SQLITE;
+    /**
+     * logcat 绝对路径（r5）。
+     *
+     * <p>Flyme 上 PATH 里挂着 32 位的 /system/xbin/logcat，Android 16 已不支持 32 位，
+     * 裸写 {@code logcat} 会命中它并报 "inaccessible or not found"，日志一律为空——
+     * 报告里就会呈现出「Hook 从未触发」的假结论。
+     */
+    private static final String LOGCAT_BIN = "/system/bin/logcat";
 
     // ==================== 脱敏规则 ====================
     // v3.2.0 重做的理由（踩坑记录，两个方向的毛病都有）：
@@ -208,6 +216,7 @@ public class Diagnostics {
             }
         } catch (Throwable ignored) { }
         if (su.ok) {
+            out.add(checkNotiHook(ctx));
             out.add(checkSqlite3());
             out.add(checkNotesDb(ctx));
             // 老版本写下的配置文件从来没被 chcon 过，升级后不会自动变。
@@ -568,6 +577,218 @@ public class Diagnostics {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
+    /**
+     * 通知钩子自检（魅族适配轮新增）。
+     *
+     * <p>为什么需要这一项：作用域勾对了不等于注入成功。App 侧那项「LSPosed 注入」
+     * 只能证明模块自己被加载进 App 进程，证明不了 system_server 里
+     * NotificationManagerService 那条钩子真的挂上了。深度定制 ROM（Flyme / OriginOS 等）
+     * 上恰恰是后者可能整条失败，而用户看到的症状只是「一条都抓不到」。
+     *
+     * <p>三段判据，按可靠性排序：自检回环（自己发一条通知等回执）→ LSPosed modules.log
+     * → logcat 按正文过滤。都拿不到时不武断判失败，只说清「无法判定 + 下一步做什么」。
+     */
+    private static Check checkNotiHook(Context ctx) {
+        // ① 自检回环（r4）：唯一不依赖 logcat 缓冲的证据。
+        //
+        // 旧判据是 logcat -d -b all -s PICKUPDEBUG —— 按 <b>tag</b> 过滤。
+        // 而 NotiHook.install() 用的是 XposedBridge.log()，logcat 里的 tag 是
+        // LSPosed-Bridge，PICKUPDEBUG 只出现在 message 正文里。按 tag 过滤永远拿不到
+        // 安装凭证，于是钩子好不好都报 ✗（假阴性）；反过来，hookAllMethods 没匹配到
+        // 方法时旧代码照样打印 installed，读日志又成了假阳性。
+        //
+        // 现在改成主动探针：App 用自身包名发一条带随机 token 的通知，
+        // system_server 侧的钩子看到 PICKUP-SELFTEST 前缀就经 Provider 回执，
+        // 回执落到 App 私有 files/noti_selftest.json。回环成功 = 钩子真挂上了。
+        String token = "st" + Long.toHexString(System.currentTimeMillis());
+        SelfTest st = runNotiSelfTest(ctx, token);
+
+        // ② LSPosed modules.log：XposedBridge.log 的真正落点（新版/旧版路径都试）
+        String mod = "";
+        String[] mr = suExecPublic(
+                "for f in /data/adb/lspd/log/modules.log "
+                        + "/data/adb/modules/zygisk_lsposed/logs/modules.log "
+                        + "/data/adb/lspd/log/modules_old.log; do "
+                        + "[ -f \"$f\" ] && echo \"<<< $f\" && tail -n 400 \"$f\"; done; echo "
+                        + PROBE_MARK, 20);
+        if (hasMark(mr)) mod = stdoutOf(mr);
+
+        // ③ logcat 全量（按 message 匹配，不再按 tag）。
+        // 必须用绝对路径：Flyme 的 PATH 里 /system/xbin/logcat 是 32 位的，
+        // Android 16 上直接 "inaccessible or not found"，裸写 logcat 会被它抢先命中。
+        String[] r = suExecPublic(
+                LOGCAT_BIN + " -d -b all 2>&1 | grep -E 'NotiHook|PICKUPDEBUG' | tail -n 60; echo "
+                        + PROBE_MARK, 25);
+        boolean logOk = hasMark(r);
+        String out = logOk ? stdoutOf(r) : "";
+
+        String all = mod + "\n" + out;
+        if (all.contains("NotiHook install FAILED")) {
+            return new Check("通知钩子", false,
+                    "注入失败：" + lineAround(all, "NotiHook install FAILED"));
+        }
+        if (st.ok) {
+            return new Check("通知钩子", true,
+                    "系统框架注入成功 ✓ 自检回环通过（" + st.latencyMs + "ms），"
+                            + "通知抓取通道可用");
+        }
+        if (all.contains("NotiHook installed")) {
+            return new Check("通知钩子", true,
+                    "已加载 ✓ 日志里有安装凭证（开机时装的），但自检未回环。"
+                            + "若通知抓取确实没反应，重启手机后立刻再体检一次");
+        }
+        if (!st.notifEnabled) {
+            return new Check("通知钩子", false,
+                    "自检通知发不出去：本应用的通知权限没开，无法用回环判定。"
+                            + "先去系统设置放开通知，再重启手机后体检");
+        }
+        if (!logOk && mod.isEmpty()) {
+            return new Check("通知钩子", false,
+                    "无法判定：logcat 与 LSPosed 日志都读不到，自检也没回环。"
+                            + "重启手机后再体检一次");
+        }
+        // 走不到「日志有凭证」那条，说明这一轮既没回环、也没有安装记录。
+        // 刚更新过（包是开机之后装的）是最常见的真相，此时 system_server 里跑的还是旧代码，
+        // 先把这个前提讲清楚，再给下一步；判不出来就只说通用做法，不硬下结论。
+        String hint = rebootHint();
+        return new Check("通知钩子", false, hint.isEmpty()
+                ? "没找到注入凭证，自检通知也没回来。确认 LSPosed 作用域勾了「系统框架」，"
+                        + "重启手机后立刻再体检一次"
+                : hint + "重启手机后再体检一次");
+    }
+
+    /** 自检结果 */
+    private static final class SelfTest {
+        boolean ok;
+        boolean notifEnabled;
+        long latencyMs;
+    }
+
+    /**
+     * 通知钩子自检：发一条自身包名的通知，等 system_server 侧的钩子回执。
+     *
+     * <p>为什么可行：{@code NotiHook.handleEnqueue} 里对自身包名有专门的早退分支，
+     * 不看白名单、不看开关、不写待办，只经 {@code NotiRelay} 回执一个 token。
+     * 回执走的是 ContentResolver.call，能证明「钩子挂上 + NMS 入队点命中 +
+     * Provider 放行」同时成立。
+     */
+    private static SelfTest runNotiSelfTest(Context ctx, String token) {
+        SelfTest st = new SelfTest();
+        if (ctx == null) return st;
+        android.app.NotificationManager nm = (android.app.NotificationManager)
+                ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return st;
+        long start = System.currentTimeMillis();
+        try {
+            // 通知权限关着时 notify() 不抛异常，只是静默不显示 —— 必须单独问一次，
+            // 否则「没发出去」会被误判成「钩子没挂上」。
+            st.notifEnabled = nm.areNotificationsEnabled();
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                        NotiSelfTest.CHANNEL_ID, NotiSelfTest.CHANNEL_NAME,
+                        android.app.NotificationManager.IMPORTANCE_MIN);
+                ch.setShowBadge(false);
+                nm.createNotificationChannel(ch);
+            }
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new android.app.Notification.Builder(ctx, NotiSelfTest.CHANNEL_ID)
+                    : new android.app.Notification.Builder(ctx);
+            android.app.Notification n = b
+                    .setSmallIcon(android.R.drawable.stat_notify_sync)
+                    .setContentTitle("取件码助手自检")
+                    .setContentText(NotiSelfTest.PREFIX + token)
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .build();
+            nm.notify(NotiSelfTest.NOTI_ID, n);
+        } catch (Throwable t) {
+            Log.w("PICKUPDEBUG", "self-test post failed: " + t);
+        }
+        // 轮询回执文件，最长约 4 秒
+        for (int i = 0; i < 40; i++) {
+            if (selfTestProbeContains(ctx, token)) {
+                st.ok = true;
+                st.latencyMs = System.currentTimeMillis() - start;
+                break;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException ignored) {
+                break;
+            }
+        }
+        try {
+            nm.cancel(NotiSelfTest.NOTI_ID);
+        } catch (Throwable ignored) {
+        }
+        return st;
+    }
+
+    /**
+     * 判断「APK 装好之后有没有重启手机」。
+     *
+     * <p>这是这类问题最常见的真相：LSPosed 的模块代码在 system_server 里是按
+     * 进程启动那一刻加载的，覆盖安装 APK 只影响 App 自己的进程，
+     * 系统框架里跑的还是旧的 dex。钩子要是这轮才修好，不重启就永远测不出效果。
+     *
+     * @return 命中时返回一句可直接显示的提示，否则空串
+     */
+    private static String rebootHint() {
+        try {
+            long now = System.currentTimeMillis();
+            String[] up = suExecPublic("cat /proc/uptime; echo " + PROBE_MARK, 10);
+            if (!hasMark(up)) return "";
+            String u = stdoutOf(up).trim();
+            if (u.isEmpty()) return "";
+            double upSec = Double.parseDouble(u.split("\\s+")[0]);
+            long bootAt = now - (long) (upSec * 1000L);
+
+            String[] mt = suExecPublic(
+                    "stat -c %Y $(pm path " + RuntimePaths.PKG
+                            + " | head -1 | cut -d: -f2) 2>/dev/null; echo " + PROBE_MARK, 10);
+            if (!hasMark(mt)) return "";
+            String ms = stdoutOf(mt).trim();
+            if (ms.isEmpty()) return "";
+            long apkAt = Long.parseLong(ms.split("\\s+")[0]) * 1000L;
+            if (apkAt > bootAt) {
+                long mins = Math.max(1L, (apkAt - bootAt) / 60000L);
+                return "【包是这次开机之后才装的（" + mins + " 分钟前）】"
+                        + "system_server 里跑的还是旧代码，";
+            }
+        } catch (Throwable ignored) {
+            // 拿不到时间就当没有这条提示，不影响主判据
+        }
+        return "";
+    }
+
+    /** 回执文件里是否出现本次 token */
+    private static boolean selfTestProbeContains(Context ctx, String token) {
+        try {
+            File f = new File(ctx.getFilesDir(), NotiSelfTest.FILE);
+            if (!f.exists()) return false;
+            byte[] buf = new byte[(int) Math.min(f.length(), 4096)];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            try {
+                int n = in.read(buf);
+                if (n <= 0) return false;
+                return new String(buf, 0, n, "UTF-8").contains(token);
+            } finally {
+                in.close();
+            }
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 取包含关键字的整行，便于把失败原因回显给用户 */
+    private static String lineAround(String txt, String key) {
+        if (txt == null) return "";
+        for (String line : txt.split("\n")) {
+            if (line.contains(key)) return tail(line.trim(), 140);
+        }
+        return "";
+    }
+
     /** 4) 待办库可打开（只读 count 探针，不读内容）；v2.7.0 起按 NotesBackend 后端分派 */
     private static Check checkNotesDb(Context ctx) {
         String db = NotesBackend.dbPath(ctx);
@@ -833,7 +1054,7 @@ public class Diagnostics {
 
         sb.append("---- PICKUPDEBUG 日志（root 提取，近 400 行，已脱敏）----\n");
         sb.append("（若下方为空或提示不可用：root 下的 logcat 被 PATH/SELinux 限制，"
-                + "可在电脑上执行 adb logcat -d -s PICKUPDEBUG:* 导出后附上）\n");
+                + "可在电脑上执行 adb logcat -d -b all | grep -E \'PICKUPDEBUG|LSPosed\' 导出后附上）\n");
         // v3.2.0：改走 suExecPublic 多路径 + 2>&1/哨兵。
         // 原来只调 "su" 时，HyperOS 上这段整块日志会被换成 "sh: su: not found"，
         // 用户看到的是「无 PICKUPDEBUG 日志——说明 Hook 从未触发」——一个彻头彻尾的假结论，
@@ -841,26 +1062,37 @@ public class Diagnostics {
         // v4.0.3：root 下的 logcat 可能因 PATH / SELinux 取不到（真机实测两种写法都报
         // "inaccessible or not found"），这里把常见写法和 /proc 兜底都试一遍；
         // 全都拿不到时给出一句【真实原因】，而不是让用户看到「无日志 → Hook 从未触发」的假结论。
+        // r5：固定 /system/bin/logcat，并按 message 匹配（XposedBridge.log 的 tag 是
+        // LSPosed-Bridge，用 -s PICKUPDEBUG 按 tag 过滤永远抓不到）。
         String[] lg = null;
+        // 只按本模块相关关键字过滤，【不做】全量 tail 兜底：
+        // 诊断报告是要发给别人看的，全量日志里会夹着别的 App 的聊天内容、网址、账号，
+        // 而脱敏只认手机号 / 身份证 / 取件码，兜不住这些。
         String[] tries = {
-                "/system/bin/logcat -d -s PICKUPDEBUG:*",
-                "PATH=$PATH:/system/bin logcat -d -s PICKUPDEBUG:*",
-                "/system/xbin/logcat -d -s PICKUPDEBUG:*",
+                LOGCAT_BIN + " -d -b all 2>&1 | grep -E 'PICKUPDEBUG|LSPosed|pickupcode' | tail -n 400",
         };
         for (String t : tries) {
-            String[] r = suExecPublic(t + " 2>&1 | tail -n 400; echo " + PROBE_MARK, 25);
-            if (hasMark(r) && !stdoutOf(r).isEmpty()) {
-                lg = r;
-                break;
+            String[] r = suExecPublic(t + "; echo " + PROBE_MARK, 25);
+            lg = r;
+            if (hasMark(r) && !stdoutOf(r).isEmpty()) break;
+        }
+        if (lg == null || !hasMark(lg) || stdoutOf(lg).isEmpty()) {
+            // 命令本身不可用时，把真实原因摆出来，别再伪装成「没有日志」
+            String[] probe = suExecPublic(
+                    "ls -l " + LOGCAT_BIN + " /system/xbin/logcat 2>&1; echo " + PROBE_MARK, 15);
+            if (hasMark(probe) && !stdoutOf(probe).isEmpty()) {
+                sb.append("(logcat 探测：").append(stdoutOf(probe).replace("\n", " | ")).append(")\n");
             }
-            if (lg == null) lg = r;
         }
         boolean logOk = hasMark(lg);
         String logcat = logOk ? stdoutOf(lg) : "";
         if (!logOk) {
             sb.append("(提取失败：root 命令没跑起来 —— ").append(tail(suErr(lg), 160)).append(")\n\n");
         } else if (logcat.isEmpty()) {
-            sb.append("(无 PICKUPDEBUG 日志——说明 Hook 从未触发，先检查作用域)\n\n");
+            // 按关键字过滤后为空有两种可能：日志已滚动，或钩子确实没装。
+            // 这里只陈述事实，不替用户下「Hook 从未触发」的结论——那是以前最容易带偏人的一句。
+            sb.append("(近 400 行里没有本模块相关日志：可能日志已滚动，或钩子没装上。"
+                    + "重启手机后立刻再导出一次，能区分这两种情况)\n\n");
         } else {
             sb.append(logcat).append("\n\n");
         }

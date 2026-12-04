@@ -26,9 +26,11 @@ public final class RebootNotice {
      * 本版是否改了系统进程代码、必须重启才生效。
      *
      * <p>4.3.0 改了 SmsProvider 的 Hook（去掉 bulkInsert，跑在短信进程）→ true。
-     * 4.3.1 只改了小组件引导（UI 层，App 进程内）→ false。
+     * 4.3.1 原本只改小组件引导（UI 层）→ false；
+     * 后来合入魅族轮的通知钩子自检，{@code NotiHook} 在 system_server 里跑，
+     * 又变回 true——不重启的话自检永远等不到回执，体检会一直说「没找到注入凭证」。
      */
-    public static final boolean NEEDS_REBOOT = false;
+    public static final boolean NEEDS_REBOOT = true;
 
     /**
      * 这次启动要不要提示重启。

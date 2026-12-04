@@ -245,7 +245,7 @@ public class FeatureTest {
         check("旧版本升上来同样按本版判定",
                 RebootNotice.shouldNotify(406) == RebootNotice.NEEDS_REBOOT, "");
 
-        // 当前 4.3.1 只改 UI，断言明确值——改错了这里会炸
-        check("4.3.1 不需要重启", !RebootNotice.NEEDS_REBOOT, "只改了小组件引导（UI 层）");
+        // 当前 4.3.1 改了 NotiHook（system_server 里跑），断言明确值——改错了这里会炸
+        check("4.3.1 需要重启", RebootNotice.NEEDS_REBOOT, "改了通知钩子（system_server）");
     }
 }

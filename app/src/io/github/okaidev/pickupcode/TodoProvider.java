@@ -27,6 +27,8 @@ public class TodoProvider extends ContentProvider {
     private static final String TAG = "PICKUPDEBUG";
     private static final String METHOD_ON_SMS = "onSms";
     private static final String METHOD_MARK_DONE = "markDone";
+    /** r4：通知钩子自检回执。只落探针文件，不提取、不写库 */
+    private static final String METHOD_SELFTEST = "selftest";
 
     private static final int MAX_BODY_CHARS = 4000;
     private static final int MAX_SENDER_CHARS = 128;
@@ -43,6 +45,24 @@ public class TodoProvider extends ContentProvider {
             Log.w(TAG, "Provider init rules skipped: " + t);
         }
         return true;
+    }
+
+    /** 从通知正文里取自检 token：PICKUP-SELFTEST:abc123 → abc123 */
+    static String extractSelfTestToken(String body) {
+        if (body == null) return null;
+        int i = body.indexOf(NotiSelfTest.PREFIX);
+        if (i < 0) return null;
+        String rest = body.substring(i + NotiSelfTest.PREFIX.length()).trim();
+        int cut = rest.length();
+        for (int k = 0; k < rest.length(); k++) {
+            char c = rest.charAt(k);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_')) {
+                cut = k;
+                break;
+            }
+        }
+        String token = rest.substring(0, cut);
+        return token.length() > 64 ? token.substring(0, 64) : token;
     }
 
     @Override
@@ -77,6 +97,45 @@ public class TodoProvider extends ContentProvider {
                     + " targets=" + okCount);
             Bundle r = new Bundle();
             r.putInt("rc", rc);
+            return r;
+        }
+
+        if (METHOD_SELFTEST.equals(method)) {
+            // r4：自检回执。system_server 侧 NotiHook 看到 PICKUP-SELFTEST 前缀就调这里，
+            // 说明「钩子装上了 + 能跨进程回执 + Provider 被放行」三件事同时成立。
+            if (!CallerPolicy.isTrustedSmsUid(ctx, callingUid)) {
+                return denied(ctx, callingUid, method);
+            }
+            if (extras == null || ctx == null) {
+                return error("empty_extras");
+            }
+            String body = extras.getString("body");
+            String token = extractSelfTestToken(body);
+            if (token == null || token.isEmpty()) {
+                return error("no_token");
+            }
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("token", token);
+                o.put("ts", System.currentTimeMillis());
+                o.put("sender", extras.getString("sender", ""));
+                o.put("sdk", android.os.Build.VERSION.SDK_INT);
+                java.io.File f = new java.io.File(ctx.getFilesDir(), NotiSelfTest.FILE);
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(f, false);
+                try {
+                    fo.write(o.toString().getBytes("UTF-8"));
+                    fo.flush();
+                } finally {
+                    fo.close();
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "SELFTEST 写探针失败: " + t);
+                return error("probe_write_failed");
+            }
+            // token 是随机串，不含取件码与手机号，可以进日志
+            Log.i(TAG, "SELFTEST 回执已记录: " + token);
+            Bundle r = new Bundle();
+            r.putInt("rc", 0);
             return r;
         }
 

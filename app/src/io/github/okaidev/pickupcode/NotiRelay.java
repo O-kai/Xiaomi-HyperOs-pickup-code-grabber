@@ -31,6 +31,22 @@ public class NotiRelay {
         }
     }
 
+    /**
+     * 通知钩子自检回执（不写库，Provider 侧只落一个探针文件）
+     */
+    public static void relaySelfTest(de.robv.android.xposed.XC_MethodHook.MethodHookParam param,
+                                     String pkg, String text) {
+        final Object svc = param == null ? null : param.thisObject;
+        try {
+            new Thread(() -> {
+                Bundle result = relayRaw(svc, pkg, text, false, "selftest");
+                XposedBridge.log(TAG + ": NOTI-SELFTEST relay from " + pkg + " result=" + result);
+            }, "pickup-noti-selftest").start();
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": selftest relay thread err: " + t);
+        }
+    }
+
     /** 提取成功：伪短信上报（与短信同链路去重写入） */
     public static void relayHit(de.robv.android.xposed.XC_MethodHook.MethodHookParam param,
                                 String pkg, String text, java.util.List<String> codes) {
@@ -62,7 +78,7 @@ public class NotiRelay {
         final Object svc = param == null ? null : param.thisObject;
         try {
             new Thread(() -> {
-                Bundle result = relay(svc, pkg, text, miss);
+                Bundle result = relayRaw(svc, pkg, text, miss, "onSms");
                 XposedBridge.log(TAG + ": " + logTag + " from " + pkg + " result=" + result);
             }, "pickup-noti-relay").start();
         } catch (Throwable t) {
@@ -70,7 +86,8 @@ public class NotiRelay {
         }
     }
 
-    private static Bundle relay(Object svc, String pkg, String text, boolean miss) {
+    private static Bundle relayRaw(Object svc, String pkg, String text,
+                                   boolean miss, String method) {
         try {
             Context ctx = nmsContext(svc);
             if (ctx == null) {
@@ -82,7 +99,7 @@ public class NotiRelay {
             extras.putString("body", text);
             extras.putBoolean("miss", miss);
             extras.putLong("ts", System.currentTimeMillis());
-            return ctx.getContentResolver().call(PROVIDER_URI, "onSms", null, extras);
+            return ctx.getContentResolver().call(PROVIDER_URI, method, null, extras);
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": noti relay err: " + t);
             return null;

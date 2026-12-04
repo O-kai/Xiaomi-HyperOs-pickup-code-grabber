@@ -109,17 +109,28 @@ public class NotiHook {
 
             Class<?> nms = XposedHelpers.findClass(
                     "com.android.server.notification.NotificationManagerService", sysCl);
-            XposedBridge.hookAllMethods(nms, "enqueueNotificationInternal", new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                    try {
-                        handleEnqueue(param);
-                    } catch (Throwable t) {
-                        XposedBridge.log(TAG + ": NotiHook err: " + t);
-                    }
-                }
-            });
-            XposedBridge.log(TAG + ": NotiHook installed on NotificationManagerService");
+            // r4：hookAllMethods 找不到方法时不会抛异常，返回值也不能丢。
+            // 旧写法忽略返回值 → 方法被改名/内联时静默失败，日志里照样打 installed，
+            // 体检拿到的是假阳性；反过来（日志被滚掉）又变成假阴性。
+            java.util.Set<XC_MethodHook.Unhook> unhooks =
+                    XposedBridge.hookAllMethods(nms, "enqueueNotificationInternal", new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                            try {
+                                handleEnqueue(param);
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + ": NotiHook err: " + t);
+                            }
+                        }
+                    });
+            if (unhooks == null || unhooks.isEmpty()) {
+                XposedBridge.log(TAG + ": NotiHook install FAILED: "
+                        + "enqueueNotificationInternal 无匹配方法 sdk="
+                        + android.os.Build.VERSION.SDK_INT);
+                return;
+            }
+            XposedBridge.log(TAG + ": NotiHook installed on NotificationManagerService"
+                    + " x" + unhooks.size() + " (sdk=" + android.os.Build.VERSION.SDK_INT + ")");
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": NotiHook install FAILED: " + t);
         }
@@ -137,8 +148,23 @@ public class NotiHook {
             // 改成只校验首参是包名字符串；真正的类型判断交给 findNotification，
             // 找不到 Notification 就直接返回，不会误处理别的调用。
             if (args == null || args.length == 0 || !(args[0] instanceof String)) return;
+
+            // r4：自检回环。体检时 App 用自身包名发一条带随机 token 的通知，
+            // 这里看到标记就经 Provider 回执——不看白名单、不看开关、不写任何待办。
+            // 这是唯一不依赖 logcat 缓冲的「钩子真的挂上了」证据。
+            // 先用包名等值比较挡掉冷路径，避免给每条系统通知都多算一次文本。
+            String probePkg = (String) args[0];
+            if (RuntimePaths.PKG.equals(probePkg)) {
+                Notification probeN = findNotification(args);
+                String probeText = probeN == null ? "" : buildText(probeN);
+                if (probeText != null && probeText.contains(NotiSelfTest.PREFIX)) {
+                    NotiRelay.relaySelfTest(param, probePkg, probeText);
+                    return;
+                }
+            }
+
             refreshConfig();
-            String pkg = (String) args[0];
+            String pkg = probePkg;
             if (pkg == null || !isWhitelisted(pkg)) return;
             if (!isFlagOn()) return;
 

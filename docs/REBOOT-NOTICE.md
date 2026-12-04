@@ -13,7 +13,7 @@
 
 ```java
 // app/src/io/github/okaidev/pickupcode/RebootNotice.java
-public static final boolean NEEDS_REBOOT = false;   // 4.3.1：只改小组件引导
+public static final boolean NEEDS_REBOOT = true;    // 4.3.1：改了 NotiHook（system_server）
 ```
 
 判定函数：
@@ -54,6 +54,14 @@ git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/Xpo
 
 - **有输出** → 改过 hook → `NEEDS_REBOOT = true`
 - **没输出** → 没改 → `NEEDS_REBOOT = false`
+
+> 4.3.1 原本是 `false`（只改小组件引导），合入魅族轮的通知钩子自检后
+> `NotiHook.java` 有改动，又改回 `true`。判断只看「这段代码在不在 system_server 里跑」，
+> 不看「这版主要是 UI 还是功能」。
+
+体检里的「通知钩子」那一项会顺带做同一件事的运行时判定：包是这次开机之后装的，
+就直接提示「system_server 里跑的还是旧代码，重启后再体检」。两者结论一致，
+只是一个在启动时提醒，一个在体检时解释原因。
 
 ## 三、判定表（发版前核对）
 
