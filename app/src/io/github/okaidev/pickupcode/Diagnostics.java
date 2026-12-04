@@ -700,6 +700,51 @@ public class Diagnostics {
         return "已扫到候选：" + out.replace('\n', '、') + "。";
     }
 
+    /**
+     * 扫描「可能承载待办」的第三方库，给未适配 ROM 用（vivo / 其它）。
+     *
+     * <p>为什么放进诊断报告而不是做个新按钮：使用方不一定有终端，
+     * 让他跑命令不现实；报告本来就是「导出一次、发回来」的通道。
+     * 这里只做只读查询（列包名、列库、列表、抓 task/todo 建表语句），
+     * 不改任何文件，也不读表里的内容。</p>
+     *
+     * <p>输出有上限：包/库多的时候截断到 6000 字符，避免报告过大。</p>
+     */
+    private static String scanTodoCandidates() {
+        // ⚠️ suExec() 会把命令里的双引号全部替换成单引号（防止外层 sh 提前展开），
+        // 所以这里【不能出现双引号】：一旦写了 "\"$p\"" 就会变成 '$p'，整段脚本静默失效。
+        // 包名与库路径都不含空格，直接不加引号即可；SQL 一律用 .tables / .schema 点命令。
+        // RootShell 直接把脚本喂给 root shell 的 stdin，不做引号替换，
+        // 所以这里可以正常用双引号：$(...) 必须加引号，否则输出会被再次分词/通配展开
+        // （schema 里的 `strftime('%s','now') * 1000` 会被当成通配符，把根目录文件列进去）。
+        String script = "for p in $(pm list packages 2>/dev/null | sed 's/^package://' "
+                + "| grep -Ei 'note|calendar|todo|memo|task' | head -12); do "
+                + "echo PKG=$p; "
+                + "for db in /data/user/0/$p/databases/*.db; do "
+                + "[ -f \"$db\" ] || continue; "
+                + "echo DB=$db; "
+                + "echo \"TABLES=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$db\" .tables 2>/dev/null | tr '\\n' ' ' | cut -c1-300)\"; "
+                + "echo \"SCHEMA=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$db\" .schema 2>/dev/null | tr '\\n' ' ' | cut -c1-600)\"; "
+                + "done; done; echo " + PROBE_MARK;
+        // ⚠️ 必须走常驻 RootShell，不能走 suExecPublic：后者把命令塞进
+        // `sh -c "su -M -c \"<script>\""`，脚本里的 $(...) 会被【外层】shell
+        // 以 App 的 uid 先展开一遍——`pm list packages` 在 App 身份下拿不到列表，
+        // 于是整段扫描静默返回空（真机踩到过，报告里显示「没有匹配到候选包」）。
+        // RootShell 是把脚本直接喂给 root shell 的 stdin，不存在外层展开。
+        RootShell.Result r = RootShell.execResult(script, 30_000L);
+        if (r == null) return "(root 常驻通道不可用，跳过扫描)\n";
+        String out = r.output == null ? "" : r.output.trim();
+        out = out.replace(PROBE_MARK, "").trim();
+        if (out.isEmpty()) {
+            return "(没有匹配到候选包：note / calendar / todo / memo / task"
+                    + (r.ok() ? "" : "；exit=" + r.code) + ")\n";
+        }
+        if (out.length() > 6000) out = out.substring(0, 6000) + "\n…(已截断)";
+        return out + "\n";
+    }
+
     /** 列出库里真实存在的表名（只读）。表名对不上时，用它一次问清。 */
     private static String tablesOf(String db) {
         String[] r = suExecPublic(LD() + " " + SQLITE + " " + db + " '.tables' 2>&1; echo " + PROBE_MARK, 15);
@@ -779,6 +824,9 @@ public class Diagnostics {
             sb.append("体检异常: ").append(t).append("\n");
         }
         sb.append("\n");
+
+        sb.append("---- 待办库候选扫描（只读，用于适配新 ROM）----\n");
+        sb.append(scanTodoCandidates()).append("\n");
 
         sb.append("---- 最近一次写库结果 ----\n");
         sb.append(TodoWriter.getLastWriteDiag()).append("\n\n");
