@@ -216,6 +216,18 @@ public class Diagnostics {
             }
         } catch (Throwable ignored) { }
         if (su.ok) {
+            // v4.3.2：未适配的 ROM 上顺手清掉旧版本留下的空 tasks.db
+            // （0 张表 + root 属主才删，有表的一律不碰）。只在这里做，不在启动时做——
+            // 打开 App 不调 su 是硬规矩。
+            if (NotesBackend.BACKEND_NONE.equals(NotesBackend.systemDefaultTodo())) {
+                try {
+                    String cleaned = Repair.cleanupOrphanTodoDb();
+                    if (!"NOFILE".equals(cleaned) && !"skip".equals(cleaned)) {
+                        Log.i(TAG, "orphan todo db: " + cleaned);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             out.add(checkNotiHook(ctx));
             out.add(checkSqlite3());
             out.add(checkNotesDb(ctx));
@@ -617,8 +629,9 @@ public class Diagnostics {
         // 必须用绝对路径：Flyme 的 PATH 里 /system/xbin/logcat 是 32 位的，
         // Android 16 上直接 "inaccessible or not found"，裸写 logcat 会被它抢先命中。
         String[] r = suExecPublic(
-                LOGCAT_BIN + " -d -b all 2>&1 | grep -E 'NotiHook|PICKUPDEBUG' | tail -n 60; echo "
-                        + PROBE_MARK, 25);
+                LOGCAT_BIN + " -d -b main,system -t 2000 2>&1"
+                        + " | grep -E 'NotiHook|PICKUPDEBUG' | tail -n 60; echo "
+                        + PROBE_MARK, 40);
         boolean logOk = hasMark(r);
         String out = logOk ? stdoutOf(r) : "";
 
@@ -1157,7 +1170,11 @@ public class Diagnostics {
         // 诊断报告是要发给别人看的，全量日志里会夹着别的 App 的聊天内容、网址、账号，
         // 而脱敏只认手机号 / 身份证 / 取件码，兜不住这些。
         String[] tries = {
-                LOGCAT_BIN + " -d -b all 2>&1 | grep -E 'PICKUPDEBUG|LSPosed|pickupcode' | tail -n 400",
+                // v4.3.2：先截断再过滤。`-b all` 全量 dump 在 Android 17 上会超过 25 秒
+                // （vivo 那份报告里就是超时，整段日志为空）；kernel/crash 缓冲对我们没用，
+                // 只取 main + system，并用 -t 限制条数，耗时可控。
+                LOGCAT_BIN + " -d -b main,system -t 4000 2>&1"
+                        + " | grep -E 'PICKUPDEBUG|LSPosed|pickupcode' | tail -n 400",
         };
         for (String t : tries) {
             String[] r = suExecPublic(t + "; echo " + PROBE_MARK, 25);

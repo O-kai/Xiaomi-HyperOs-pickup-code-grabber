@@ -543,6 +543,41 @@ public class Repair {
                 + "\n自检原因：" + clip(after.detail, 90);
     }
 
+    /**
+     * 清理旧版本留下的空待办库（v4.3.2）。
+     *
+     * <p><b>它是怎么来的</b>：4.3.1 之前，认不出的 ROM 一律按 ColorOS 处理，
+     * 写 {@code com.android.providers.calendar/tasks.db} 时 sqlite3 会先把文件创建出来，
+     * 即使随后的 CREATE TABLE 失败，也会留下一个「0 张表 + root 属主 + 644」的空库。
+     * vivo V2606A 的真机报告里就是 {@code LS=-rw-r--r-- root root}、{@code TABLES=} 为空。
+     *
+     * <p><b>为什么要清</b>：它躺在日历 App 的数据目录里，属主是 root。
+     * 日历以后若想自己创建同名库，会因为文件已存在且不可写而失败。
+     *
+     * <p><b>为什么敢删</b>：三个条件同时成立才动手——文件存在、一张表都没有、属主是 root。
+     * 有表的库绝不碰（那是真数据）；属主不是 root 的说明不是我们建的，也不碰。
+     * 而且只在「本机没有系统待办后端」时调用——那种机器上我们永远不写这个库。
+     *
+     * @return {@code CLEANED} / {@code NOFILE} / {@code KEPT tables=N owner=U} / {@code skip}
+     */
+    public static String cleanupOrphanTodoDb() {
+        String db = "/data/user/0/com.android.providers.calendar/databases/tasks.db";
+        // ⚠️ suExec 会把双引号换成单引号，这里一律不加引号：路径不含空格，
+        // 计数用 wc -w，属主用 stat -c %u，都不需要引号。
+        String cmd = "db=" + db + "; "
+                + "if [ -f $db ]; then "
+                + "C=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " $db .tables 2>/dev/null | wc -w); "
+                + "O=$(stat -c %u $db 2>/dev/null); "
+                + "if [ ${C:-9} -eq 0 ] && [ ${O:-9} -eq 0 ]; then rm -f $db; echo CLEANED; "
+                + "else echo KEPT tables=$C owner=$O; fi; "
+                + "else echo NOFILE; fi; "
+                + "echo " + Diagnostics.PROBE_MARK;
+        String[] r = Diagnostics.suExecPublic(cmd, 15);
+        if (!Diagnostics.suRan(r)) return "skip";
+        String out = Diagnostics.suStdout(r).trim();
+        return out.isEmpty() ? "unknown" : out;
+    }
+
     /** 写文本文件（UTF-8），供自检 SQL 用 */
     private static void writeText(File f, String text) throws Exception {
         File parent = f.getParentFile();
