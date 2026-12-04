@@ -77,8 +77,23 @@ $env:JAVA_HOME = "D:\develop\Java\jdk-17.0.20.1+1"
 
 | 触发条件 | 目标组合 |
 |---|---|
-| 需要 compileSdk 35/36 的新 API | AGP 8.13.2 + Gradle 8.14 + JDK 21（仍是 8.x DSL，迁移量小） |
+| 需要 compileSdk 35/36 的新 API | AGP 8.13.2 + Gradle 8.14 + JDK 21 + **Build Tools 35.0.0** + **compileSdk 36** |
 | 需要 AGP 9 的新能力 | AGP 9.5 + Gradle 9.6 + JDK 21（新 DSL，全部构建逻辑要重验） |
 | 只是「想用更新的 JDK」 | 不值得。JDK 版本不影响 APK 体积、性能或功能 |
+| 只是「想用更新的 AGP/Gradle」 | **也不值得**。AGP 只决定怎么打包，产物不变 |
+
+### 升级到 AGP 8.13 的实际步骤（真要做时照这个走）
+
+1. `gradle/wrapper/gradle-wrapper.properties` → `gradle-8.14-bin.zip`；
+2. 根 `build.gradle` → `com.android.application` 版本 `8.13.2`；
+3. `sdkmanager "build-tools;35.0.0"`（AGP 8.13 的最低要求，当前只有 34.0.0）；
+4. 若要 compileSdk 36：`sdkmanager "platforms;android-36"`，同时把
+   `tools/run_all_tests.sh` / `run_tests.sh` 里的 `android-34/android.jar` 换掉；
+5. 跑 `bash tools/run_all_tests.sh` + 正式签名打包 + 真机安装 + LSPosed 作用域验证；
+6. 任何一步过不去，就回退这两个版本号——改动只有两行。
+
+> 已知会碰到的点：`android.overridePathCheck` 在新版可能变成空操作（无害）；
+> 自定义源码目录 / 自定义 manifest 路径 / `resources.srcDirs` 打 `META-INF/xposed`
+> 这几处是 8.x 的稳定 API，8.13 仍支持，但必须实测确认打包结果里有 `META-INF/xposed/scope.list`。
 
 任何一次升级后必须重跑：`bash tools/run_all_tests.sh` + 正式签名打包 + 真机安装验证。
