@@ -19,12 +19,15 @@
 | `UserRulesTest.java` | **用户自定义规则安全测试**：危险正则拦截 / 强制自测 / 50ms 熔断 / 四层发送方匹配 / 优先级 / 导入导出往返 |
 | `RuleLab.java` | **规则实验台（v7 新增）**：直接加载 `rules/rules.json` 跑语料，不编译装机就能验证规则改动。改正则时先跑它，30 秒出结果；`RulesRegression` 只能跑编译进代码的那份副本 |
 | `check_rules_consistency.py` | **规则三副本一致性校验**（改规则后必跑，见下）。v7 起额外校验 `dashPattern` / `alnumPattern` 两份码形正则 |
+| `check_backend_structure.py` | **新后端接线结构的静态断言**（纯文本扫描源码，不编译、不跑 App）：自动判定不得把 Obsidian / nubia 偷偷选中；`SystemDirectWriter.fallback` 里必须真有 `if (… BACKEND_NUBIA/BACKEND_OBSIDIAN …) { … continue; … }` 结构（只查 `skip` 关键词能被注释骗过）；`ObsidianStore` 是**唯一** su 执行器（走 `RootShell`，且文件里不得出现 `Runtime.getRuntime` / `ProcessBuilder`）；nubia 生成的 shell 命令不含双引号；个人信息**代码与注释都扫**（代码命中即失败，注释里的手机号只 WARN 并打印行号）；`ObsidianBackend.purgeDone` 必须用归属判据 `isOwnTaskBody`；nubia 必须软删（`UPDATE notes SET deleted=1`，不得 `DELETE FROM notes`）且 `parseCleanupRows` 过 `safeXmlName` 白名单 |
+| `obsidian_shell_test.py` | **Obsidian 写入命令的真 shell 行为测试**：把 Java 生成出来的命令（`ObsidianStore.appendCommand` / `writeCommand` 的等价产物）丢进**真实 POSIX shell** 执行，再断言磁盘上的文件内容 —— 追加语义、不粘行、首次只写一次头、Base64 往返（中文 / emoji）、`cp` 失败不得覆盖目标、写入失败原文件完好、命令里不得出现 `exit`。另有与 `ObsidianStore.java` 的静态一致性断言（模板片段逐字比对、`exit 1` 不得出现），Java 侧改了命令会立刻 FAIL。本机没有可用 POSIX shell 时整组 **SKIP**（不计 PASS，退出码 0）；`PICKUP_REQUIRE_SHELL=1` 可把「无 shell」升级为失败 |
+| `ObsidianTextTest.java` / `NubiaXmlTest.java` | **新后端的纯逻辑回归（Java 侧，权威副本）**：路径白名单、标签规范化、任务行、勾选、purge 归属判据、XML 转义往返、去重、柜号分组。Python 侧**不再**复刻这些逻辑 —— 复刻出来的副本必然与生产代码漂移 |
 | `sms-cases.txt` | 官方规则用例集（`ID｜期望码｜短信原文`，期望为 `-` 表示反例）。**已扩到 100 条**：001–039 为原有用例（033/034 是 GitHub issue #10/#11 的真实短信，036–039 是防止码形放宽引入误判的反例）；040–075 覆盖各主流快递、各锚点词（取件码/取货码/提货码/自提码/提取码/动态取件码/取件号/取货号/提货号/收货码/取件密码/凭码）、各种码形（1 位纯数字、2 位、4 段、字母前缀、混合）；076–100 是 25 条反例（银行/订单号/验证码/会员码/优惠券/挂号单/行程单/共享单车/停车/话费/授权码…） |
 | `sms-corpus-public.jsonl` | **公开脱敏语料集**（100 条，含 issue #10/#11 正例与 e-mail、订单号等反例），供研究与二次开发。由 `GenCorpus.java` 从权威集导出 |
 | `GenCorpus.java` | 从 `sms-cases.txt` 导出公开语料集（码与「是否反例」以权威集为准，来源与地点取引擎实际输出） |
 | `DataTest.java` | 4.0 数据层单测：保留期策略、导出/导入格式往返与坏输入、规则完整性校验 |
 | `FeatureTest.java` | 4.0 新功能单测：四套配色 × 明暗的对比度不变量、每日提醒调度、历史导入解析 |
-| `../tools/run_all_tests.sh` | **全量离线回归的单一入口**（11 套，431 项断言） |
+| `../tools/run_all_tests.sh` | **全量离线回归的单一入口**（二十余套，800+ 项断言，以汇总表为准） |
 | `../tools/soak.sh` | **真机浸泡测试**：反复走关键路径，盯崩溃 / ANR / 内存增长 / 本地库完整性 |
 
 > 真机验证（识别 → 写入待办全链路）用 `tools/device-probe/probe.py`，见该目录 README。
@@ -62,11 +65,44 @@ Android `Build`/`Log` 用最小替身；真正被测的是 `ColorOs.containsGate
 bash tools/run_all_tests.sh
 ```
 
-11 套、431 项断言，末尾给出汇总表。任何一项失败退出码非 0。
+二十余套、800+ 项断言，末尾给出汇总表。任何一项失败退出码非 0。
+（具体条数以汇总表为准，随用例增减变化，不在文档里写死。）
+
+> 本机（Windows + 离线 JDK，没有 gradle 依赖）会出现的**既有失败**，与本次新增的两个
+> Python 检查无关：`FullReg` / `ChannelParity` / `PkgInputTest` 里写死了开发机上的旧仓库
+> 与 SDK 绝对路径，`RulesRegression` 的依赖链会拖进 `PickupRecord`（需要
+> `androidx.room` / `androidx.annotation`，离线环境没有）。
+> 这两类失败会让脚本在本机报 `RESULT: 有失败项`；`新后端结构静态检查` 与
+> `obsidian_shell_test.py` 应始终 `[ OK ]`。
 
 > 注意：`test/libs/org.json.jar` 必须排在 `android.jar` 前面——
 > android.jar 里的 org.json 只是空壳（调用即抛 `Stub!`），
 > 真实现放在这里专供离线测试，**不会打进 APK**。
+
+## Python 侧只保留「真 shell 行为」测试
+
+```bash
+python test/obsidian_shell_test.py      # 真 shell 行为 + 与 ObsidianStore.java 的静态一致性
+python test/check_backend_structure.py  # 新后端接线结构（纯源码扫描）
+```
+
+Python 侧**只保留两件事**：真 shell 行为测试，与源码结构静态检查。
+
+为什么不再用 Python 写「逻辑测试」：把 ObsidianStore / ObsidianBackend /
+NubiaNotesBackend 的纯逻辑用 Python 再实现一遍，再拿那份 Python 实现验证它自己，
+既发现不了 Java 侧漂移，也测不到任何 shell 行为；更糟的是本机没有 sh 时会**静默降级**
+成 Python 参照实现，于是几十条断言变成「测 Python 文件 IO」，却照样计入 PASS。
+现在：
+
+- 纯逻辑全部交给 `test/ObsidianTextTest.java` / `test/NubiaXmlTest.java`（Java 侧权威副本，
+  断言全部是固定期望值）；
+- Python 只做一件事：把 Java 生成的命令丢进**真 POSIX shell** 跑，再断言落盘结果；
+- 探测不到可用 shell（需要 `mkdir` / `cp` / `mv` / `tail` / `od` / `tr` / `base64` / `chmod`，
+  且能在临时目录里真的写出文件）时**整组 SKIP**：打印 `SKIP`、退出码 0、**不计入 PASS**；
+  设 `PICKUP_REQUIRE_SHELL=1` 可让它在没有 shell 时直接失败（给 CI 用）；
+- 目标路径全部走 `tempfile.mkdtemp()`，不往仓库里写临时文件；
+- 命令模板与 `ObsidianStore.java` 的对应关系由静态断言守着：模板片段逐字比对、
+  `appendCommand` 里 `exit` 一律不许出现，Java 侧改了命令会立刻 FAIL。
 
 ## ⚠️ 改规则后必跑：一致性校验
 

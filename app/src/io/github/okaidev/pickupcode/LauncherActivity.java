@@ -818,6 +818,7 @@ public class LauncherActivity extends Activity {
         if ("android".equals(pkg)) return "系统框架（置顶、带推荐标记；旧版显示为「Android 系统」）";
         if ("com.android.phone".equals(pkg)) return "电话";
         if ("com.android.mms".equals(pkg)) return "短信";
+        if ("com.android.messaging".equals(pkg)) return "短信";
         if (Honor.PKG_MMS.equals(pkg)) return "信息（荣耀）";
         if ("com.android.providers.telephony".equals(pkg)) return "电话和短信存储";
         // v4.1.0：桌面进程 —— 用来读小组件在桌面上的真实像素位置
@@ -3064,6 +3065,19 @@ public class LauncherActivity extends Activity {
             wrap.addView(UiKit.divider(this, P));
         }
 
+        // 新后端是 opt-in：只在「写入目标」弹窗里给配置入口，不新增常驻卡片。
+        TextView obsidianConfig = UiKit.button(this, P, "配置 Obsidian 库…", "ghostLine");
+        obsidianConfig.setOnClickListener(v ->
+                ObsidianNubiaUi.showObsidianSettings(this));
+        wrap.addView(obsidianConfig);
+        wrap.addView(UiKit.divider(this, P));
+
+        TextView nubiaRecon = UiKit.button(this, P, "侦察 nubia 记事本…", "ghostLine");
+        nubiaRecon.setOnClickListener(v ->
+                ObsidianNubiaUi.showNubiaRecon(this));
+        wrap.addView(nubiaRecon);
+        wrap.addView(UiKit.divider(this, P));
+
         boolean onDesk = WidgetPresence.has(this);
         addTargetRow(wrap, "软件内部记录",
                 onDesk
@@ -3158,7 +3172,8 @@ public class LauncherActivity extends Activity {
     }
 
     /** 目标变了之后要一起刷新的一串界面与跨进程状态 */
-    private void afterTargetChanged() {
+    /** 目标变更后刷新（包级可见：ObsidianNubiaUi 保存后端配置后也需触发） */
+    void afterTargetChanged() {
         ProcessSync.push(this);
         refreshBackendValue();
         applyBackendDependentUi();
@@ -3221,6 +3236,8 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "小米笔记 待办";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "荣耀日历 待办";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "ColorOS 便签 笔记";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "Obsidian 待办";
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "nubia 记事本";
         return "ColorOS 日历 待办";
     }
 
@@ -3228,6 +3245,8 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "写进小米笔记的待办列表";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "写进日历的「待办」（MagicOS 默认，无需 root）";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "在便签里建一条置顶笔记";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "写进 Obsidian 库的 Markdown 任务";
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "写进 nubia 记事本待办";
         return "写进日历的「待办」（ColorOS 16 默认）";
     }
 
@@ -3264,6 +3283,8 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_HONOR_TODO.equals(value)) return "荣耀日历";
         if (NotesBackend.BACKEND_COLOROS_TODO.equals(value)) return "ColorOS 日历";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(value)) return "ColorOS 便签";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(value)) return "Obsidian";
+        if (NotesBackend.BACKEND_NUBIA.equals(value)) return "nubia 记事本";
         return "";
     }
 
@@ -3305,6 +3326,8 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "小米笔记待办";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "日历待办";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "便签";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "Obsidian 待办";
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "nubia 记事本";
         return "日历待办";
     }
 

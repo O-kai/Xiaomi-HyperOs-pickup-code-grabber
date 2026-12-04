@@ -54,7 +54,13 @@ public class Repair {
         java.util.List<String> need = new java.util.ArrayList<>();
         need.add("android");                       // 框架：system/android 任一即可
         need.add("com.android.phone");             // 电话进程
-        need.add(smsAppPackage(ctx));              // 短信 App（按机型取实际安装的那个）
+        // v4.3.x：短信 App 只是「本模块确实 Hook 它的进程」时才算必需。
+        // 本模块只 Hook com.android.mms 与荣耀 mms 两个短信进程；
+        // nubia 等机型默认短信是 com.android.messaging（类名完全不同，模块不 Hook 它），
+        // 短信入库实际走 com.android.providers.telephony（S8）—— 此时把短信 App 列为必需，
+        // 会让向导永远显示「缺一项」而用户勾了也没用。
+        String smsApp = smsAppPackage(ctx);
+        if (isHookableSmsApp(smsApp)) need.add(smsApp);
         // v4.1.0：从「建议」升级为「必须」——它是短信库主通道，
         // 少勾时短信仍可能抓到（走电话进程），但会少一层兜底，行为不稳定。
         // 只在本机确实装了这个包时才要求，避免某些 ROM 上永远「缺一项」。
@@ -66,8 +72,20 @@ public class Repair {
         return need.toArray(new String[0]);
     }
 
+    /** 本模块真正 Hook 其短信进程的包名（与 {@link XposedEntry} 的分派保持一致） */
+    private static boolean isHookableSmsApp(String pkg) {
+        return "com.android.mms".equals(pkg) || Honor.PKG_MMS.equals(pkg);
+    }
+
     /** 各 ROM 的短信 App 包名，按优先级；返回本机真正装着的那个 */
     private static String smsAppPackage(Context ctx) {
+        // v4.3.x：先问系统「当前默认短信应用是谁」。
+        // nubia/魅族等用自家短信（如 com.android.messaging），不在下面的候选清单里；
+        // 候选全查不到时旧逻辑回落到 AOSP 包名 com.android.mms，而那种机型上
+        // 根本没装这个包 → LSPosed 无法授予 → 向导永远显示「缺一项」。
+        // RoleManager/Telephony 两级查询拿到的就是本机真实包名，直接用它。
+        String def = defaultSmsPackage(ctx);
+        if (def != null && !def.isEmpty()) return def;
         String[] cands = Honor.isHonor()
                 ? new String[]{Honor.PKG_MMS, "com.android.mms", "com.coloros.mms", "com.oplus.mms"}
                 : new String[]{"com.android.mms", "com.coloros.mms", "com.oplus.mms", Honor.PKG_MMS};
@@ -75,6 +93,20 @@ public class Repair {
             if (isInstalled(ctx, p)) return p;
         }
         return "com.android.mms";   // 都查不到（极少见）→ 回落 AOSP 包名，至少不误伤老逻辑
+    }
+
+    /** 本机默认短信应用的包名（两级查询：Telephony → Settings.Secure） */
+    private static String defaultSmsPackage(Context ctx) {
+        try {   // API 19+：官方 API，内部会走 RoleManager / 设置项
+            String p = android.provider.Telephony.Sms.getDefaultSmsPackage(ctx);
+            if (p != null && !p.isEmpty()) return p;
+        } catch (Throwable ignored) { }
+        try {   // 再兜底：设置项（部分 ROM 未走 role 时仍可读到）
+            String p = android.provider.Settings.Secure.getString(
+                    ctx.getContentResolver(), "sms_default_application");
+            if (p != null && !p.isEmpty()) return p;
+        } catch (Throwable ignored) { }
+        return null;
     }
 
     /** 当前默认桌面的包名（系统层查询，不写死小米） */
