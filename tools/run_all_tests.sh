@@ -22,7 +22,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export MSYS2_ARG_CONV_EXCL='*'
 
-JDK="${JAVA_HOME:-D:/develop/Java/jdk-17.0.20.1+1}"
+JDK="${JAVA_HOME:-D:/develop/Java/jdk-21.0.13.1+2}"
 SDK="${ANDROID_JAR:-D:/develop/android-sdk/platforms/android-34/android.jar}"
 SRC="app/src/io/github/okaidev/pickupcode"
 APPCLS="app/build/intermediates/javac/debug/classes"

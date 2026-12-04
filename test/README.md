@@ -129,7 +129,7 @@ python test/check_rules_consistency.py
 
 需要两样东西：
 
-1. **JDK 17+**
+1. **JDK 17–21**（推荐 21；Gradle 8.6 不支持 22+）
 2. **Android SDK 的 `android.jar`**（提供 `org.json` 与 Android API 声明）
 
 ## 运行方式

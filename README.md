@@ -282,7 +282,7 @@ cd Xiaomi-HyperOs-pickup-code-grabber
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-需要 JDK 17 + Android SDK（compileSdk 34）。正式包由维护者用生产 keystore 签名后发布，
+需要 JDK 17–21（推荐 21；Gradle 8.6 跑不了 JDK 22+）+ Android SDK（compileSdk 34）。正式包由维护者用生产 keystore 签名后发布，
 CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（14 套、511 项断言）。
 
 ---
@@ -292,6 +292,7 @@ CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（1
 | 文档 | 内容 |
 |---|---|
 | [`docs/ARCHITECTURE-4.0.md`](docs/ARCHITECTURE-4.0.md) | 4.0 架构：进程拓扑、链路、数据模型（接手开发先读这份） |
+| [`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md) | 工具链版本：JDK 21 / Gradle 8.6 / AGP 8.2.2，为什么这么定、怎么升级 |
 | [`docs/14-hooks.md`](docs/14-hooks.md) | Hook 点清单与捕获链路 |
 | [`docs/WIDGET-HYPEROS-2026-10-30.md`](docs/WIDGET-HYPEROS-2026-10-30.md) | 桌面小组件的坑（资源 ID / dp 缩放 / RemoteViews 白名单） |
 | [`docs/WIDGET-COLOROS.md`](docs/WIDGET-COLOROS.md) | ColorOS 16 桌面小组件添加路径（卡片 → 全部卡片 → 插件） |
