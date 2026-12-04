@@ -210,6 +210,7 @@ public class NotesBackend {
         if (isMiuiRom()) return "小米账号";
         if (Honor.isHonor()) return "荣耀账号";
         if (Flyme.isFlyme()) return "魅族账号";
+        if (isVivoRom()) return "vivo 账号";
         return "OPPO 账号";
     }
 
@@ -230,6 +231,9 @@ public class NotesBackend {
             // 魅族：Flyme 备忘录库结构没有实测，这里【不】给出待办目标。
             // 列表为空时 normalize() 只保留 TARGET_LOCAL，用户得到的是
             // 「取件码照常抓、落在内部库、首页与小组件可用」，而不是一个写不进去的开关。
+        } else if (isVivoRom()) {
+            // vivo / iQOO：系统待办库结构未确认（AOSP calendar 有库但没有 Tasks 表），
+            // 与魅族一样先不给目标，避免「勾了写不出去」。
         } else if (NubiaNotesBackend.looksLikeNubia()) {
             // 努比亚 / 红魔 / 中兴系：系统待办只有记事本，不该再列出 ColorOS 的两个库
             // （那台机器上没有它们，勾了必然写不出去）。
@@ -668,6 +672,24 @@ public class NotesBackend {
                     + " substr(lower(hex(randomblob(2))),2) || '-' ||"
                     + " substr('89ab', abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' ||"
                     + " lower(hex(randomblob(6)))";
+
+    /** vivo / iQOO（OriginOS、Funtouch）——待办库与 ColorOS 完全不同，暂未适配 */
+    private static volatile Boolean vivoRom;
+
+    public static boolean isVivoRom() {
+        Boolean c = vivoRom;
+        if (c != null) return c;
+        boolean v;
+        try {
+            String brand = (android.os.Build.BRAND + " " + android.os.Build.MANUFACTURER)
+                    .toLowerCase(java.util.Locale.ROOT);
+            v = brand.contains("vivo") || brand.contains("iqoo");
+        } catch (Throwable t) {
+            v = false;
+        }
+        vivoRom = v;
+        return v;
+    }
 
     private static boolean isMiuiRom() {
         try {

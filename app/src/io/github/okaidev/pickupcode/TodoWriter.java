@@ -538,6 +538,9 @@ public class TodoWriter {
             // 之后全程静默。
             String viaShell = runViaRootShell(ctx, backend, dbPath, sqlFile);
             if (viaShell != null) return viaShell;
+            // 记住常驻通道给出的原因：它往往就是真因（比如「no such table」），
+            // 不能被下面一次性 su 的失败信息覆盖掉——vivo 那份诊断报告就是这么被误导的。
+            String shellWhy = lastWriteDiag;
 
             // HyperOS 的 Magisk su 位于 /product/bin/su（应用 PATH 不含该目录）→ 多路径尝试
             String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"};
@@ -579,8 +582,9 @@ public class TodoWriter {
                 }
                 trace += "su=" + suBin + " exit=" + code
                         + " err=" + tail(err.toString(), 160) + "；";
-                // 未授权的 su 会输出 "not found"/"Permission denied" —— 记录下来便于诊断
-                lastWriteDiag = "全部 su 路径失败 → " + trace;
+                // 未授权的 su 会输出 "not found"/"Permission denied" —— 记录下来便于诊断。
+                // 把常驻通道的原因一并带上：真因常常在那里（表不存在 / 库路径不对）。
+                lastWriteDiag = "写入失败：" + shellWhy + "；一次性 su 也失败 → " + trace;
             }
             return null;
         } catch (Throwable t) {
@@ -1092,6 +1096,7 @@ public class TodoWriter {
             String script = buildSuCmd(ctx, backend, dbPath, sqlFile) + " 2>&1";
             RootShell.Result r = RootShell.execResult(script, SU_TIMEOUT_MS);
             if (r == null) {
+                lastWriteDiag = "常驻 root 通道不可用";
                 Log.w(TAG, "root shell unavailable, fallback to one-shot su");
                 return null;
             }

@@ -576,8 +576,11 @@ public class Diagnostics {
         // 以前会拿空路径去跑 su，把「没有这个功能」报成「root 命令没跑起来」，
         // 让人以为是权限问题去折腾 Magisk。
         if (NotesBackend.BACKEND_NONE.equals(backend) || db == null || db.isEmpty()) {
+            String why = NotesBackend.isVivoRom()
+                    ? "vivo / iQOO 的系统待办还没适配（日历库与 ColorOS 不同）"
+                    : "本机没有适配的系统待办后端";
             return new Check("待办库访问", true,
-                    "不适用：本机没有适配的系统待办后端，取件码只写模块内部记录 ✓"
+                    "不适用：" + why + "，取件码只写模块内部记录 ✓"
                             + "（抓取与列表不受影响）");
         }
         // v4.1.0：荣耀有 task.db / calendar.db 两个候选库，表名也不固定，
