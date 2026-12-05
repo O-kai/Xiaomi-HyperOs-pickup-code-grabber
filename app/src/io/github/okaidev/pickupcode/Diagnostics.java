@@ -1012,8 +1012,31 @@ public class Diagnostics {
         //
         // 上一版只打整库 .schema 的前 600 字，notes.db 里 notestable 排第一，
         // notes_todo / memo_todo 永远被截掉——vivo 那份报告就是这样：知道有表，看不到字段。
+        // v4.3.2 第三轮：vivo 报告里待办明明建好了，notes_todo 却是 0 行——
+        // 说明数据不在我们猜的那张表里，也可能不在 databases/ 目录、甚至文件名不带 .db。
+        // 光靠「包名关键字 + *.db 通配」永远找不到，所以加一段【按修改时间找】：
+        // 刚建的待办必然让某个库在最近被写过，不管它叫什么、在哪个目录。
+        // 这一段不依赖包名，是兜底；找到路径后再看表名，下一轮就能精准适配。
         String script = "echo \"VIVO_PKGS=$(pm list packages 2>/dev/null | sed 's/^package://' "
                 + "| grep -Ei 'com\\.vivo|com\\.bbk' | tr '\\n' ' ' | cut -c1-600)\"; "
+                // ① 近 24 小时被写过的库（全应用），只列路径 + 表名，省额度
+                + "echo \"== RECENT ==\"; "
+                + "for f in $(find /data/user/0/*/databases /data/user_de/0/*/databases "
+                + "-maxdepth 1 -type f -mmin -1440 2>/dev/null | head -40); do "
+                + "T=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$f\" .tables 2>/dev/null | tr '\\n' ' '); "
+                + "[ -z \"$T\" ] && continue; "
+                + "echo \"R=$f | $(echo $T | cut -c1-200)\"; "
+                // 只对含待办表的库展开结构 + 样例，避免把额度吃光
+                + "for t in $(echo $T | tr ' ' '\\n' | grep -Ei 'todo|task' | head -3); do "
+                + "echo \"RDDL[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " \"$f\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-700)\"; "
+                + "echo \"RSAMPLE[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
+                + " -separator '|' \"$f\" \"select * from $t limit 1\" 2>/dev/null"
+                + " | tr '\\n' ' ' | cut -c1-300)\"; "
+                + "done; "
+                + "done; "
+                // ② 原有：按包名找候选库，看结构/行数/样例
                 + "for p in $(pm list packages 2>/dev/null | sed 's/^package://' "
                 + "| grep -Ei 'note|calendar|todo|memo|task|remind' | head -14); do "
                 + "echo PKG=$p; "
@@ -1055,7 +1078,7 @@ public class Diagnostics {
                     + (r.ok() ? "" : "；exit=" + r.code) + ")\n";
         }
         // 上限放宽：一份完整证据大概 6-10KB，截太早又会漏掉后面的包
-        if (out.length() > 12000) out = out.substring(0, 12000) + "\n…(已截断)";
+        if (out.length() > 16000) out = out.substring(0, 16000) + "\n…(已截断)";
         return out + "\n";
     }
 
