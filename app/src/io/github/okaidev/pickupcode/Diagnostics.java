@@ -997,6 +997,78 @@ public class Diagnostics {
         return sb.toString();
     }
 
+    /**
+     * ROM 待办深度探测（标记法，只读）。
+     *
+     * <p>为什么不再猜库名/表名：公开资料确认 OriginOS 的待办在「原子笔记」的私有存储里，
+     * 没有公开表结构，也没有 Provider；之前按包名 + *.db 猜了三轮都没命中。
+     * 换一个不依赖厂商实现的问题：让用户建一条内容为固定标记的待办，
+     * 然后在所有 Android 用户、所有候选 App 目录里【只读取】搜这个标记。
+     * 命中哪个文件就是它真正的落点；是 SQLite 就顺便 dump 命中表的 DDL 和那一行。
+     *
+     * <p>不写任何文件（除了 /data/local/tmp 下的临时命中清单，跑完即删），
+     * 不发网络请求，不碰系统设置。标记由用户自己输入，报告里只出现这条自造的待办。
+     *
+     * <p>这套方法对未来的 ROM 也通用：换一个标记字符串就能复用，
+     * 不需要先知道对方把待办存在哪里。
+     */
+    private static String deepTodoProbe() {
+        final String marker = "PCDIAG7788";
+        String script = "q() { LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " \"$@\"; }; "
+                + "echo \"MARKER=" + marker + "\"; "
+                + "echo \"USERS=$(pm list users 2>/dev/null | tr '\\n' ' ')\"; "
+                // ① 所有 Android 用户下的候选包（vivo 的分身/隐私空间是 user 10/11）
+                + "echo \"== PKGS ==\"; "
+                + "for u in 0 10 11 12 13; do "
+                + "pm list packages --user $u 2>/dev/null | sed 's/^package://' "
+                + "| grep -Ei 'note|calendar|todo|memo|task|remind' | head -12 "
+                + "| sed \"s/^/U$u:/\"; done; "
+                // ② 系统 App 暴露的 Provider —— 若有待办 Provider 就能走公开接口，不必碰库
+                + "echo \"== PROVIDERS ==\"; "
+                + "for p in com.android.notes com.bbk.calendar com.vivo.notes; do "
+                + "echo \"P=$p\"; dumpsys package $p 2>/dev/null "
+                + "| grep -Ei 'authority|content://' | head -12; done; "
+                // ③ 标记命中：候选包 × 所有用户，全目录（不限 databases/、不限扩展名）
+                + "echo \"== HITS ==\"; "
+                + "H=/data/local/tmp/pc_hits.txt; : > $H; "
+                + "for u in 0 10 11 12 13; do "
+                + "for p in com.android.notes com.bbk.calendar com.vivo.notes com.android.providers.calendar; do "
+                + "[ -d /data/user/$u/$p ] && grep -ral '" + marker
+                + "' /data/user/$u/$p 2>/dev/null | head -4 >> $H; "
+                + "done; done; "
+                + "sort -u $H | head -12 > $H.u; cat $H.u; "
+                // ④ 命中文件若是 SQLite，找出含标记的表并给 DDL + 那一行
+                + "for f in $(cat $H.u); do "
+                + "echo \"HIT=$f\"; "
+                + "if head -c 16 \"$f\" | grep -q SQLite; then "
+                + "T=$(q \"$f\" .tables 2>/dev/null | tr '\\n' ' '); "
+                + "echo \"TABLES=$(echo $T | cut -c1-300)\"; "
+                + "for t in $(echo $T | tr ' ' '\\n' | head -25); do "
+                + "if q -separator '|' \"$f\" \"select * from $t\" 2>/dev/null "
+                + "| grep -qm1 '" + marker + "'; then "
+                + "echo \"HITTABLE=$t\"; "
+                + "echo \"DDL=$(q \"$f\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-900)\"; "
+                + "echo \"ROW=$(q -separator '|' \"$f\" \"select * from $t\" 2>/dev/null "
+                + "| grep -m1 '" + marker + "' | cut -c1-400)\"; "
+                + "fi; done; "
+                + "else echo NONSQLITE; fi; done; "
+                // ⑤ 兜底：候选包之外，全机常见数据文件里搜一次（限量，避免拖慢）
+                + "echo \"== GLOBAL ==\"; "
+                + "F=$(find /data/user /data/user_de -maxdepth 5 -type f "
+                + "\\( -name '*.db' -o -name '*.json' -o -name '*.xml' \\) "
+                + "-size -30M 2>/dev/null | head -300); "
+                + "[ -n \"$F\" ] && echo \"$F\" | xargs grep -al '" + marker
+                + "' 2>/dev/null | head -10; "
+                + "rm -f $H $H.u; echo " + PROBE_MARK;
+
+        RootShell.Result r = RootShell.execResult(script, 60_000L);
+        if (r == null) return "(root 常驻通道不可用，跳过深度探测)\n";
+        String out = r.output == null ? "" : r.output.trim().replace(PROBE_MARK, "").trim();
+        if (out.isEmpty()) return "(深度探测没有输出" + (r.ok() ? "" : "；exit=" + r.code) + ")\n";
+        if (out.length() > 12000) out = out.substring(0, 12000) + "\n…(已截断)";
+        return out + "\n";
+    }
+
     private static String scanTodoCandidates() {
         // ⚠️ suExec() 会把命令里的双引号全部替换成单引号（防止外层 sh 提前展开），
         // 所以这里【不能出现双引号】：一旦写了 "\"$p\"" 就会变成 '$p'，整段脚本静默失效。
@@ -1172,6 +1244,16 @@ public class Diagnostics {
 
         sb.append("---- 待办库候选扫描（只读，用于适配新 ROM）----\n");
         sb.append(scanTodoCandidates()).append("\n");
+
+        // v4.3.2：标记法深度探测。只有用户按指引在待办里写了 PCDIAG7788 才会有命中，
+        // 平时是几行空结果，不影响普通用户的报告。
+        sb.append("---- 待办深度探测（标记法，只读）----\n");
+        try {
+            sb.append(deepTodoProbe());
+        } catch (Throwable t) {
+            sb.append("探测异常：").append(t).append("\n");
+        }
+        sb.append("\n");
 
         sb.append("---- 最近一次写库结果 ----\n");
         sb.append(TodoWriter.getLastWriteDiag()).append("\n\n");
