@@ -55,8 +55,8 @@ public class NotesBackend {
      * <p>⭐ 2026-12-07 标记法实测（V2606A / Android 17）：待办【不在】原子笔记的
      * notes_todo，而在 CalendarProvider 的 {@code user_de/0/.../calendar.db} 的
      * {@code Todos} 表里；同一个库里还有 {@code notes_todo_migration}，说明旧表被迁移过。
-     * 真机样例：未完成项 {@code status=1, deleted=0, sort_order=1.0}，
-     * 正文存 {@code title}，时间戳是毫秒。
+     * 真机实测：**status=0 才是未完成**；正文存 {@code title}，时间戳是毫秒。
+     * （最初误判为 1，2026-12-07 19:33 的截图显示按 1 写进去直接成了「已完成」。）
      */
     public static final String BACKEND_VIVO_TODO = "vivo_todo";
     public static final String DB_VIVO_TODO = "/data/user_de/0/com.android.providers.calendar/databases/calendar.db";
@@ -489,13 +489,15 @@ public class NotesBackend {
         String esc = TodoWriter.sqlEscapePub(content);
         String now = "(strftime('%s','now')*1000)";
         if (BACKEND_VIVO_TODO.equals(b)) {
-            // 真机样例（PCDIAG7788）：未完成 status=1 / deleted=0 / sort_order=1.0，时间毫秒。
+            // 真机实测：status=0 才是「未完成」。用户建完 PCDIAG7788 时没打勾，
+            // 我们却在扫描时读到 status=1 + completed_date（他中途勾上了）——
+            // 按 1 写进去，新条目直接显示成已完成（2026-12-07 19:33 截图证实）。
             // calendar_id 绝不写死 4——那是这台机器上账号的 id，换账号就是脏数据。
             return "INSERT INTO Todos (title, calendar_id, status, sort_order, is_all_day,"
                     + " created, modified, deleted, _sync_id, dirty)\nVALUES ('" + esc + "',"
                     + " COALESCE((SELECT calendar_id FROM Todos WHERE deleted=0 ORDER BY _id DESC LIMIT 1),"
                     + " (SELECT _id FROM Calendars WHERE deleted=0 ORDER BY _id LIMIT 1)),"
-                    + " 1, (SELECT COALESCE(MAX(sort_order),0)+1 FROM Todos WHERE deleted=0),"
+                    + " 0, (SELECT COALESCE(MAX(sort_order),0)+1 FROM Todos WHERE deleted=0),"
                     + " 1, " + now + ", " + now + ", 0, lower(hex(randomblob(16))), 1);\n";
         }
         if (BACKEND_COLOROS_NOTE.equals(b)) {
@@ -574,10 +576,10 @@ public class NotesBackend {
                     + " AND text NOT LIKE '%已取件%';\n";
         }
         if (BACKEND_VIVO_TODO.equals(b)) {
-            // status 1→0 依据真机未完成样例；completed_date 用毫秒
-            return "UPDATE Todos SET status=0, completed_date=strftime('%s','now')*1000,"
+            // status 0→1 才是「已完成」；completed_date 用毫秒
+            return "UPDATE Todos SET status=1, completed_date=strftime('%s','now')*1000,"
                     + " modified=strftime('%s','now')*1000"
-                    + " WHERE deleted=0 AND status=1 AND title" + pat + ";\n";
+                    + " WHERE deleted=0 AND status=0 AND title" + pat + ";\n";
         }
         if (BACKEND_COLOROS_TODO.equals(b)) {
             return "UPDATE Tasks SET finish_time = strftime('%s','now')*1000,"
@@ -600,7 +602,7 @@ public class NotesBackend {
         requireHonorWriter(b, "去重查询");
         String pat = likeOf(code);
         if (BACKEND_VIVO_TODO.equals(b)) {
-            return "SELECT COUNT(*) FROM Todos WHERE deleted=0 AND title" + pat + ";";
+            return "SELECT COUNT(*) FROM Todos WHERE deleted=0 AND status=0 AND title" + pat + ";";
         }
         if (BACKEND_COLOROS_TODO.equals(b)) {
             return "SELECT COUNT(*) FROM Tasks WHERE deleted=0 AND finish_time IS NULL"
@@ -621,7 +623,7 @@ public class NotesBackend {
         requireHonorWriter(b, "读取待办内容 SQL");
         String pat = likeOf(code);
         if (BACKEND_VIVO_TODO.equals(b)) {
-            return "SELECT title FROM Todos WHERE deleted=0 AND title LIKE '取件码 %'"
+            return "SELECT title FROM Todos WHERE deleted=0 AND status=0 AND title LIKE '取件码 %'"
                     + " AND title" + pat + " LIMIT 1;";
         }
         if (BACKEND_COLOROS_NOTE.equals(b)) {

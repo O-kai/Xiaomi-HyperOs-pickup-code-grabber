@@ -236,18 +236,19 @@ public class BackendDispatchTest {
                 "/data/user_de/0/com.android.providers.calendar/databases/calendar.db".equals(dbVivo),
                 String.valueOf(dbVivo));
         String insVivo = callOf(notes, "insertSqlOf", vivo, 3);
-        check("vivo insertSqlOf 写入 Todos 表",
+        check("vivo insertSqlOf 写入 Todos 表且 status=0（未完成）",
                 insVivo != null && insVivo.contains("INSERT INTO Todos")
                         && insVivo.contains("calendar_id")
-                        && insVivo.contains("status"),
+                        && insVivo.contains(" 0, (SELECT COALESCE(MAX(sort_order)"),
                 String.valueOf(insVivo));
         String doneVivo = callOf(notes, "markDoneSqlOf", vivo, 2);
-        check("vivo markDoneSqlOf 更新 Todos.status",
-                doneVivo != null && doneVivo.contains("UPDATE Todos") && doneVivo.contains("status=0"),
+        check("vivo markDoneSqlOf 置 status=1（已完成）",
+                doneVivo != null && doneVivo.contains("UPDATE Todos") && doneVivo.contains("status=1"),
                 String.valueOf(doneVivo));
         String existsVivo = callOf(notes, "existsSqlOf", vivo, 2);
-        check("vivo existsSqlOf 查 Todos",
-                existsVivo != null && existsVivo.contains("COUNT(*) FROM Todos"),
+        check("vivo existsSqlOf 只认未完成（status=0）",
+                existsVivo != null && existsVivo.contains("COUNT(*) FROM Todos")
+                        && existsVivo.contains("status=0"),
                 String.valueOf(existsVivo));
         String countVivo = callOf(notes, "countProbeSqlOf", vivo, 1);
         check("vivo countProbeSqlOf 查 Todos",

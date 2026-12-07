@@ -3069,8 +3069,12 @@ public class LauncherActivity extends Activity {
         sdwRow.setVisibility(View.VISIBLE);
         android.content.SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         boolean sdwOn;
+        // vivo 是 4.3.1 才接入的后端，兜底要给系统框架授权 root，安全面变大。
+        // 首次见到这一项时【默认关】，由用户自己决定；ColorOS/荣耀保持原来的默认开。
+        boolean vivoFirstTime = NotesBackend.BACKEND_VIVO_TODO.equals(currentBackend)
+                && !sp.contains(KEY_SYS_DIRECT);
         if (!sp.contains(KEY_SYS_DIRECT)) {
-            sdwOn = true;
+            sdwOn = !vivoFirstTime;
             sp.edit().putBoolean(KEY_SYS_DIRECT, true).apply();
             new Thread(() -> {
                 String flag = Repair.TARGET_DIR + "/enable_sys_direct_write";
