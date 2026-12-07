@@ -436,9 +436,20 @@ public class ObsidianStore {
     /** 同上，可指定超时（调用方约定的超时参数） */
     public static String[] runSu(String cmd, long timeoutMs) {
         RootShell.Result r = RootShell.execResult(cmd + " 2>&1", timeoutMs);
-        if (r == null) return new String[]{null, null, "root shell unavailable", "-1"};
-        return new String[]{r.output, "", r.ok() ? "" : r.output,
-                String.valueOf(r.code)};
+        if (r != null) {
+            return new String[]{r.output, "", r.ok() ? "" : r.output, String.valueOf(r.code)};
+        }
+        // v4.3.2：常驻通道不可用时【必须】回退一次性 su。
+        // 努比亚那份报告里「写正文 XML 失败」但没有任何原因，就是因为这里直接返回了
+        // 空结果——同一时刻体检用的一次性 su 明明是好的（notes 表读到了 12 条）。
+        // 回退路径必须带 -M，否则看不到别的 App 的私有目录。
+        String[] one = Diagnostics.suExecPublic(
+                cmd + " 2>&1; echo " + Diagnostics.PROBE_MARK,
+                (int) Math.max(5L, timeoutMs / 1000L));
+        if (one == null || !Diagnostics.suRan(one)) {
+            return new String[]{null, null, "root shell unavailable", "-1"};
+        }
+        return new String[]{Diagnostics.suStdout(one), "", "", "0"};
     }
 
     /** 一条独立命令（诊断用）：跑完返回 {stdout, stderr} */

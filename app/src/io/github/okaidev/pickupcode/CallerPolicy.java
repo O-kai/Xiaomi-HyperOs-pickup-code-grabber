@@ -35,6 +35,10 @@ final class CallerPolicy {
      */
     private static final Set<String> TRUSTED_SMS_PACKAGES = new HashSet<>(Arrays.asList(
             "com.android.mms",
+            // v4.3.2：AOSP Messages（bugle）。努比亚 MyOS 的「信息」就是它，
+            // 不在白名单里时，即使作用域勾对，短信事件也会在 Provider 边界被拒。
+            "com.android.messaging",
+            "com.google.android.apps.messaging",
             "com.miui.mms",
             "com.oplus.mms",
             "com.coloros.mms",

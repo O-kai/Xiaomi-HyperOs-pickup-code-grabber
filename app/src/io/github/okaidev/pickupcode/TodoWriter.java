@@ -912,8 +912,11 @@ public class TodoWriter {
         String[] xr = ObsidianStore.runShell(xmlCmd);
         boolean xmlOk = xr != null && xr[0] != null && xr[0].contains(NubiaNotesBackend.OBS_MARK);
         if (!xmlOk) {
+            // runShell 的 stderr 恒为空（runSu 把 2>&1 并进了 output），
+            // 原来打的是 xr[1]，所以「失败」永远没有原因。改打 xr[0]。
             lastWriteDiag = "nubia：写正文 XML 失败 → " + xmlPath
-                    + (xr == null ? "（无返回）" : " " + tail(xr[1] == null ? "" : xr[1], 160));
+                    + (xr == null ? "（无返回）"
+                    : " " + tail(xr[0] == null ? "" : xr[0], 200));
             return false;
         }
         boolean ok = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,

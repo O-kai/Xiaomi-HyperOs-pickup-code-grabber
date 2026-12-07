@@ -66,11 +66,25 @@ public class Repair {
         return need.toArray(new String[0]);
     }
 
-    /** 各 ROM 的短信 App 包名，按优先级；返回本机真正装着的那个 */
-    private static String smsAppPackage(Context ctx) {
+    /**
+     * 各 ROM 的短信 App 包名。
+     *
+     * <p>v4.3.2：**先问系统「默认短信 App 是谁」**。原来只在一串硬编码候选里找，
+     * 努比亚 MyOS 用的是 AOSP Messages（{@code com.android.messaging}），不在候选里，
+     * 于是体检永远报「缺 com.android.mms」——而那个包在这台机器上根本不存在，
+     * 用户照着提示也勾不上。
+     */
+    static String smsAppPackage(Context ctx) {
+        try {
+            String def = android.provider.Telephony.Sms.getDefaultSmsPackage(ctx);
+            if (def != null && !def.isEmpty() && isInstalled(ctx, def)) return def;
+        } catch (Throwable ignored) { }
         String[] cands = Honor.isHonor()
-                ? new String[]{Honor.PKG_MMS, "com.android.mms", "com.coloros.mms", "com.oplus.mms"}
-                : new String[]{"com.android.mms", "com.coloros.mms", "com.oplus.mms", Honor.PKG_MMS};
+                ? new String[]{Honor.PKG_MMS, "com.android.messaging", "com.android.mms",
+                               "com.coloros.mms", "com.oplus.mms"}
+                : new String[]{"com.android.mms", "com.android.messaging",
+                               "com.google.android.apps.messaging",
+                               "com.coloros.mms", "com.oplus.mms", Honor.PKG_MMS};
         for (String p : cands) {
             if (isInstalled(ctx, p)) return p;
         }

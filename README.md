@@ -299,6 +299,7 @@ CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（1
 | [`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md) | 工具链版本：JDK 21 / Gradle 8.6 / AGP 8.2.2，为什么这么定、怎么升级 |
 | [`docs/ROM-TODO-PROBE.md`](docs/ROM-TODO-PROBE.md) | 未知 ROM 的待办适配：标记法取证流程与决策树（最后一轮用） |
 | [`docs/21-vivo-todo.md`](docs/21-vivo-todo.md) | vivo / OriginOS 待办适配：calendar.db 的 Todos 表、真机证据与验证包 |
+| [`docs/22-nubia-myos-fixes.md`](docs/22-nubia-myos-fixes.md) | 努比亚 MyOS：短信包名 `com.android.messaging`、写 XML 失败的无因诊断 |
 | [`docs/14-hooks.md`](docs/14-hooks.md) | Hook 点清单与捕获链路 |
 | [`docs/WIDGET-HYPEROS-2026-10-30.md`](docs/WIDGET-HYPEROS-2026-10-30.md) | 桌面小组件的坑（资源 ID / dp 缩放 / RemoteViews 白名单） |
 | [`docs/WIDGET-COLOROS.md`](docs/WIDGET-COLOROS.md) | ColorOS 16 桌面小组件添加路径（卡片 → 全部卡片 → 插件） |
