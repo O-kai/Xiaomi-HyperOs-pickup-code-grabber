@@ -72,6 +72,27 @@ ROW=2|PCDIAG7788||4||1|0||1796589904098||1.0|1|...
 > 如果有问题：设置 →「诊断模式」→ 导出报告发我。
 > 如果都正常，我就把这份代码合进主线发版。
 
+
+## 二点五、接入点完整性（避免「漏接一处」）
+
+新后端不是只改 `availableTodoTargets()` 就完事。已逐处核对：
+
+| 位置 | 处理 |
+|---|---|
+| `NotesBackend.insertSqlOf / markDoneSqlOf / existsSqlOf / countProbeSqlOf / selectContentSqlOf` | 各自加了 vivo 分支 |
+| `dbPathOf / targetPkgOf / targetAppNameOf` | 指向 user_de 的 calendar.db、`com.bbk.calendar` |
+| `systemDefaultTodo / propsBackend / resolveByPackage` | 返回 `vivo_todo` |
+| `normalize / 旧值迁移` | 接受 `vivo_todo` |
+| `TodoWriter.writeTodoFor` | 走通用 SQL 路径（`insertSqlOf` + `runSql`） |
+| `SystemDirectWriter`（冻结兜底） | 跳过（系统进程不碰私有库） |
+| `Diagnostics.checkNotesDb` | 表名用 `Todos`，路径取 `dbPathOf` |
+| `LauncherActivity` | 目标名/副标题/右侧值/环境标签四处补齐 |
+| `BackendDispatchTest` | 7 条钉死断言 |
+
+**已知待验**：`existsSqlOf` 目前按 `deleted=0 AND title LIKE` 判重，**没有加 `status=1`**——
+因为 `status` 的语义（1=未完成）只有一条真机样例。等真实短信跑通、确认状态位含义后，
+再决定是否补上「已取件后重发能重新建」这条规则（其它 ROM 用 `finish_time IS NULL`）。
+
 ## 四、已知取舍
 
 - `status` 的语义（1=未完成、0=已完成）来自**一条**真机样例；如果标记已取件后状态不对，

@@ -1742,6 +1742,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_TODO.equals(b)
                 || NotesBackend.BACKEND_COLOROS_NOTE.equals(b)) return "ColorOS 16";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(b)) return "荣耀 MagicOS";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(b)) return "vivo OriginOS";
         return "小米 / 红米";
     }
 
@@ -1750,6 +1751,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_TODO.equals(b)
                 || NotesBackend.BACKEND_COLOROS_NOTE.equals(b)) return "一加 / OPPO / realme · 已适配";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(b)) return "HONOR · MagicOS · 已适配";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(b)) return "vivo / iQOO · OriginOS · 已适配";
         return "MIUI · HyperOS · 已适配";
     }
 
@@ -1758,13 +1760,15 @@ public class LauncherActivity extends Activity {
                 "小米 / 红米（MIUI · HyperOS）— 已适配",
                 "ColorOS 16（一加 / OPPO / realme）— 已适配",
                 "荣耀（MagicOS 7+）— 已适配",
-                "其他 ROM（OriginOS / Flyme / HarmonyOS …）— 可写自定义规则"
+                "vivo / iQOO（OriginOS 5+）— 已适配",
+                "其他 ROM（Flyme / HarmonyOS …）— 可写自定义规则"
         };
         int checked = 0;
         if ("ColorOS 16".equals(envLabel())) checked = 1;
         else if ("荣耀 MagicOS".equals(envLabel())) checked = 2;
+        else if ("vivo OriginOS".equals(envLabel())) checked = 3;
         UiKit.chooser(this, P, R.drawable.ic_phone, "环境适配", items, checked, w -> {
-            if (w == 3) {
+            if (w == 4) {
                 Toast.makeText(this, "其他 ROM 可通过「规则 → 我的规则」为各驿站单独写规则；"
                         + "写入目标需社区适配", Toast.LENGTH_LONG).show();
             }
