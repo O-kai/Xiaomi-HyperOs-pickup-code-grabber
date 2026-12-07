@@ -187,10 +187,14 @@ Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
 后续要做系统待办，需要那台机器上的备忘录库结构样本。
 
 **vivo / iQOO 能用吗？**
-短信和通知走的是 AOSP 的类名，理论上可用（维护者没有 vivo 实机，尚未验证）。
+能用。短信与通知链路已在 vivo V2606A（OriginOS 6 / Android 17）上验证，
+通知钩子自检通过（约 110ms 回环）。
 
-**系统待办暂未适配**：vivo 的日历库是 `com.vivo.calendar`，AOSP 那个 `tasks.db` 里没有 `Tasks` 表，
-所以这一版**只写软件内部记录**，不会去撞一个不存在的表。等拿到 vivo 的库结构样本再补。
+**系统待办已适配**（4.3.1 起）：vivo 的待办不在原子笔记里，而在系统日历的私有扩展表
+`/data/user_de/0/com.android.providers.calendar/databases/calendar.db` 的 `Todos` 表。
+写入目标里会多一项「vivo 待办」；勾上后取件码直接进「日历 → 待办」，
+「已取件」由 `status` 位表示。细节与真机证据见
+[`docs/21-vivo-todo.md`](docs/21-vivo-todo.md)。
 
 **荣耀能用吗？**
 4.1.0 起支持：短信抓取走 AOSP 的 `SmsProvider`（与 ROM 无关），

@@ -51,11 +51,16 @@ ColorOS 的第三方组件不在「卡片中心」首屏，也不被卡片搜索
 同柜合并、清理都跟着记事本自己的规则走。其他机型不显示这一项（那台机器上没有这个库）。
 
 
-### vivo / iQOO 先只写内部记录
+### vivo / iQOO：系统待办已适配
 
-vivo 的日历库和 ColorOS 不是一套，AOSP 的 `tasks.db` 里也没有 `Tasks` 表。
-这一版起，vivo 机型不再尝试写系统待办（避免每条短信都撞一次不存在的表），
-取件码照常抓、记录在 App 里、首页和小组件正常显示。等拿到库结构样本再补系统待办。
+vivo 的待办不在原子笔记里，而在系统日历的私有扩展表里：
+`/data/user_de/0/com.android.providers.calendar/databases/calendar.db` 的 `Todos` 表
+（旧表 `notes_todo` 已被 vivo 迁移，库里有 `notes_todo_migration` 为证）。
+
+这一版起，「取件码写入目标」里会多一项 **vivo 待办**，勾上即可把取件码写进
+「日历 → 待办」；标记已取件会把这条待办置为完成状态。不勾就照旧只记录在 App 内。
+
+适用范围：OriginOS 5 及以后的 vivo / iQOO 机型。其它 ROM 不显示这一项。
 
 ### 体检能直接看出「通知钩子有没有挂上」
 
