@@ -834,7 +834,8 @@ public class Diagnostics {
                             + "」，不走 sqlite3；本项对其不适用（见下方该项体检）");
         }
         String table = NotesBackend.BACKEND_COLOROS_TODO.equals(backend) ? "Tasks"
-                : NotesBackend.BACKEND_COLOROS_NOTE.equals(backend) ? "rich_notes" : "todo";
+                : NotesBackend.BACKEND_COLOROS_NOTE.equals(backend) ? "rich_notes"
+                : NotesBackend.BACKEND_VIVO_TODO.equals(backend) ? NotesBackend.TABLE_VIVO_TODO : "todo";
         String dbFile = db.substring(db.lastIndexOf('/') + 1);
         // v4.0.5：先判文件在不在。sqlite3 打开一个不存在的路径会「创建」空库，
         // 然后必然报 no such table——把「路径不对」误报成「表不存在」，

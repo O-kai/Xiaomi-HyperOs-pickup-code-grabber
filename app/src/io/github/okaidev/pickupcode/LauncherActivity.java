@@ -3286,6 +3286,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "ColorOS 便签 笔记";
         if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "Obsidian 待办";
         if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "nubia 记事本";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "vivo 待办";
         return "ColorOS 日历 待办";
     }
 
@@ -3295,6 +3296,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "在便签里建一条置顶笔记";
         if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "写进库里的 Markdown 任务（需先配置路径）";
         if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "写进 nubia 记事本待办";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "写进 vivo 待办（OriginOS 日历 Todos 表）";
         return "写进日历的「待办」（ColorOS 16 默认）";
     }
 
@@ -3333,6 +3335,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(value)) return "ColorOS 便签";
         if (NotesBackend.BACKEND_OBSIDIAN.equals(value)) return "Obsidian";
         if (NotesBackend.BACKEND_NUBIA.equals(value)) return "nubia 记事本";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(value)) return "vivo 待办";
         return "";
     }
 
@@ -3376,6 +3379,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "便签";
         if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "Obsidian 待办";
         if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "nubia 记事本";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "vivo 待办";
         return "日历待办";
     }
 

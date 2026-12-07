@@ -226,6 +226,37 @@ public class BackendDispatchTest {
         check("默认勾选不含 obsidian", defSel != null && !defSel.contains("obsidian"),
                 defSel == null ? "null" : String.valueOf(defSel));
 
+        // ---- vivo 待办：2026-12-07 标记法实测后的新后端 ----
+        // 它走通用 SQL 模板（与 nubia/obsidian 不同），表名与库路径必须钉死，
+        // 否则会像之前那样落到不存在的文件或 todo 表。
+        String vivo = stringConst(notes, "BACKEND_VIVO_TODO");
+        check("BACKEND_VIVO_TODO 常量", "vivo_todo".equals(vivo), vivo);
+        String dbVivo = callOf(notes, "dbPathOf", vivo, 1);
+        check("vivo dbPathOf 指向 user_de 的 calendar.db",
+                "/data/user_de/0/com.android.providers.calendar/databases/calendar.db".equals(dbVivo),
+                String.valueOf(dbVivo));
+        String insVivo = callOf(notes, "insertSqlOf", vivo, 3);
+        check("vivo insertSqlOf 写入 Todos 表",
+                insVivo != null && insVivo.contains("INSERT INTO Todos")
+                        && insVivo.contains("calendar_id")
+                        && insVivo.contains("status"),
+                String.valueOf(insVivo));
+        String doneVivo = callOf(notes, "markDoneSqlOf", vivo, 2);
+        check("vivo markDoneSqlOf 更新 Todos.status",
+                doneVivo != null && doneVivo.contains("UPDATE Todos") && doneVivo.contains("status=0"),
+                String.valueOf(doneVivo));
+        String existsVivo = callOf(notes, "existsSqlOf", vivo, 2);
+        check("vivo existsSqlOf 查 Todos",
+                existsVivo != null && existsVivo.contains("COUNT(*) FROM Todos"),
+                String.valueOf(existsVivo));
+        String countVivo = callOf(notes, "countProbeSqlOf", vivo, 1);
+        check("vivo countProbeSqlOf 查 Todos",
+                countVivo != null && countVivo.contains("COUNT(*) FROM Todos"),
+                String.valueOf(countVivo));
+        String nameVivo = callOf(notes, "targetAppNameOf", vivo, 1);
+        check("vivo targetAppNameOf 文案",
+                "vivo 待办（日历 Todos 表）".equals(nameVivo), String.valueOf(nameVivo));
+
         System.out.println();
         System.out.println("TOTAL pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);

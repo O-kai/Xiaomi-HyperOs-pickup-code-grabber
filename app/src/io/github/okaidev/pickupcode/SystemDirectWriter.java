@@ -247,6 +247,7 @@ public class SystemDirectWriter {
                 // 新后端依赖模块 App 的 SharedPreferences/profile（obsidian 库路径、
                 // nubia 表结构），系统进程读不到；兜底通道既不探测也不猜，直接跳过。
                 if (NotesBackend.BACKEND_NUBIA.equals(backend)
+                        || NotesBackend.BACKEND_VIVO_TODO.equals(backend)
                         || NotesBackend.BACKEND_OBSIDIAN.equals(backend)) {
                     XposedEntry.log("SYS-WRITE skip: unsupported backend " + backend);
                     continue;

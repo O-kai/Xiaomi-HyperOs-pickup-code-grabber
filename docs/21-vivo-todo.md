@@ -1,0 +1,72 @@
+# vivo / iQOO 系统待办适配（OriginOS）
+
+> 2026-12-07 定版。**不是猜的**：用标记法在 V2606A / Android 17 真机上直接命中。
+> 代码来自本仓库主线，未引入新的社区 PR。
+
+## 一、真机证据（标记法）
+
+让用户建一条内容为 `PCDIAG7788` 的待办，全机只读搜索，命中：
+
+```
+HIT=/data/user_de/0/com.android.providers.calendar/databases/calendar.db
+HITTABLE=Todos
+ROW=2|PCDIAG7788||4||1|0||1796589904098||1.0|1|...
+```
+
+关键字段对齐（DDL 与样例逐列核对过）：
+
+| 字段 | 样例值 | 用法 |
+|---|---|---|
+| `title` | `PCDIAG7788` | **正文存这里** |
+| `calendar_id` | `4` | 账号 ID，**绝不写死**，运行时从现有待办取 |
+| `status` | `1` | 未完成；已取件置 `0` |
+| `sort_order` | `1.0` | 排序，取当前最大值 +1 |
+| `is_all_day` | `1` | 无提醒的快捷待办 |
+| `created` / `modified` | 毫秒时间戳 | 用 `strftime('%s','now')*1000` |
+| `deleted` | `0` | 软删标记 |
+| `_sync_id` | 32 位十六进制 | `lower(hex(randomblob(16)))` |
+
+库里还有 `notes_todo_migration` 表——**vivo 把旧的 `notes_todo` 迁移到了这里**，
+这就是原子笔记 `notes.db` 里 `notes_todo` 永远是 0 行的原因。
+
+之前的错误路线：按包名 + `*.db` 扫 `/data/user/0/*/databases/`，
+既漏了 `user_de`（设备加密区），也漏了真正的表名 `Todos`。
+
+## 二、实现
+
+新增后端 `BACKEND_VIVO_TODO = "vivo_todo"`（只在 vivo / iQOO 上露出）：
+
+- 库：`/data/user_de/0/com.android.providers.calendar/databases/calendar.db`
+- 表：`Todos`
+- 新增：`NotesBackend.insertSqlOf / markDoneSqlOf / existsSqlOf / countProbeSqlOf`
+- 体检：复用通用分支，表名改为 `Todos`
+- 冻结兜底：跳过（与其它 opt-in 后端一致，系统进程不碰私有库）
+- 测试：`BackendDispatchTest` 增加 7 条钉死断言（常量 / 路径 / 四条 SQL / 文案）
+
+对其它 ROM 无影响：`isVivoRom()` 先命中，小米 / ColorOS / 荣耀 / 魅族 / nubia 分支不变。
+
+## 三、验证包与话术
+
+`artifacts/pickup-code-grabber-4.3.1-debug-vivo.apk`
+（正式签名 + 可调试，可覆盖已装版本；构建时间 2026-12-07 14:37:20）
+
+> 你好，找到原因了：vivo 的待办不在记事本里，而是存在系统日历的一个待办表中。
+> 已经适配好了，麻烦最后验证一次：
+>
+> **1）覆盖安装**这个包，**不要卸载**；装完**重启**手机。
+> **2）设置 →「取件码写入目标」**，确认「**vivo 待办**」已经勾上（如果没勾，勾上）。
+>    那条 `PCDIAG7788` 的测试待办可以删掉了。
+> **3）正常收几天快递短信**，看两处：App 首页待取件列表、系统「待办」里有没有对应条目。
+> **4）标记一条为已取件**，看待办是不是变成了完成状态。
+>
+> 如果有问题：设置 →「诊断模式」→ 导出报告发我。
+> 如果都正常，我就把这份代码合进主线发版。
+
+## 四、已知取舍
+
+- `status` 的语义（1=未完成、0=已完成）来自**一条**真机样例；如果标记已取件后状态不对，
+  报告会告诉我们，按实际值改。
+- 待办是 AOSP CalendarProvider 的私有扩展表，vivo 可能在系统升级后改结构；
+  写入失败会明确报错，不会静默落到别的表。
+- 其它 Android 用户（分身 / 隐私空间）里的待办不写——模块跑在 user 0，
+  跨用户写私有数据库既不可靠也没必要。
