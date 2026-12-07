@@ -219,7 +219,11 @@ public class Diagnostics {
             // v4.3.2：未适配的 ROM 上顺手清掉旧版本留下的空 tasks.db
             // （0 张表 + root 属主才删，有表的一律不碰）。只在这里做，不在启动时做——
             // 打开 App 不调 su 是硬规矩。
-            if (NotesBackend.BACKEND_NONE.equals(NotesBackend.systemDefaultTodo())) {
+            // v4.3.2 追加：vivo 现在写 calendar.db 的 Todos，同样不再用 tasks.db，
+            // 那个空库也是旧版本留下的，一并清理。
+            String defBackend = NotesBackend.systemDefaultTodo();
+            if (NotesBackend.BACKEND_NONE.equals(defBackend)
+                    || NotesBackend.BACKEND_VIVO_TODO.equals(defBackend)) {
                 try {
                     String cleaned = Repair.cleanupOrphanTodoDb();
                     if (!"NOFILE".equals(cleaned) && !"skip".equals(cleaned)) {
