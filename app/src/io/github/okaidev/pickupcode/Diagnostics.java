@@ -1014,30 +1014,41 @@ public class Diagnostics {
      */
     private static String deepTodoProbe() {
         final String marker = "PCDIAG7788";
+        // v4.3.2 修正：用户 ID 必须【从 pm list users 动态取】，不能写死。
+        // vivo V2606A 实际有 0 / 666(XSpace) / 999(应用分身) 三个用户，
+        // 上一版写死 0/10/11/12/13，正好把 666、999 全漏了——报告里 HITS 为空是探针的锅，
+        // 不是"标记不存在"。这一版同时搜 /data/user 与 /data/user_de 的所有用户、所有候选目录。
         String script = "q() { LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " \"$@\"; }; "
                 + "echo \"MARKER=" + marker + "\"; "
+                + "U=$(pm list users 2>/dev/null | grep -o 'UserInfo{[0-9][0-9]*:' "
+                + "| sed 's/UserInfo{\\([0-9][0-9]*\\):/\\1/' | tr '\\n' ' '); "
+                + "[ -z \"$U\" ] && U=0; "
+                + "echo \"UIDS=$U\"; "
                 + "echo \"USERS=$(pm list users 2>/dev/null | tr '\\n' ' ')\"; "
-                // ① 所有 Android 用户下的候选包（vivo 的分身/隐私空间是 user 10/11）
                 + "echo \"== PKGS ==\"; "
-                + "for u in 0 10 11 12 13; do "
+                + "for u in $U; do "
                 + "pm list packages --user $u 2>/dev/null | sed 's/^package://' "
                 + "| grep -Ei 'note|calendar|todo|memo|task|remind' | head -12 "
                 + "| sed \"s/^/U$u:/\"; done; "
-                // ② 系统 App 暴露的 Provider —— 若有待办 Provider 就能走公开接口，不必碰库
                 + "echo \"== PROVIDERS ==\"; "
                 + "for p in com.android.notes com.bbk.calendar com.vivo.notes; do "
                 + "echo \"P=$p\"; dumpsys package $p 2>/dev/null "
                 + "| grep -Ei 'authority|content://' | head -12; done; "
-                // ③ 标记命中：候选包 × 所有用户，全目录（不限 databases/、不限扩展名）
                 + "echo \"== HITS ==\"; "
                 + "H=/data/local/tmp/pc_hits.txt; : > $H; "
-                + "for u in 0 10 11 12 13; do "
+                + "for u in $U; do "
+                + "for base in /data/user/$u /data/user_de/$u; do "
+                + "[ -d \"$base\" ] || continue; "
+                // 目录名匹配候选（含 clone / xspace 这类改名包），不依赖 pm 能否列出
+                + "for d in $(find \"$base\" -mindepth 1 -maxdepth 1 -type d 2>/dev/null "
+                + "| grep -Ei 'note|calendar|todo|memo|task|clone|xspace'); do "
+                + "grep -ral '" + marker + "' \"$d\" 2>/dev/null | head -4 >> $H; "
+                + "done; "
                 + "for p in com.android.notes com.bbk.calendar com.vivo.notes com.android.providers.calendar; do "
-                + "[ -d /data/user/$u/$p ] && grep -ral '" + marker
-                + "' /data/user/$u/$p 2>/dev/null | head -4 >> $H; "
-                + "done; done; "
+                + "[ -d \"$base/$p\" ] && grep -ral '" + marker
+                + "' \"$base/$p\" 2>/dev/null | head -4 >> $H; "
+                + "done; done; done; "
                 + "sort -u $H | head -12 > $H.u; cat $H.u; "
-                // ④ 命中文件若是 SQLite，找出含标记的表并给 DDL + 那一行
                 + "for f in $(cat $H.u); do "
                 + "echo \"HIT=$f\"; "
                 + "if head -c 16 \"$f\" | grep -q SQLite; then "
@@ -1052,13 +1063,14 @@ public class Diagnostics {
                 + "| grep -m1 '" + marker + "' | cut -c1-400)\"; "
                 + "fi; done; "
                 + "else echo NONSQLITE; fi; done; "
-                // ⑤ 兜底：候选包之外，全机常见数据文件里搜一次（限量，避免拖慢）
                 + "echo \"== GLOBAL ==\"; "
-                + "F=$(find /data/user /data/user_de -maxdepth 5 -type f "
+                + "for u in $U; do "
+                + "F=$(find /data/user/$u /data/user_de/$u -maxdepth 6 -type f "
                 + "\\( -name '*.db' -o -name '*.json' -o -name '*.xml' \\) "
-                + "-size -30M 2>/dev/null | head -300); "
+                + "-size -30M 2>/dev/null | head -200); "
                 + "[ -n \"$F\" ] && echo \"$F\" | xargs grep -al '" + marker
-                + "' 2>/dev/null | head -10; "
+                + "' 2>/dev/null | head -6; "
+                + "done; "
                 + "rm -f $H $H.u; echo " + PROBE_MARK;
 
         RootShell.Result r = RootShell.execResult(script, 60_000L);

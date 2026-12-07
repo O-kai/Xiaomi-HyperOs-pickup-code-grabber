@@ -73,6 +73,31 @@ OriginOS 的待办属于**原子笔记**的私有存储，没有公开表结构�
 | 待办库候选扫描 | 原有的表清单 / 行数 / 样例值 |
 | 体检 + 链路预演 + 日志 | 环境是否正常（这几项已全部通过，主要做留档） |
 
+## 五点五、踩过的坑：用户 ID 必须动态取
+
+第一次标记法报告的 `USERS` 行明明写着：
+
+```
+UserInfo{0:机主}   UserInfo{666:XSpace User}   UserInfo{999:应用分身}
+```
+
+但探针把用户写死成 `0/10/11/12/13`，把 666、999 全漏了，`HITS` 自然是空的。
+**「没命中」先别急着下结论，先看探针自己有没有覆盖全。**
+
+正确写法（已修进 `deepTodoProbe()`）：
+
+```sh
+U=$(pm list users 2>/dev/null | grep -o 'UserInfo{[0-9][0-9]*:' \
+    | sed 's/UserInfo{\([0-9][0-9]*\):/\1/' | tr '\n' ' ')
+```
+
+注意不能用 `sed -n 's/.*UserInfo{...//'`：`. *` 贪婪，只会拿到最后一个用户（999）。
+用 `grep -o` 先拆成多行再 sed，才能得到 `0 666 999` 全部三个。
+
+另外要同时搜 `/data/user/$u` 和 `/data/user_de/$u`，并按目录名匹配
+`note|calendar|todo|memo|task|clone|xspace`——分身 App 可能是改过名的包，
+不能依赖 `pm list packages --user $u` 能列出来（vivo 的 XSpace/应用分身就列不出）。
+
 ## 五、拿到报告后的决策树
 
 1. **有 `HITTABLE` + DDL** → 直接写适配，下一包进主线，结束。
