@@ -1920,7 +1920,7 @@ public class LauncherActivity extends Activity {
         sdwSw = new UiKit.Switch(this, P, sdwOn);
         sdwSw.setOnToggle(this::onSdwToggle);
         LinearLayout sdwItem = UiKit.row(this, P, R.drawable.ic_shield, "冻结免疫直写",
-                "ColorOS / 荣耀：划掉后台仍可写入（需给系统进程授权 root）", sdwSw);
+                "ColorOS / 荣耀 / vivo：划掉后台仍可写入（需给系统进程授权 root）", sdwSw);
         sdwRow.addView(sdwItem);
         updateSdwDisplay();
         // updateSdwDisplay() 内部会按环境把 sdwRow 设为 GONE/VISIBLE，这里先挂上再判断
@@ -3053,12 +3053,13 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    /** 冻结直写：ColorOS / 荣耀环境显示（小米不需要此功能，默认关闭） */
+    /** 冻结直写：ColorOS / 荣耀 / vivo 显示（小米不需要此功能，默认关闭） */
     private void updateSdwDisplay() {
         String currentBackend = NotesBackend.detect(this);
         boolean isColorOs = NotesBackend.BACKEND_COLOROS_TODO.equals(currentBackend)
                 || NotesBackend.BACKEND_COLOROS_NOTE.equals(currentBackend);
-        boolean supported = isColorOs || NotesBackend.BACKEND_HONOR_TODO.equals(currentBackend);
+        boolean supported = isColorOs || NotesBackend.BACKEND_HONOR_TODO.equals(currentBackend)
+                || NotesBackend.BACKEND_VIVO_TODO.equals(currentBackend);
         if (!supported) {
             sdwRow.setVisibility(View.GONE);
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_SYS_DIRECT, false).apply();
