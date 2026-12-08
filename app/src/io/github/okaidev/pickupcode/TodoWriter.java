@@ -909,7 +909,8 @@ public class TodoWriter {
             lastWriteDiag = "nubia：正文 XML 编码失败（内部错误）";
             return false;
         }
-        String[] xr = ObsidianStore.runShell(xmlCmd);
+        // nubia 专用通道：与体检同源的 suExecPublic，避免 RootShell 在 MyOS 上吞输出
+        String[] xr = ObsidianStore.runShellForNubia(xmlCmd, 15_000L);
         boolean xmlOk = xr != null && xr[0] != null && xr[0].contains(NubiaNotesBackend.OBS_MARK);
         if (!xmlOk) {
             // v4.3.2：把 stdout / stderr / 是否拿到命令回显 三个来源全打出来。

@@ -452,6 +452,31 @@ public class ObsidianStore {
         return new String[]{Diagnostics.suStdout(one), "", "", "0"};
     }
 
+    /**
+     * nubia 正文 XML 专用 su 通道（v4.3.2）。
+     *
+     * <p>为什么单独一条：这个后端连续两轮报告「写正文 XML 失败」且 stdout/stderr 全空，
+     * 而同一份报告里体检用 {@link Diagnostics#suExecPublic} 能读到 notes 表 12 条——
+     * 说明 RootShell 常驻通道在 MyOS 上拿不到输出。Obidian 写入正常（用户确认），
+     * 所以【不能】改公共的 runShell；这里只给 nubia 增加一条已验证可用的通道。
+     *
+     * <p>返回 {mergedOutput, "", "", "0"}；哨兵拿不到时第一个元素明确写错误原因，
+     * 绝不再返回空串让上层判成「无原因失败」。
+     */
+    public static String[] runShellForNubia(String cmd, long timeoutMs) {
+        String[] one = Diagnostics.suExecPublic(
+                cmd + " 2>&1; echo " + Diagnostics.PROBE_MARK,
+                (int) Math.max(5L, timeoutMs / 1000L));
+        if (one == null || !Diagnostics.suRan(one)) {
+            return new String[]{"[PC-SU-NO-OUTPUT] su 命令没有返回（连哨兵都没拿到）", "", "", "-1"};
+        }
+        String out = Diagnostics.suStdout(one);
+        if (out == null || out.trim().isEmpty()) {
+            out = "[PC-SU-EMPTY] su 跑起来了但没有任何输出";
+        }
+        return new String[]{out, "", "", "0"};
+    }
+
     /** 一条独立命令（诊断用）：跑完返回 {stdout, stderr} */
     public static String[] runShell(String cmd) {
         // 这里可以安全地用 `;` 追加哨兵：调用方只关心「命令有没有跑起来」，
