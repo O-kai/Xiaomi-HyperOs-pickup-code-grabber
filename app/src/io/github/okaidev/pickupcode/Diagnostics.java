@@ -64,6 +64,16 @@ public class Diagnostics {
     //     · 形状烂大街的（3~9 位裸数字）→ 必须有语境锚点（关键词/竖线分隔位）才脱敏，
     //       否则 logcat 的 PID、"近 400 行"、堆栈行号全会被打成 ***。
     private static final Pattern P_PHONE = Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)");
+
+    /**
+     * `pm list users` 的输出形态：{@code UserInfo{0:张三:4c13}}，第 2 段是真实姓名。
+     *
+     * <p>为什么必须掩：诊断报告是要发给别人看的。这条本来是排查 XSpace / 应用分身的
+     * 副产物（要确认这台机器有几个用户），却把手机主人的姓名原样带了出去。
+     * 编号有排查价值，姓名没有。
+     */
+    private static final Pattern P_USERINFO =
+            Pattern.compile("UserInfo\\{(\\d+):([^}:]*):");
     /** 身份证：18 位，末位可为 X；前后不许再接字母/数字，避免误伤哈希串或纳秒时间戳 */
     private static final Pattern P_IDCARD = Pattern.compile("(?<![0-9A-Za-z])\\d{17}[\\dXx](?![0-9A-Za-z])");
     /**
@@ -1075,7 +1085,14 @@ public class Diagnostics {
                 + "| sed 's/UserInfo{\\([0-9][0-9]*\\):/\\1/' | tr '\\n' ' '); "
                 + "[ -z \"$U\" ] && U=0; "
                 + "echo \"UIDS=$U\"; "
-                + "echo \"USERS=$(pm list users 2>/dev/null | tr '\\n' ' ')\"; "
+                // v4.3.2 隐私修复：原来这里是 `pm list users` 的整行原样输出，
+                // 而它的格式是 `UserInfo{0:用户名:4c13} running` —— 报告里直接带出
+                // 手机主人的真实姓名。诊断报告是要发给别人看的，这一行必须只留编号。
+                // 上面 USERS 段的用途只是「这台机器有哪些用户（XSpace/分身）」，
+                // 编号足够，名字没有任何排查价值。
+                + "echo \"USERS=$(pm list users 2>/dev/null "
+                + "| grep -o 'UserInfo{[0-9][0-9]*:' | sed 's/UserInfo{//; s/://' "
+                + "| tr '\\n' ' ')\"; "
                 + "echo \"== PKGS ==\"; "
                 + "for u in $U; do "
                 + "pm list packages --user $u 2>/dev/null | sed 's/^package://' "
@@ -1787,6 +1804,11 @@ public class Diagnostics {
 
     public static String sanitize(String s) {
         if (s == null) return "";
+        // v4.3.2 隐私兜底：`pm list users` 的输出形态是 UserInfo{0:张三:4c13}，
+        // 中间那段就是手机主人的真实姓名。源头已经不再输出整行了，但报告里还有
+        // 别的段会带上 pm/am 的原始输出（候选扫描、深度探测），这里统一掩掉——
+        // 只要形状是「UserInfo{数字:任意:」，中间那段一律替换成 *。
+        s = P_USERINFO.matcher(s).replaceAll("UserInfo{$1:***:");
         s = P_PHONE.matcher(s).replaceAll(PHONE_MASK);
         s = maskIdCards(s);
         s = maskToken(s, P_CODE);          // 多段横线码

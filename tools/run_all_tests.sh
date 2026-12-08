@@ -91,7 +91,8 @@ echo "===== javac：测试源码 ====="
   test/TierExclusionTest.java test/CallerPolicyTest.java \
   test/UserRulesTest.java test/FeatureTest.java test/DataTest.java test/V401Test.java \
   test/WidgetTest.java test/NotiEventWindowTest.java test/HonorSqlTest.java \
-  test/BackendDispatchTest.java test/ObsidianTextTest.java test/NubiaXmlTest.java 2> "$OUT/javac.log"
+  test/BackendDispatchTest.java test/ObsidianTextTest.java test/NubiaXmlTest.java \
+  test/DiagnosticsSanitizeTest.java 2> "$OUT/javac.log"
 if [ $? -ne 0 ]; then
   echo "javac FAILED:"
   head -30 "$OUT/javac.log"
@@ -229,6 +230,9 @@ run_java "BackendDispatchTest"
 
 echo "----- ObsidianTextTest（Obsidian 纯文本函数）-----"
 run_java "ObsidianTextTest"
+
+echo "----- DiagnosticsSanitizeTest（诊断报告脱敏，隐私）-----"
+run_java "DiagnosticsSanitizeTest"
 
 echo "----- NubiaXmlTest（nubia XML/schema 纯函数）-----"
 run_java "NubiaXmlTest"
