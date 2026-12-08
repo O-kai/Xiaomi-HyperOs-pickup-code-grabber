@@ -418,8 +418,10 @@ public class Diagnostics {
 
     /** 供 Repair 调用的 su 执行器（多路径：HyperOS 的 su 常不在应用 PATH） */
     public static String[] suExecPublic(String cmd, int timeoutSec) {
-        String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/debug_ramdisk/su",
-                "/data/adb/magisk/su", "/sbin/su", "/su/bin/su"};
+        // v4.3.2：路径清单取 RootShell 的唯一事实源，不再自己抄一份。
+        // 抄两份会漂移：曾经这里少 /system/xbin/su、KernelSU 与 APatch 的 su，
+        // 导致「常驻通道能连、体检却报 root 跑不起来」的假故障。
+        String[] suBins = RootShell.suBins();
         String[] last = null;
         for (String suBin : suBins) {
             String[] r = suExec(suBin, cmd, timeoutSec);
@@ -855,8 +857,11 @@ public class Diagnostics {
         // 以前会拿空路径去跑 su，把「没有这个功能」报成「root 命令没跑起来」，
         // 让人以为是权限问题去折腾 Magisk。
         if (NotesBackend.BACKEND_NONE.equals(backend) || db == null || db.isEmpty()) {
+            // v4.3.2：vivo 已经适配（Todos 表），这句「还没适配」是 4.3.1 的旧结论。
+            // 正常路径下 vivo 走不到这里，但文案留着就是错的——万一将来回退到 NONE，
+            // 用户会看到一句与事实相反的话。
             String why = NotesBackend.isVivoRom()
-                    ? "vivo / iQOO 的系统待办还没适配（日历库与 ColorOS 不同）"
+                    ? "vivo / iQOO 的系统待办当前没启用（可在「取件码写入目标」里勾选「vivo 待办」）"
                     : "本机没有适配的系统待办后端";
             return new Check("待办库访问", true,
                     "不适用：" + why + "，取件码只写模块内部记录 ✓"
@@ -1337,7 +1342,16 @@ public class Diagnostics {
                 // （vivo 那份报告里就是超时，整段日志为空）；kernel/crash 缓冲对我们没用，
                 // 只取 main + system，并用 -t 限制条数，耗时可控。
                 LOGCAT_BIN + " -d -b main,system -t 4000 2>&1"
-                        + " | grep -E 'PICKUPDEBUG|LSPosed|pickupcode' | tail -n 400",
+                        // v4.3.2：关键词只保留真正属于本模块的两个。
+                        // 曾经加过一个裸的 `pickupcode`（想抓模块进程的日志），
+                        // 结果它把 SurfaceFlinger / MIUIInput / SchedBoost 里带包名的
+                        // 系统行全抓了进来——真机实测 400 行全是噪音，模块日志一条不剩。
+                        //
+                        // tag 因实现而异：AOSP/Magisk 版 LSPosed 是 `LSPosed-Bridge`，
+                        // 小米 HyperOS 上的实机是 `LSPosedFramework`（真机实测）。
+                        // 两种都要覆盖，否则换台机器就漏。正文里的 PICKUPDEBUG 是稳定的。
+                        + " | grep -E 'PICKUPDEBUG|LSPosed-Bridge|LSPosedFramework'"
+                        + " | grep -v adbd | tail -n 400",
         };
         for (String t : tries) {
             String[] r = suExecPublic(t + "; echo " + PROBE_MARK, 25);
@@ -1394,6 +1408,18 @@ public class Diagnostics {
               .append("\n");
         }
         sb.append("\n");
+
+        // v4.3.2（采纳社区魅族 PR 的思路）：短信链路专项日志。
+        //
+        // 全量 logcat 很容易被无关日志顶掉——无障碍服务每秒几十条内容变化事件、
+        // 各种系统噪音，400 行的取景窗口根本轮不到短信 hook。这一段单独 grep
+        // 短信链路关键词，能一眼看出「短信实时抓取到底通不通」。
+        // 纯诊断，不影响任何写入行为。
+        sb.append("---- 短信 hook 专项日志（grep S8/SmsProvider/handleLoadPackage）----\n");
+        String smsLog = smsHookLog();
+        sb.append(smsLog.isEmpty()
+                ? "(未抓到短信 hook 日志——短信存储进程可能未被注入，或本机还没收过短信)\n"
+                : smsLog).append("\n\n");
 
         sb.append("---- LSPosed modules.log 尾部（已脱敏）----\n");
         String ml = readModulesLog();
@@ -1613,6 +1639,42 @@ public class Diagnostics {
             return "(" + p + ")\n" + out;
         }
         return "";
+    }
+
+    /**
+     * 短信链路专项日志（v4.3.2，采纳社区魅族 PR 的思路）。
+     *
+     * <p>全量 logcat 的取景窗口只有 400 行，容易被无障碍/系统噪音顶掉，
+     * 导致「短信 hook 到底通不通」看不出来。这里专门 grep 短信链路关键词，
+     * 只取最近 60 行，体积可控。
+     *
+     * <p>关键词来自实际链路：{@code S8} 是短信库探针、{@code SmsProvider} 是注入点、
+     * {@code handleLoadPackage} 是注入日志、{@code PROVIDER-INSERT} 是 Provider 落库、
+     * {@code SmsBridge} 是转发通道。
+     */
+    private static String smsHookLog() {
+        // v4.3.2：关键词必须带上下文，不能只写裸的 S8。
+        //
+        // 社区 PR 给的是 'S8|SmsProvider|...'，直接照搬会在真机上抓一堆噪音——
+        // 实测「S8」会命中包路径里的 hash（jcS-S80PmleF…）和 base64 里的随机字符
+        // （MI NLP EN=…S8xLrPpil），整段日志全是无关行，反而看不出短信链路。
+        //
+        // 主线里这几条日志的实际格式是固定的（见 XposedEntry）：
+        //   S8 OK (…) / S8 NOT FOUND (…) / S8 err:  / S2/S3/S7 OK|NOT FOUND
+        // 所以用「空格 + 大写状态词」做锚点，既精确又不依赖具体类名。
+        String pat = "'S8 OK|S8 NOT FOUND|S8 err|S2 OK|S2 NOT FOUND|S3 OK|S3 NOT FOUND"
+                + "|S7 OK|S7 NOT FOUND|SmsProvider|handleLoadPackage|PROVIDER-INSERT|PROVIDER-CALL'";
+        String cmd = LOGCAT_BIN
+                + " -d -b main,system 2>&1"
+                + " | grep -E " + pat
+                // 排除 adbd：用 adb 触发诊断时，命令文本本身会出现在 logcat 里，
+                // 而它就含这些关键词 —— 不排除的话报告里会混进自己的命令回显。
+                + " | grep -v adbd | tail -n 60; echo " + PROBE_MARK;
+        String[] r = suExecPublic(cmd, 20);
+        if (!hasMark(r)) return "";
+        String out = stdoutOf(r);
+        if (out == null) return "";
+        return out.replace(PROBE_MARK, "").trim();
     }
 
     /**

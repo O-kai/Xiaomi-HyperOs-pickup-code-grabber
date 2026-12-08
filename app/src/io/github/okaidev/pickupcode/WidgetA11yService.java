@@ -70,8 +70,17 @@ public class WidgetA11yService extends AccessibilityService {
             return;
         }
         String p = pkg.toString();
-        Log.i(TAG, "a11y event type=" + type + " pkg=" + p);
         if (!isLauncher(p)) return;
+        // v4.3.2：日志放在 isLauncher 判断【之后】。
+        //
+        // 原来它在判断之前，于是对所有 App 的每次内容变化都打一行（每秒几十条），
+        // 把开机时的 S8 OK / S8 NOT FOUND / handleLoadPackage 这些关键日志全顶出
+        // 诊断报告取景的 400 行窗口——报告里只剩 a11y 噪音，短信 hook 状态完全看不见
+        // （魅族真机报告就是这么暴露出来的）。
+        //
+        // 放在判断之后：只记「桌面」事件。仍能证明无障碍服务在工作，
+        // 又不会淹掉真正有用的日志。
+        Log.i(TAG, "a11y event type=" + type + " pkg=" + p);
         scheduleProbe();
     }
 

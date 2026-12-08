@@ -285,6 +285,14 @@ check("ObsidianStore 是唯一 su 执行器（RootShell 且无自建 exec）",
       "RootShell" in obs_store and not EXEC_PAT.search(obs_store),
       "ObsidianStore 应只经 RootShell 执行文件操作；不得出现 Runtime.getRuntime()/ProcessBuilder")
 
+# ---------------------------------------------------------------- (c2) su 路径清单不得分叉
+# 真实缺陷（2026-12-08）：RootShell 有 9 个 su 路径，Diagnostics.suExecPublic 只有 7 个，
+# 缺 /system/xbin/su 与 KernelSU / APatch 的 su → 同一台机器上「常驻通道能连、
+# 体检却报 root 跑不起来」。现在两边共用 RootShell.suBins()，这里钉死这层依赖。
+check("su 路径清单单一事实源（Diagnostics 引用 RootShell.suBins）",
+      "RootShell.suBins()" in (raw.get("Diagnostics.java") or ""),
+      "Diagnostics.suExecPublic 应取 RootShell.suBins()，不得自己再抄一份路径清单")
+
 # ---------------------------------------------------------------- (d) nubia shell 命令不得含双引号
 # 历史坑：`sh -c` → `su -c` 两层会剥掉双引号，命令里的 " 会被解释成别的 token，
 # 实测把 /system/bin/sh、inaccessible… 当成表名。这里检查「生成 shell 命令」的方法体
