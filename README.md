@@ -52,7 +52,7 @@
 
 | 项目 | 要求 |
 |---|---|
-| 系统 | HyperOS / MIUI、ColorOS 16（一加 / OPPO / realme）、荣耀 MagicOS 7+，或魅族 Flyme；Android 9 及以上 |
+| 系统 | HyperOS / MIUI、ColorOS 16（一加 / OPPO / realme）、荣耀 MagicOS 7+、**vivo / iQOO（OriginOS 5+）**、**努比亚 / 红魔（MyOS）**、魅族 Flyme；Android 9 及以上 |
 | Root | Magisk 或 KernelSU（需要 `su`；写入系统待办依赖 root。荣耀侧给日历权限后可不 root 写入） |
 | 框架 | LSPosed 或兼容实现（Vector 等） |
 | 作用域 | 必勾 4 项：**系统框架**（LSPosed 2.x 叫「系统框架 / system」，旧版叫「Android 系统 / android」，两者等价，勾一个即可）、**电话**、**短信**（小米/一加是 `com.android.mms`，荣耀是 `com.hihonor.mms`，魅族部分版本是 `com.meizu.mms`）、**电话和短信存储**（`com.android.providers.telephony`）。可选加强项：**系统桌面**（读组件在桌面上的真实像素矩形，预览 1:1；不勾则按格子换算，误差 1~2px）；「小米笔记」和重复的「Android 系统」不再推荐勾选（勾着也不影响） |
@@ -71,7 +71,7 @@
 5. 打开 App → 点开首页状态卡 → **点击体检**。全绿就装好了。
 
 `sqlite3` 会由 App 自己部署到应用私有目录——**不需要手动推文件、不需要 Termux**。
-写入目标默认按系统自动选（小米笔记 / ColorOS 日历待办 / 荣耀日历待办）；魅族暂只写软件内部记录，系统待办见下方 FAQ。也能在首页手动调整，另外还有两个可选后端：**Obsidian**（任何机型，追加成库里的 Markdown 任务）与 **nubia 记事本**（只在努比亚 / 红魔机型显示）。
+写入目标默认按系统自动选（小米笔记 / ColorOS 日历待办 / 荣耀日历待办 / **vivo 待办** / **nubia 记事本**）；魅族暂只写软件内部记录，系统待办见下方 FAQ。也能在首页手动调整，另外还有一个任何机型都能用的可选后端：**Obsidian**（追加成库里的 Markdown 任务）。
 
 ---
 
@@ -98,10 +98,10 @@
 
 | 目标 | 表现 |
 |---|---|
-| 系统待办 | 小米笔记待办；ColorOS 是日历待办与便签（两个独立的库，可同时写）；荣耀是日历「待办」（走 CalendarProvider，给日历权限后无需 root）；**魅族暂无**（备忘录库未适配） |
+| 系统待办 | 小米笔记待办；ColorOS 是日历待办与便签（两个独立的库，可同时写）；荣耀是日历「待办」（走 CalendarProvider，给日历权限后无需 root）；**vivo 是日历 → 待办**（`calendar.db` 的 `Todos` 表）；**努比亚是记事本待办**；**魅族暂无**（备忘录库未适配） |
 | 软件内部记录 | 首页顶部「待取件」；桌面小组件读的也是它 |
 
-另外两档默认关闭、需要再打开：**Obsidian**（把码写成你库里的 Markdown 任务，不需要账号，也不联网）与 **nubia 记事本**（努比亚 / 红魔机型的系统待办，其他机型不显示）。
+还有一档默认关闭、需要自己打开：**Obsidian**（把码写成你库里的 Markdown 任务，不需要账号，也不联网）。
 
 桌面小组件不是写入目标——它没有自己的库，只是内部记录的展示投影。关掉内部记录时：App 内记录一并清空、首页整块消失、桌面小组件一起移除；想再看就重新打开记录，到「设置 → 桌面小组件」重新添加。
 
@@ -195,6 +195,18 @@ Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
 写入目标里会多一项「vivo 待办」；勾上后取件码直接进「日历 → 待办」，
 「已取件」由 `status` 位表示。细节与真机证据见
 [`docs/21-vivo-todo.md`](docs/21-vivo-todo.md)。
+
+**努比亚 / 红魔能用吗？**
+能用，短信与系统待办都已适配（社区在 nubia NX721J / MyOS 14.5.6 / Android 14 上验证）。
+
+**短信包名不是 `com.android.mms`**：MyOS 的「信息」是 AOSP Messages，包名
+`com.android.messaging`。4.3.1 起作用域检查会按「系统默认短信 App」自动取，
+不再写死旧名字——之前那个红叉在努比亚上永远消不掉，就是写死了旧包名。
+
+**系统待办是记事本**：取件码写进 `cn.nubia.notepad.preset` 的记事本待办，
+标记已取件会把正文里的条目勾上，同柜的多个包裹合并成一条。
+细节见 [`docs/20-nubia-obsidian.md`](docs/20-nubia-obsidian.md) 与
+[`docs/22-nubia-myos-fixes.md`](docs/22-nubia-myos-fixes.md)。
 
 **荣耀能用吗？**
 4.1.0 起支持：短信抓取走 AOSP 的 `SmsProvider`（与 ROM 无关），
@@ -299,7 +311,8 @@ CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（1
 | [`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md) | 工具链版本：JDK 21 / Gradle 8.6 / AGP 8.2.2，为什么这么定、怎么升级 |
 | [`docs/ROM-TODO-PROBE.md`](docs/ROM-TODO-PROBE.md) | 未知 ROM 的待办适配：标记法取证流程与决策树（最后一轮用） |
 | [`docs/21-vivo-todo.md`](docs/21-vivo-todo.md) | vivo / OriginOS 待办适配：calendar.db 的 Todos 表、真机证据与验证包 |
-| [`docs/22-nubia-myos-fixes.md`](docs/22-nubia-myos-fixes.md) | 努比亚 MyOS：短信包名 `com.android.messaging`、写 XML 失败的无因诊断 |
+| [`docs/22-nubia-myos-fixes.md`](docs/22-nubia-myos-fixes.md) | 努比亚 MyOS：短信包名按默认短信 App 取、正文 XML 失败定位到 su 重定向吞了 stderr |
+| [`docs/pr-review/meizu-pr2-20261208.md`](docs/pr-review/meizu-pr2-20261208.md) | 魅族第二份 PR 评审：采纳 4 处（a11y 日志、短信专项日志、su 路径对齐）、其余不采纳的原因 |
 | [`docs/14-hooks.md`](docs/14-hooks.md) | Hook 点清单与捕获链路 |
 | [`docs/WIDGET-HYPEROS-2026-10-30.md`](docs/WIDGET-HYPEROS-2026-10-30.md) | 桌面小组件的坑（资源 ID / dp 缩放 / RemoteViews 白名单） |
 | [`docs/WIDGET-COLOROS.md`](docs/WIDGET-COLOROS.md) | ColorOS 16 桌面小组件添加路径（卡片 → 全部卡片 → 插件） |
