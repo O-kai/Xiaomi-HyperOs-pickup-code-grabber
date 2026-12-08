@@ -63,3 +63,30 @@ nubia：写正文 XML 失败 → /data/user/0/cn.nubia.notepad.preset/files/user
 > 2. **写待办失败但没给原因**。已经修好，新包如果再失败，报告里会写出具体是哪一步。
 >
 > 麻烦装新包后：勾上正确的短信作用域 → 重启 → 再跑一次「一键链路测试」→ 导一份报告给我。
+
+## 五、第三轮：根因定死（2026-12-08）
+
+连续两轮「失败但没有原因」的最终根因，**不在写库命令，在 su 输出通道**：
+
+```java
+// d3d447c 的 runSu：
+RootShell.execResult(cmd + " 2>&1", timeoutMs);
+// 而传进来的 cmd 本身是：xmlCmd + "; echo SU_MARK"
+```
+
+`2>&1` 只作用于**末尾那个 echo**，没有覆盖前面的 `xmlCmd`。
+如果 XML 写入错在 stderr（`base64 -d`、`chown`、SELinux 拒绝等），
+stderr 被丢，stdout 又没有内容 → 上层拿到空串 → 判失败 → 日志空白。
+
+**本地实证**：把生成的命令抠出来、替换成临时目录在 Git Bash 里实跑，
+XML 正确写出、成功哨兵正常打印——命令本身完全没问题。
+
+**最终修法**：给 nubia 增加专用通道 `runShellForNubia()`，命令拼成
+`cmd + " 2>&1; echo PROBE_MARK"`，重定向覆盖整条命令；哨兵拿不到或输出为空
+都返回明确标记（`PC-SU-NO-OUTPUT` / `PC-SU-EMPTY`），绝不再静默返回空串。
+Obsidian 的公共 `runShell` 一行未动（用户确认 Obsidian 正常，不能冒险）。
+
+同时保留：正文目录写入体检项、失败日志的通道状态、正确的短信包名。
+
+**验证包**：`artifacts/pickup-code-grabber-4.3.1-debug-nubia.apk`
+构建时间 2026-12-08 15:11:48，SHA256 `b83cb013…39695ff`。
