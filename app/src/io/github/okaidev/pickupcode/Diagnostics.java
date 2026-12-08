@@ -260,11 +260,52 @@ public class Diagnostics {
                 out.add(checkObsidianVault(ctx));
             } else if (NotesBackend.BACKEND_NUBIA.equals(b)) {
                 out.add(checkNubiaDb(ctx));
+                // v4.3.2：正文 XML 写在 App 私有 files 目录，和 db 是两条独立的 su 路径。
+                // 之前「写正文 XML 失败」两次都没有原因，就是因为体检只探了 db、没探这个目录。
+                out.add(checkNubiaXmlDir(ctx));
             }
         }
         return out;
     }
 
+    /**
+     * nubia 正文 XML 目录探测（只读 + 一个临时文件，跑完即删）。
+     *
+     * <p>为什么单独一项：写待办分两步——先写正文 XML 到 App 私有 files 目录，
+     * 再往 notes.db 插行。体检原来只探 db，所以「写正文 XML 失败」连续两轮报告
+     * 都只有一句路径、没有原因。这里用与体检同一条 suExecPublic 通道
+     * （已证明在这台机器上可用），把目录属主、权限、touch 结果原样写进报告。
+     */
+    private static Check checkNubiaXmlDir(Context ctx) {
+        String title = "nubia 正文目录写入";
+        NubiaNotesBackend.loadProfile(ctx);
+        NubiaNotesBackend.Discovery d = NubiaNotesBackend.knownProfile(ctx);
+        if (d == null || d.dbPath == null) {
+            return new Check(title, false, "profile 未就绪，无法定位正文目录");
+        }
+        String dir = NubiaNotesBackend.filesDirOf(d.dbPath);
+        String tmp = dir + "/.pickup_probe";
+        // 命令只写临时文件并立刻删除；不碰任何用户正文。
+        String cmd = "ls -ld " + dir + " 2>&1; echo LS_EXIT=$?; "
+                + "touch " + tmp + " 2>&1; echo TOUCH_EXIT=$?; "
+                + "ls -l " + tmp + " 2>&1; "
+                + "rm -f " + tmp + "; echo PROBE_DONE";
+        String[] r = suExecPublic(cmd + "; echo " + PROBE_MARK, 15);
+        String out = hasMark(r) ? stdoutOf(r).replace(PROBE_MARK, "").trim() : "";
+        String fields = "cmd=" + cmd + " exit=" + (hasMark(r) ? "0" : "N/A")
+                + " stdout=" + (out.isEmpty() ? "(空)" : out)
+                + " stderr=" + (nz(r == null ? null : r[1]).trim().isEmpty()
+                    ? nz(r == null ? null : r[2]).trim() : nz(r == null ? null : r[1]).trim());
+        if (!hasMark(r)) {
+            return new Check(title, false, fields + "\nsu 命令没跑起来");
+        }
+        boolean ok = out.contains("TOUCH_EXIT=0");
+        return new Check(title, ok, fields + "\n"
+                + (ok ? "正文目录可写 ✓" : "正文目录不可写 ✗ → 把上面 stdout 原文发开发者"));
+    }
+
+    /**
+     * Obsidian 库体检（按选中目标逐项执行）。
     /**
      * Obsidian 库体检（按选中目标逐项执行）。
      *

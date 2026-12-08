@@ -912,11 +912,15 @@ public class TodoWriter {
         String[] xr = ObsidianStore.runShell(xmlCmd);
         boolean xmlOk = xr != null && xr[0] != null && xr[0].contains(NubiaNotesBackend.OBS_MARK);
         if (!xmlOk) {
-            // runShell 的 stderr 恒为空（runSu 把 2>&1 并进了 output），
-            // 原来打的是 xr[1]，所以「失败」永远没有原因。改打 xr[0]。
+            // v4.3.2：把 stdout / stderr / 是否拿到命令回显 三个来源全打出来。
+            // 前两轮报告里 xr[0] 和 xr[1] 都是空，说明失败发生在更早的一步——
+            // 连 su 回显都没拿到。打出「通道状态」才能区分「命令失败」和「命令没跑」。
+            String so = xr == null ? "" : (xr[0] == null ? "" : xr[0]);
+            String se = xr == null ? "" : (xr[1] == null ? "" : xr[1]);
             lastWriteDiag = "nubia：写正文 XML 失败 → " + xmlPath
-                    + (xr == null ? "（无返回）"
-                    : " " + tail(xr[0] == null ? "" : xr[0], 200));
+                    + " | 通道=" + (xr == null ? "无返回" : "有返回")
+                    + " | stdout=" + (so.trim().isEmpty() ? "(空)" : tail(so, 200))
+                    + " | stderr=" + (se.trim().isEmpty() ? "(空)" : tail(se, 200));
             return false;
         }
         boolean ok = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
