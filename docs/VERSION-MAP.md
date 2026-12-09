@@ -77,14 +77,44 @@ VERSION_CODE=402
 ## 六、Git 标签
 
 - 公开历史标签：`v2.x` / `v3.x`（已推送，**不可改写**）
-- 当前版本标签：`v4.0.2`
+- 当前版本标签：`v4.4.0`（待打；上一个已发布为 `v4.3.0`）
 - **不再使用** `internal/*` 阶梯标签与 `v*-rc*` 预发布标签——
   旧体系已废弃，标签里带后缀会让「这个版本是什么」变得含糊。
 
 ## 七、发布检查清单
 
-1. `version.properties` 改 `VERSION_NAME`（如需发新版）
-2. `version.properties` 改 `VERSION_CODE`（必须大于上一个）
-3. 规则集如有不兼容变更，同步 `rules/rules.json` 的 `minAppVersionCode`
-4. `CHANGELOG.md` 补条目
-5. 构建 → 真机验收 → 打 `v<版本号>` 标签
+### 版本号怎么定（结算制，不是预算制）
+
+**开发期间不承诺版本号**，发版前按这一版的实际内容定：
+
+| 这版里有什么 | 定成 |
+|---|---|
+| 不兼容变更（数据结构、配置格式、库表） | 大版本 `5.0.0` |
+| 用户能感知的**新功能** | 小版本 `4.4.0` |
+| 只有修复 / 文案 / 性能 | 修复版本 `4.3.2` |
+
+原因：开发前定号就是「预算制」，功能一超就改名（4.3.1 → 4.4.0 就是这么来的）。
+改成「干完活再结算」，版本号永远对得上内容。
+
+### 一次改齐的 6 个地方
+
+漏一处就会自相矛盾（App 显示 4.4.0、APK 里 code 是 431）。第 2 条已由静态检查兜住：
+
+1. `version.properties` → `VERSION_NAME` / `VERSION_CODE`
+2. `ReleaseNotes.java` → `CURRENT_VERSION` / `CURRENT_CODE` ← **静态检查强制一致**
+3. `README.md` 的「版本与更新」段
+4. `docs/VERSION-MAP.md`（本文件）
+5. `docs/release-notes-next.md` → 改名 `release-notes-<版本>.md`
+6. `CHANGELOG.md` 补条目 + 版本索引
+
+### 发布步骤
+
+1. 结算版本号 → 改上面 6 处 → `bash tools/run_all_tests.sh` 必须全绿
+2. 构建正式包 → 自己装一台验收（确认 `DEBUGGABLE` 为 0）
+3. 重拍受影响的截图（首页底部印着版本号，版本变了必须重拍）
+4. 合并 `release/4.0` → `main` → push
+5. 打 `v<版本号>` 标签 → push tag
+6. GitHub Release：正文从 **tag** 取（`git show v4.4.0:docs/release-notes-4.4.0.md`），
+   不读工作区文件（4.1.0 踩过）
+7. 同步镜像仓库；SUMMARY / README 只在卖点变化时改
+8. 灰度：先私发 3~5 个活跃用户，观察 1~2 天再群公告

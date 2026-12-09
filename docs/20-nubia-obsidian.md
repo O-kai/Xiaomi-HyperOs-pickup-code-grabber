@@ -1,6 +1,6 @@
 # nubia 记事本 / Obsidian 两个可选写入后端
 
-> 4.3.1 起提供。两者都是 **opt-in**：不勾就不写，`systemDefaultTodo()`、`propsBackend()`、
+> 4.4.0 起提供。两者都是 **opt-in**：不勾就不写，`systemDefaultTodo()`、`propsBackend()`、
 > `resolveByPackage()` 与冻结兜底通道的行为一律不变。
 > 代码来自社区 PR #24（作者 zxcdeyouxiang），本仓库做了冲突合并、机型收敛与测试链修复。
 
@@ -95,7 +95,7 @@ nubia / redmagic / zte）决定是否露出。别的机器上那个库根本不�
 ### 码形识别
 
 `ObsidianBackend.CODE_RE` 必须和引擎认得的一样宽，否则判重、已取件、清理三件事会**静默失效**。
-4.3.1 补上了「字母 + 数字-数字」（如 `A7-7777`）这一类——真机上曾经出现过这类码的
+4.4.0 补上了「字母 + 数字-数字」（如 `A7-7777`）这一类——真机上曾经出现过这类码的
 已完成行清不掉。
 
 ## 已知取舍

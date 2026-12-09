@@ -20,7 +20,7 @@
 
 | # | 项 | 说明 |
 |---|---|---|
-| 3 | 版本号 4.3.1 → **4.4.0** | 三个新系统 + 两个新后端，按项目版本语义属「加功能」，应走第二段。改 4 处：`version.properties` 两字段、`ReleaseNotes` 两常量、`docs/VERSION-MAP.md`；`minAppVersionCode` 本次不动（规则集 v14 未变） |
+| 3 | ~~版本号 4.3.1 → 4.4.0~~ **已完成（2026-12-10）** | 已改 `version.properties`、`ReleaseNotes`、`README` 版本段、`VERSION-MAP`、`CHANGELOG`、发版说明文件名；并新增静态检查防漏改。`minAppVersionCode` 保持 405（规则集仍 v14） |
 | 4 | 魅族第二份 PR 评审文档发不发 | 两版已备好：`docs/pr-review/meizu-pr2-20261208.md`（正式）与 `-口语版.md` |
 
 ### 明确不做的（别再评估）

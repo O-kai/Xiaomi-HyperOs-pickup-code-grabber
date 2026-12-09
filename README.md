@@ -190,7 +190,7 @@ Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
 能用。短信与通知链路已在 vivo V2606A（OriginOS 6 / Android 17）上验证，
 通知钩子自检通过（约 110ms 回环）。
 
-**系统待办已适配**（4.3.1 起）：vivo 的待办不在原子笔记里，而在系统日历的私有扩展表
+**系统待办已适配**（4.4.0 起）：vivo 的待办不在原子笔记里，而在系统日历的私有扩展表
 `/data/user_de/0/com.android.providers.calendar/databases/calendar.db` 的 `Todos` 表。
 写入目标里会多一项「vivo 待办」；勾上后取件码直接进「日历 → 待办」，
 「已取件」由 `status` 位表示。细节与真机证据见
@@ -200,7 +200,7 @@ Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
 能用，短信与系统待办都已适配（社区在 nubia NX721J / MyOS 14.5.6 / Android 14 上验证）。
 
 **短信包名不是 `com.android.mms`**：MyOS 的「信息」是 AOSP Messages，包名
-`com.android.messaging`。4.3.1 起作用域检查会按「系统默认短信 App」自动取，
+`com.android.messaging`。4.4.0 起作用域检查会按「系统默认短信 App」自动取，
 不再写死旧名字——之前那个红叉在努比亚上永远消不掉，就是写死了旧包名。
 
 **系统待办是记事本**：取件码写进 `cn.nubia.notepad.preset` 的记事本待办，
@@ -257,7 +257,7 @@ Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
 
 ## 版本与更新
 
-当前 **V4.3.0**（`versionCode 430`），提取规则集 **v14**。
+当前 **V4.4.0**（`versionCode 440`），提取规则集 **v14**。
 
 ```
 V<大版本>.<小版本>.<修复版本>

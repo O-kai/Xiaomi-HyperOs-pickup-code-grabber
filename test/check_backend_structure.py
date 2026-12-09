@@ -40,6 +40,7 @@ if hasattr(sys.stdout, "reconfigure"):
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, "app", "src", "io", "github", "okaidev", "pickupcode")
 
+
 PASS = 0
 fails = []
 warns = []
@@ -58,6 +59,38 @@ def check(name, ok, detail=""):
 def warn(msg):
     warns.append(msg)
     print("WARN  " + msg)
+
+
+# ---------------------------------------------------------------- (0) 版本号一致性
+# 为什么要有这一条：一次发版要改 6 处（version.properties 两个字段、ReleaseNotes 两个常量、
+# README 版本段、VERSION-MAP、CHANGELOG、release-notes 文件名），人一定会漏。
+# 4.3.1→4.4.0 这次就是「预设的小版本最后变成大版本」，改的时候最怕漏。
+# 这里只钉死最容易漏、后果最直接的一对：version.properties ↔ ReleaseNotes。
+# 两者不同步时：App 界面显示的版本号和 APK 里写的版本号会对不上，
+# 用户反馈「我装的是 4.4.0」而实际 code 是 431 —— 排查会直接跑偏。
+_vp = os.path.join(REPO, "version.properties")
+_rn = os.path.join(SRC, "ReleaseNotes.java")
+_vname = _vcode = None
+if os.path.isfile(_vp):
+    for _line in open(_vp, encoding="utf-8"):
+        _line = _line.strip()
+        if _line.startswith("VERSION_NAME="):
+            _vname = _line.split("=", 1)[1].strip()
+        elif _line.startswith("VERSION_CODE="):
+            _vcode = _line.split("=", 1)[1].strip()
+_rn_src = open(_rn, encoding="utf-8").read() if os.path.isfile(_rn) else ""
+_m_code = re.search(r"CURRENT_CODE\s*=\s*(\d+)", _rn_src)
+_m_ver = re.search(r'CURRENT_VERSION\s*=\s*"V?([\d.]+)"', _rn_src)
+check("version.properties 可读（VERSION_NAME / VERSION_CODE 都在）",
+      bool(_vname) and bool(_vcode), "缺字段：%s" % _vp)
+check("ReleaseNotes 可读（CURRENT_CODE / CURRENT_VERSION 都在）",
+      bool(_m_code) and bool(_m_ver), "缺字段：%s" % _rn)
+if _vname and _vcode and _m_code and _m_ver:
+    check("版本号两处一致：version.properties 与 ReleaseNotes",
+          _vname == _m_ver.group(1) and _vcode == _m_code.group(1),
+          "version.properties=%s/%s，ReleaseNotes=V%s/%s"
+          % (_vname, _vcode, _m_ver.group(1), _m_code.group(1)))
+    check("VERSION_CODE 为整数（升级判定依赖它）", _vcode.isdigit(), "VERSION_CODE=%s" % _vcode)
 
 
 # ---------------------------------------------------------------- 源码读取
