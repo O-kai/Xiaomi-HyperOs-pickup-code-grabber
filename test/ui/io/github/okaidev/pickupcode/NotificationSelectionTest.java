@@ -49,34 +49,38 @@ public class NotificationSelectionTest {
         org.robolectric.util.ReflectionHelpers.setStaticField(PickupDatabase.class, "INSTANCE", null);
     }
 
-    @Test public void selectedIslandAndAllPendingRearHaveIndependentLifecycles() throws Exception {
+    @Test public void oneNotificationCarriesSelectedIslandAndAllPendingRear() throws Exception {
         PickupRecord one = record(1, "12-3-4567"), two = record(2, "58-2-9041");
         NotificationSelection.save(context, Collections.singleton("2"));
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        manager.notify(1003, new Notification.Builder(context, "pickup_rear").build());
         snapshot(one, two);
-        assertEquals(two.code, notification(Notifier.PICKUP_ID).extras.getString(Notification.EXTRA_TITLE));
-        assertEquals("2 件待取", notification(Notifier.REAR_ID).extras.getString(Notification.EXTRA_TITLE));
-        assertFalse(notification(Notifier.PICKUP_ID).extras.containsKey(RearScreen.PARAM));
-        assertFalse(notification(Notifier.REAR_ID).extras.containsKey(HyperIsland.PARAM));
-        assertTrue(notification(Notifier.REAR_ID).extras.containsKey(RearScreen.VIEW));
-        assertTrue((notification(Notifier.REAR_ID).flags & Notification.FLAG_ONGOING_EVENT) != 0);
-        org.json.JSONObject rearParams = new org.json.JSONObject(notification(Notifier.REAR_ID)
-                .extras.getString(RearScreen.PARAM)).getJSONObject("rear_param_v1");
-        assertTrue(rearParams.toString(), rearParams.getBoolean("enableFloat"));
+        assertEquals(1, manager.getActiveNotifications().length);
+        Notification shared = notification(Notifier.PICKUP_ID);
+        assertEquals(two.code, shared.extras.getString(Notification.EXTRA_TITLE));
+        assertTrue(shared.extras.containsKey(HyperIsland.PARAM));
+        android.widget.RemoteViews views = shared.extras.getParcelable(RearScreen.VIEW);
+        android.view.View card = views.apply(context, new android.widget.FrameLayout(context));
+        assertEquals("2 件待取", ((android.widget.TextView) card.findViewById(R.id.rear_count)).getText());
+        assertEquals(one.code, ((android.widget.TextView) card.findViewById(R.id.rear_code)).getText());
+        assertEquals(two.code, shadowOf(shared.actions[0].actionIntent).getSavedIntent().getStringExtra("done"));
+        assertTrue(card.findViewById(R.id.rear_done).performClick());
+        assertEquals(one.code, shadowOf((android.app.Application) context).getBroadcastIntents()
+                .stream().filter(i -> i.hasExtra("done")).findFirst().get().getStringExtra("done"));
+        org.json.JSONObject rearParams = new org.json.JSONObject(shared.extras.getString(RearScreen.PARAM))
+                .getJSONObject("rear_param_v1");
+        assertTrue(rearParams.getBoolean("enableFloat"));
         assertFalse(rearParams.getBoolean("disable_popup"));
-        // Completing the selected parcel must not silently substitute an unselected one on the island.
-        snapshot(one);
-        assertNull(notification(Notifier.PICKUP_ID));
-        assertNotNull(notification(Notifier.REAR_ID));
-        rearParams = new org.json.JSONObject(notification(Notifier.REAR_ID)
-                .extras.getString(RearScreen.PARAM)).getJSONObject("rear_param_v1");
+        snapshot(two);
+        rearParams = new org.json.JSONObject(notification(Notifier.PICKUP_ID).extras.getString(RearScreen.PARAM))
+                .getJSONObject("rear_param_v1");
         assertFalse(rearParams.getBoolean("enableFloat"));
         assertFalse(rearParams.getBoolean("disable_popup"));
-        // Explicitly selecting nothing also keeps the rear reminder until the last parcel is taken.
+        snapshot(one);
+        assertEquals(0, manager.getActiveNotifications().length);
         NotificationSelection.save(context, Collections.emptySet());
         snapshot(one);
-        assertNull(notification(Notifier.PICKUP_ID));
-        snapshot();
-        assertNull(notification(Notifier.REAR_ID));
+        assertEquals(0, manager.getActiveNotifications().length);
     }
 
     @Test public void automaticSelectionResumesAndIgnoresCompletedOrTestRows() {
@@ -107,7 +111,7 @@ public class NotificationSelectionTest {
             assertEquals(1, current.pendingTotal);
             assertEquals("示例驿站 · 测试路", current.items.get(0).place);
             shadowOf(Looper.getMainLooper()).idle();
-            assertNotNull(notification(Notifier.REAR_ID));
+            assertTrue(notification(Notifier.PICKUP_ID).extras.containsKey(RearScreen.VIEW));
         } finally { io.shutdownNow(); }
     }
 
@@ -152,30 +156,24 @@ public class NotificationSelectionTest {
         }
     }
 
-    @Test public void restoringRearDoesNotRestoreDismissedIslandAndCancelsAtZero() throws Exception {
+    @Test public void swipeHidesBothUntilExplicitRestoreAndCompletionClearsBoth() throws Exception {
         PickupRepository repository = PickupRepository.get(context);
         ExecutorService io = Executors.newSingleThreadExecutor();
         try {
             io.submit(() -> repository.ingest("App:PDD", "测试取件", Collections.singletonList("12-3-4567"), "拼多多", "测试驿站", false)).get();
-            awaitRefresh(); // Let the arrival alert finish before simulating a user swipe.
+            awaitRefresh();
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             manager.cancel(Notifier.PICKUP_ID);
-            manager.cancel(Notifier.REAR_ID);
             awaitRefresh();
-            assertNull(notification(Notifier.PICKUP_ID));
-            Notification rear = notification(Notifier.REAR_ID);
-            assertNotNull(rear);
+            assertEquals(0, manager.getActiveNotifications().length);
+            awaitRefresh(true);
+            assertEquals(1, manager.getActiveNotifications().length);
+            Notification shared = notification(Notifier.PICKUP_ID);
+            assertTrue(shared.extras.containsKey(RearScreen.AOD));
+            assertTrue((shared.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
             assertEquals(1, (int) io.submit(() -> repository.markDoneByCodeSync("12-3-4567")).get());
-            assertEquals(0, (int) io.submit(repository::countPendingSync).get());
-            // A delayed dismissal callback after completion must not resurrect the rear card.
-            rear.deleteIntent.send();
             awaitRefresh();
-            // The broadcast is dispatched on the main looper and may supersede awaitRefresh.
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (notification(Notifier.REAR_ID) != null && System.nanoTime() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10);
-            }
-            assertNull(notification(Notifier.REAR_ID));
+            assertEquals(0, manager.getActiveNotifications().length);
         } finally { io.shutdownNow(); }
     }
 
@@ -239,9 +237,11 @@ public class NotificationSelectionTest {
         } finally { io.shutdownNow(); }
     }
 
-    private void awaitRefresh() throws Exception {
+    private void awaitRefresh() throws Exception { awaitRefresh(false); }
+
+    private void awaitRefresh(boolean restore) throws Exception {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        Notifier.refreshExisting(context, () -> done.complete(null));
+        Notifier.refresh(context, restore, () -> done.complete(null));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!done.isDone() && System.nanoTime() < deadline) {
             shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10);

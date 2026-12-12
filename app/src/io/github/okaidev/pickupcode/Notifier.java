@@ -25,7 +25,7 @@ public class Notifier {
     private static final String CHANNEL_ID = "pickup";
 
     static final int PICKUP_ID = 1001;
-    static final int REAR_ID = 1003;
+    static final int LEGACY_REAR_ID = 1003;
     private static final AtomicLong REVISION = new AtomicLong();
     private static final AtomicLong ALERT_REVISION = new AtomicLong();
 
@@ -90,7 +90,7 @@ public class Notifier {
                 Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
                         ? new Notification.Builder(ctx, channel)
                         : new Notification.Builder(ctx);
-                b.setSmallIcon(ctx.getApplicationInfo().icon);
+                b.setSmallIcon(R.drawable.ic_pickup_parcel);
                 b.setContentTitle(code);
                 b.setContentText(text);
                 b.setStyle(new Notification.BigTextStyle().bigText(text));
@@ -128,14 +128,14 @@ public class Notifier {
     public static void notifyCodes(Context ctx, List<String> codes, String titleExtra) {
         if (ctx == null || codes == null || codes.isEmpty() || !isEnabled(ctx)) return;
         Context app = ctx.getApplicationContext();
-        if (HyperIsland.protocol(app) < 2) {
+        if (HyperIsland.protocol(app) < 2 && !(NotesBackend.localSelected(app) && RearScreen.available(app))) {
             notifyPerCode(app, codes, titleExtra);
             return;
         }
         long revision = REVISION.incrementAndGet();
         List<String> fallback = new ArrayList<>(codes);
         if (!NotesBackend.localSelected(app)) {
-            post(app, fallback, titleExtra, fallback.size(), true);
+            post(app, fallback, titleExtra, fallback.size(), true, null);
             return;
         }
         ALERT_REVISION.accumulateAndGet(revision, Math::max);
@@ -151,13 +151,17 @@ public class Notifier {
     }
 
     static void refreshExisting(Context ctx, Runnable finished) {
+        refresh(ctx, false, finished);
+    }
+
+    static void refresh(Context ctx, boolean restore, Runnable finished) {
         try {
             NotificationManager manager = ctx.getSystemService(NotificationManager.class);
             long revision = REVISION.incrementAndGet();
             if (!isEnabled(ctx)) {
                 consumeAlert(revision);
                 for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
-                    if (n.getId() == PICKUP_ID || n.getId() == REAR_ID
+                    if (n.getId() == PICKUP_ID || n.getId() == LEGACY_REAR_ID
                             || (n.getTag() != null && n.getTag().startsWith("pickup:"))) {
                         manager.cancel(n.getTag(), n.getId());
                     }
@@ -168,14 +172,13 @@ public class Notifier {
             if (!NotesBackend.localSelected(ctx)) {
                 consumeAlert(revision);
                 manager.cancel(PICKUP_ID);
-                manager.cancel(REAR_ID);
+                manager.cancel(LEGACY_REAR_ID);
                 finished.run();
                 return;
             }
             PickupRepository.get(ctx).pendingSnapshotAsync(Integer.MAX_VALUE, snapshot -> {
                 try {
                     if (REVISION.get() != revision) return;
-                    postRearSnapshot(ctx, snapshot);
                     java.util.Set<String> pendingTags = new java.util.HashSet<>();
                     for (PickupRecord record : snapshot.items) pendingTags.add("pickup:" + record.code);
                     for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
@@ -185,7 +188,7 @@ public class Notifier {
                         }
                     }
                     boolean alert = consumeAlert(revision);
-                    if (alert || hasActiveReminder(ctx)) postMainSnapshot(ctx, snapshot, alert);
+                    postSnapshot(ctx, snapshot, alert, restore);
                 } finally { finished.run(); }
             });
         } catch (Exception e) {
@@ -195,10 +198,7 @@ public class Notifier {
     }
 
     static void postSnapshot(Context ctx, PickupRepository.PendingSnapshot snapshot, boolean alert) {
-        postRearSnapshot(ctx, snapshot);
-        // The user may have dismissed the reminder while the asynchronous DB read was running.
-        if (!alert && !hasActiveReminder(ctx)) return;
-        postMainSnapshot(ctx, snapshot, alert);
+        postSnapshot(ctx, snapshot, alert, false);
     }
 
     /** Explicit selection may restore a dismissed notification. Rear screen always uses all pending. */
@@ -221,63 +221,22 @@ public class Notifier {
         return requested > 0 && requested <= revision && ALERT_REVISION.compareAndSet(requested, 0);
     }
 
-    private static void postMainSnapshot(Context ctx, PickupRepository.PendingSnapshot snapshot, boolean alert) {
+    private static void postSnapshot(Context ctx, PickupRepository.PendingSnapshot snapshot,
+                                     boolean alert, boolean restore) {
+        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+        manager.cancel(LEGACY_REAR_ID);
+        // A normal refresh must respect a swipe made during the database read.
+        if (!alert && !restore && !hasActiveReminder(ctx)) return;
         List<PickupRecord> selected = NotificationSelection.filter(ctx, snapshot.items);
         List<String> codes = new ArrayList<>();
         for (PickupRecord item : selected) if (codes.size() < 12) codes.add(item.code);
-        if (codes.isEmpty() || !isEnabled(ctx) || HyperIsland.protocol(ctx) < 2) {
+        if (codes.isEmpty() || !isEnabled(ctx) || (HyperIsland.protocol(ctx) < 2 && !RearScreen.available(ctx))) {
             ctx.getSystemService(NotificationManager.class).cancel(PICKUP_ID);
             return;
         }
         PickupRecord first = selected.get(0);
         String place = first.place == null || first.place.isEmpty() ? first.source : first.place;
-        post(ctx, codes, place, selected.size(), alert);
-    }
-
-    private static void postRearSnapshot(Context ctx, PickupRepository.PendingSnapshot snapshot) {
-        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
-        if (!isEnabled(ctx) || !RearScreen.available(ctx) || snapshot.pendingTotal == 0 || snapshot.items.isEmpty()) {
-            manager.cancel(REAR_ID);
-            return;
-        }
-        PickupRecord first = snapshot.items.get(0);
-        try {
-            boolean initial = true;
-            for (android.service.notification.StatusBarNotification value : manager.getActiveNotifications())
-                if (value.getId() == REAR_ID) initial = false;
-            manager.notify(REAR_ID, buildRear(ctx, first.code, first.place, snapshot.pendingTotal, initial));
-        } catch (Exception e) { Log.w(TAG, "rear notification failed: " + e.getClass().getSimpleName()); }
-    }
-
-    static Notification buildRear(Context ctx, String code, String place, int count) throws org.json.JSONException {
-        return buildRear(ctx, code, place, count, false);
-    }
-
-    private static Notification buildRear(Context ctx, String code, String place, int count, boolean initial) throws org.json.JSONException {
-        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
-        NotificationChannel channel = new NotificationChannel("pickup_rear", "背屏待取件",
-                NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("随待取件更新，取完后自动消失");
-        channel.setSound(null, null);
-        manager.createNotificationChannel(channel);
-        Notification base = build(ctx, java.util.Collections.singletonList(code), place, count, false);
-        base.extras.remove(HyperIsland.PARAM);
-        base.extras.remove("miui.focus.pics");
-        base.extras.remove("miui.focus.actions");
-        // recoverBuilder retains the source extras, which take precedence over addExtras.
-        base.extras.remove(RearScreen.PARAM);
-        base.extras.remove(RearScreen.VIEW);
-        base.extras.remove(RearScreen.AOD);
-        Notification.Builder builder = Notification.Builder.recoverBuilder(ctx, base)
-                .setChannelId("pickup_rear").setOngoing(true).setOnlyAlertOnce(true)
-                .setDeleteIntent(PendingIntent.getBroadcast(ctx, REAR_ID,
-                        new Intent(ctx, RearReminderReceiver.class),
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
-                .setContentTitle(count + " 件待取").setContentText("背屏待取件 · 取完自动收起")
-                .setStyle(new Notification.BigTextStyle().bigText("背屏待取件 · 取完自动收起"));
-        builder.addExtras(RearScreen.pendingExtras(ctx, code, place == null ? "—" : place, count,
-                base.actions[1], base.actions[0], initial));
-        return builder.build();
+        post(ctx, codes, place, selected.size(), alert, snapshot);
     }
 
     private static boolean hasActiveReminder(Context context) {
@@ -288,7 +247,8 @@ public class Notifier {
         return false;
     }
 
-    static Notification build(Context ctx, List<String> codes, String place, int count, boolean alert) {
+    static Notification build(Context ctx, List<String> codes, String place, int count, boolean alert,
+                              PickupRepository.PendingSnapshot pending) {
         NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "取件码通知",
                 NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription("收到取件码时提醒，支持小米超级岛");
@@ -306,10 +266,10 @@ public class Notifier {
         PendingIntent list = PendingIntent.getActivity(ctx, 12, listIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Action openAction = new Notification.Action.Builder(
-                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_pickup_parcel),
+                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_pickup_card),
                 "查看全部", list).build();
         Notification.Action doneAction = new Notification.Action.Builder(
-                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_pickup_done),
+                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_pickup_collect),
                 "已取件", done).build();
         Notification publicVersion = new Notification.Builder(ctx, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_pickup_parcel).setContentTitle(summary)
@@ -331,6 +291,19 @@ public class Notifier {
                 Log.w(TAG, "island parameters unavailable");
             }
         }
+        if (pending != null && !pending.items.isEmpty() && RearScreen.available(ctx)) {
+            // The rear card counts every parcel. Its first code may differ from the island selection.
+            PickupRecord rear = pending.items.get(0);
+            try {
+                Notification.Action rearDone = new Notification.Action.Builder(
+                        doneAction.getIcon(), doneAction.title, action(ctx, "done", rear.code, 11)).build();
+                builder.addExtras(RearScreen.pendingExtras(ctx, rear.code,
+                        rear.place == null ? "—" : rear.place, pending.pendingTotal,
+                        openAction, rearDone, alert && !hasActiveReminder(ctx)));
+            } catch (org.json.JSONException | RuntimeException e) {
+                Log.w(TAG, "rear parameters unavailable: " + e.getClass().getSimpleName());
+            }
+        }
         return builder.build();
     }
 
@@ -345,13 +318,10 @@ public class Notifier {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static void post(Context ctx, List<String> codes, String place, int count, boolean alert) {
+    private static void post(Context ctx, List<String> codes, String place, int count, boolean alert,
+                             PickupRepository.PendingSnapshot pending) {
         try {
-            Notification notification = build(ctx, codes, place, count, alert);
-            // The independent rear reminder follows every pending parcel, not the manual island selection.
-            notification.extras.remove(RearScreen.PARAM);
-            notification.extras.remove(RearScreen.VIEW);
-            notification.extras.remove(RearScreen.AOD);
+            Notification notification = build(ctx, codes, place, count, alert, pending);
             ctx.getSystemService(NotificationManager.class).notify(PICKUP_ID, notification);
             Log.i(TAG, "NOTIFY pending=" + count + " alert=" + alert);
         } catch (Exception e) {

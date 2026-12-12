@@ -1991,8 +1991,6 @@ public class LauncherActivity extends Activity {
         perCard.addView(pickupNotifyRow);
 
         perCard.addView(UiKit.divider(this, P));
-        perCard.addView(buildAppParcelRow());
-        perCard.addView(UiKit.divider(this, P));
         perCard.addView(buildXiaomiSurfacesRow());
 
         // 4.0：检查更新（自动开关与手动检查合并为一行）
@@ -2794,8 +2792,14 @@ public class LauncherActivity extends Activity {
                     ? "请在 LSPosed 作用域勾选菜鸟、拼多多，然后重新打开对应 App"
                     : "已关闭 App 内包裹提取", Toast.LENGTH_LONG).show();
         });
-        return UiKit.row(this, P, R.drawable.ic_box, "App 内包裹提取",
-                "随 App 加载提取，不定时轮询 · 拼多多仅保存待取且有明确取件码的包裹", toggle);
+        String title = "App 内包裹提取";
+        String subtitle = "菜鸟、拼多多的待取件码";
+        if ("Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER)) {
+            subtitle += " · 请允许取件码助手自启动和被其他应用启动";
+        }
+        LinearLayout row = UiKit.row(this, P, R.drawable.ic_box, title, subtitle, toggle);
+        UiKit.bindSwitchRow(row, toggle, title + "，" + subtitle);
+        return row;
     }
 
     private View buildXiaomiSurfacesRow() {

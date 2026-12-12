@@ -34,7 +34,9 @@ public class ParcelSurfacesTest {
     }
 
     private Notification notification(String code) {
-        return Notifier.build(context, Arrays.asList(code, "58-2-9041"), "示例驿站", 2, true);
+        PickupRepository.PendingSnapshot pending = new PickupRepository.PendingSnapshot(
+                Arrays.asList(snapshot(code).items.get(0), snapshot("58-2-9041").items.get(0)), 2, 2, false);
+        return Notifier.build(context, Arrays.asList(code, "58-2-9041"), "示例驿站", 2, true, pending);
     }
 
     @Test public void unsupportedSystemKeepsOrdinaryNotificationWithoutXiaomiExtras() {
@@ -51,7 +53,24 @@ public class ParcelSurfacesTest {
                 .getJSONObject("param_v2");
         String picture = params.getJSONObject("param_island").getJSONObject("smallIslandArea")
                 .getJSONObject("picInfo").getString("pic");
-        assertNotNull(notification.extras.getBundle("miui.focus.pics").getParcelable(picture));
+        android.os.Bundle pictures = notification.extras.getBundle("miui.focus.pics");
+        JSONObject big = params.getJSONObject("param_island").getJSONObject("bigIslandArea");
+        assertFalse(big.getJSONObject("imageTextInfoLeft").has("picInfo"));
+        assertEquals("12-3-4567", big.getJSONObject("imageTextInfoLeft").getJSONObject("textInfo").getString("title"));
+        assertFalse(params.has("textButton"));
+        assertEquals(1, params.getJSONArray("actions").length());
+        assertEquals("miui.focus.action_open", params.getJSONArray("actions").getJSONObject(0).getString("action"));
+        assertEquals("miui.focus.action_done", params.getJSONObject("hintInfo").getJSONObject("actionInfo").getString("action"));
+        android.graphics.drawable.Icon left = pictures.getParcelable(picture);
+        android.graphics.drawable.Icon right = pictures.getParcelable(big.getJSONObject("picInfo").getString("pic"));
+        assertEquals(R.drawable.pickup_brand, left.getResId());
+        assertEquals(notification.getSmallIcon().getResId(), right.getResId());
+        Notification.Action done = notification.extras.getBundle("miui.focus.actions")
+                .getParcelable("miui.focus.action_done");
+        assertEquals("已取件", done.title);
+        assertEquals(R.drawable.ic_pickup_collect, done.getIcon().getResId());
+        assertEquals(R.drawable.ic_pickup_card, notification.actions[1].getIcon().getResId());
+        assertEquals(notification.actions[0].actionIntent, done.actionIntent);
         for (int i = 0; i < params.getJSONArray("actions").length(); i++) {
             String key = params.getJSONArray("actions").getJSONObject(i).getString("action");
             Notification.Action action = notification.extras.getBundle("miui.focus.actions").getParcelable(key);
@@ -187,7 +206,7 @@ public class ParcelSurfacesTest {
     }
 
     @Test public void silentStateUpdateDoesNotExpandIslandAgain() throws Exception {
-        Notification notification = Notifier.build(context, Arrays.asList("12-3-4567"), "示例驿站", 1, false);
+        Notification notification = Notifier.build(context, Arrays.asList("12-3-4567"), "示例驿站", 1, false, snapshot("12-3-4567"));
         JSONObject params = new JSONObject(notification.extras.getString(HyperIsland.PARAM)).getJSONObject("param_v2");
         assertFalse(params.getBoolean("enableFloat"));
         assertTrue((notification.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);

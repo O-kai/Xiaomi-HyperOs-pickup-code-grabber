@@ -15,6 +15,7 @@ import org.json.JSONObject;
 final class HyperIsland {
     static final String PARAM = "miui.focus.param";
     private static final String PIC = "miui.focus.pic_pickup";
+    private static final String SMALL_PIC = "miui.focus.pic_pickup_small";
     private static final String OPEN = "miui.focus.action_open";
     private static final String DONE = "miui.focus.action_done";
 
@@ -50,14 +51,12 @@ final class HyperIsland {
         extras.putString(PARAM, payload(code, place, count, alert).toString());
         Bundle pictures = new Bundle();
         pictures.putParcelable(PIC, Icon.createWithResource(context, R.drawable.pickup_brand));
+        pictures.putParcelable(SMALL_PIC, Icon.createWithResource(context, R.drawable.ic_pickup_parcel));
         extras.putBundle("miui.focus.pics", pictures);
         Bundle actions = new Bundle();
         actions.putParcelable(OPEN, open);
         actions.putParcelable(DONE, done);
         extras.putBundle("miui.focus.actions", actions);
-        if (RearScreen.available(context)) {
-            extras.putAll(RearScreen.extras(context, code, place, count, open, done, alert));
-        }
         return extras;
     }
 
@@ -70,8 +69,8 @@ final class HyperIsland {
                 .put("islandTimeout", 3600)
                 .put("bigIslandArea", new JSONObject()
                         .put("imageTextInfoLeft", new JSONObject().put("type", 1)
-                                .put("picInfo", picture).put("textInfo", text))
-                        .put("picInfo", picture))
+                                .put("textInfo", text))
+                        .put("picInfo", new JSONObject().put("type", 1).put("pic", SMALL_PIC)))
                 .put("smallIslandArea", new JSONObject().put("picInfo", picture));
         JSONObject params = new JSONObject().put("protocol", 1).put("business", "express")
                 .put("updatable", true).put("reopen", "reopen")
@@ -86,10 +85,10 @@ final class HyperIsland {
                         .put("colorTitle", "#315CE8").put("colorTitleDark", "#A9BEFF"))
                 .put("hintInfo", new JSONObject().put("type", 1).put("title", summary)
                         .put("content", "取件提醒")
-                        .put("actionInfo", new JSONObject().put("action", OPEN)))
-                .put("actions", new JSONArray()
-                        .put(new JSONObject().put("action", OPEN))
-                        .put(new JSONObject().put("action", DONE)));
+                        .put("actionInfo", new JSONObject().put("action", DONE)))
+                // OS4's ModuleTextButton4ViewHolder can crash SystemUI on action-only
+                // textButton entries. Use the standard actions and hintInfo slots.
+                .put("actions", new JSONArray().put(new JSONObject().put("action", OPEN)));
         return new JSONObject().put("param_v2", params);
     }
 }

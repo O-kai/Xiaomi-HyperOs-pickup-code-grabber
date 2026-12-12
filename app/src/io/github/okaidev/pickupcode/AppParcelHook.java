@@ -174,7 +174,16 @@ public final class AppParcelHook {
                     }
                     List<AppParcelData.Event> events = extract.get();
                     ModuleLog.log("APP-DATA parsed from " + pkg + " count=" + events.size());
-                    for (AppParcelData.Event event : events) deliver(context, pkg, event);
+                    for (AppParcelData.Event event : events) {
+                        try {
+                            deliver(context, pkg, event);
+                        } catch (IllegalArgumentException | SecurityException e) {
+                            logFailure("provider call from " + pkg + " (check auto-start permissions)", e);
+                            break;
+                        } catch (RuntimeException e) {
+                            logFailure("delivery from " + pkg, e);
+                        }
+                    }
                 } catch (Throwable t) { logFailure("worker", t); }
             });
         } catch (java.util.concurrent.RejectedExecutionException busy) {

@@ -96,11 +96,10 @@ public class AppParcelFlowTest {
                 assertEquals("—", record.place);
             }
             NotificationManager manager = context.getSystemService(NotificationManager.class);
-            assertEquals(2, manager.getActiveNotifications().length);
+            assertEquals(1, manager.getActiveNotifications().length);
             Notification notification = findNotification(manager, Notifier.PICKUP_ID);
-            Notification rear = findNotification(manager, Notifier.REAR_ID);
-            assertNotNull(rear.extras.getParcelable(RearScreen.AOD));
-            android.widget.RemoteViews rearViews = rear.extras.getParcelable(RearScreen.VIEW);
+            assertNotNull(notification.extras.getParcelable(RearScreen.AOD));
+            android.widget.RemoteViews rearViews = notification.extras.getParcelable(RearScreen.VIEW);
             View rearCard = rearViews.apply(context, new FrameLayout(context));
             assertEquals("2 件待取", ((TextView) rearCard.findViewById(R.id.rear_count)).getText());
             assertEquals(notification.extras.getString(Notification.EXTRA_TITLE),
@@ -115,8 +114,10 @@ public class AppParcelFlowTest {
             awaitPending(repository, 1);
             assertNull(shadowOf((android.app.Application) context).getNextStartedActivity());
             Notification remaining = findNotification(manager, Notifier.PICKUP_ID);
-            assertEquals("1 件待取", findNotification(manager, Notifier.REAR_ID)
-                    .extras.getString(Notification.EXTRA_TITLE));
+            assertEquals(1, manager.getActiveNotifications().length);
+            android.widget.RemoteViews updatedRear = remaining.extras.getParcelable(RearScreen.VIEW);
+            View updated = updatedRear.apply(context, new FrameLayout(context));
+            assertEquals("1 件待取", ((TextView) updated.findViewById(R.id.rear_count)).getText());
             assertEquals(remainingCode, remaining.extras.getString(Notification.EXTRA_TITLE));
             assertTrue((remaining.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
 
