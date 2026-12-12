@@ -9,4 +9,5 @@
     <string name="shortcut_add_widget_short">添加小部件</string>
     <string name="shortcut_add_widget_long">把「取件码」小组件添加到桌面</string>
     <string name="shortcut_add_widget_disabled">取件码助手已停用</string>
+    <string name="module_description">从短信、通知和 App 包裹数据提取取件码，支持小米超级岛与背屏提醒。</string>
 </resources>

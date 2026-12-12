@@ -54,13 +54,17 @@
 |---|---|
 | 系统 | HyperOS / MIUI、ColorOS 16（一加 / OPPO / realme），或荣耀 MagicOS 7+；Android 9 及以上 |
 | Root | Magisk 或 KernelSU（需要 `su`；写入系统待办依赖 root。荣耀侧给日历权限后可不 root 写入） |
-| 框架 | LSPosed 或兼容实现（Vector 等） |
-| 作用域 | 必勾 4 项：**系统框架**（LSPosed 2.x 叫「系统框架 / system」，旧版叫「Android 系统 / android」，两者等价，勾一个即可）、**电话**、**短信**（小米/一加是 `com.android.mms`，荣耀是 `com.hihonor.mms`）、**电话和短信存储**（`com.android.providers.telephony`）。可选加强项：**系统桌面**（读组件在桌面上的真实像素矩形，预览 1:1；不勾则按格子换算，误差 1~2px）；「小米笔记」和重复的「Android 系统」不再推荐勾选（勾着也不影响） |
+| 框架 | 支持 libxposed API 102 的 LSPosed 或兼容实现 |
+| 作用域 | 必勾 4 项：**系统框架**（作用域包名为 `system`）、**电话**、**短信**（小米/一加是 `com.android.mms`，荣耀是 `com.hihonor.mms`）、**电话和短信存储**（`com.android.providers.telephony`）。可选加强项：**系统桌面**（读组件在桌面上的真实像素矩形，预览 1:1；不勾则按格子换算，误差 1~2px）；「小米笔记」和重复的「Android 系统」不再推荐勾选（勾着也不影响） |
 
 > ⚠️ 作用域里的**框架那一项**（新版叫「系统框架」、旧版叫「Android 系统」）最容易被漏掉——
 > 漏勾它，模块会显示已激活却什么都抓不到。勾完必须**重启手机**。
 
 ---
+
+菜鸟、拼多多的 App 内包裹提取默认关闭。在设置打开开关后，在 LSPosed 勾选对应 App 并重启它。打开物流页加载包裹数据即可触发提取。拼多多仅记录待取且带有明确取件码的包裹。[App 内包裹提取说明](docs/app-parcel-hooks.md)
+
+支持的 HyperOS 机型可以在超级岛和背屏显示待取件。背屏跟随全部本地待取记录，重点展示取件码、地点与件数。背屏适配依赖 `com.xiaomi.subscreencenter` 作用域和系统背屏设置。[推送与背屏说明](docs/pending-reminders.md)
 
 ## 安装
 
@@ -179,13 +183,11 @@
 - **不联网**（除「检查更新」每 3 天查一次 GitHub Release）。
 - **不上传**。短信正文、取件码、地址都只在本地处理，没有服务器。
 - 本地数据在应用私有目录，root 可见，其他 App 读不到。
-- 权限只有三个：通知（发提醒）、网络（查更新）、开机自启（恢复提醒）。
+- 通知用于提醒，网络用于查更新，开机广播用于恢复背屏提醒。荣耀日历写入可选用读写日历权限。
 - **写进系统待办之后，那份内容归系统待办 App 管。** 它的账号同步（小米 / OPPO）
   与我们无关：模块只把一条待办写进本地库，传不传到别的设备取决于系统那边有没有
   登录账号、开没开同步；同步过程不经过本模块，也拿不到模块里的任何东西。
-- 唯一放在应用目录之外的是 `/data/local/tmp/pickup_sqlite` 里三个几 KB 的配置文件——
-  系统进程要读它们，而它进不去应用私有目录。卸载后这几个文件会留下，
-  设置 → 关于 →「清理与卸载」里讲清楚了怎么彻底清掉。
+- Hook 设置通过框架远程偏好同步。取件记录和包裹数据通过模块 Provider 本地传递。
 
 ---
 
@@ -209,7 +211,7 @@
 
 ## 版本与更新
 
-当前 **V4.3.0**（`versionCode 430`），提取规则集 **v14**。
+当前 **V4.4.15**（`versionCode 455`），提取规则集 **v14**。
 
 ```
 V<大版本>.<小版本>.<修复版本>
@@ -250,7 +252,7 @@ cd Xiaomi-HyperOs-pickup-code-grabber
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-需要 JDK 17 + Android SDK（compileSdk 34）。正式包由维护者用生产 keystore 签名后发布，
+需要 JDK 17、Android SDK Platform 37.0 和 Build Tools 37.0.0。正式包由维护者用生产 keystore 签名后发布，
 CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（14 套、511 项断言）。
 
 ---

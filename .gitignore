@@ -65,3 +65,6 @@ tools/_del.py
 docs/COOLAPK-发布用-*.txt
 docs/COOLAPK-[0-9]*.md
 docs/COOLAPK-*-评论回复.md
+
+# Gradle root build reports
+/build/reports/

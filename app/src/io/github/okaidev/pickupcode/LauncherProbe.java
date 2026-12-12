@@ -10,9 +10,6 @@ import android.view.ViewGroup;
 import java.io.File;
 import java.io.FileWriter;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 
 /**
  * 在「系统桌面」进程里读出小组件真实占的像素矩形（v4.1.0）。
@@ -39,21 +36,25 @@ public final class LauncherProbe {
     /** 写进桌面的私有目录：App 用 root 读，不涉及跨进程写权限 */
     static final String FILE_NAME = "pickup_widget_rect.txt";
 
+    private static final java.util.Set<String> PACKAGES = java.util.Set.of(
+            "com.miui.home", "com.hihonor.home", "com.android.launcher3",
+            "com.google.android.apps.nexuslauncher", "com.coloros.launcher",
+            "com.oppo.launcher", "com.bbk.launcher2", "com.sec.android.app.launcher");
+
+    static boolean supports(String pkg) { return PACKAGES.contains(pkg); }
+
     private LauncherProbe() { }
 
     /**
      * 在桌面进程安装探针。
      *
-     * @param cl      桌面进程的 ClassLoader
      * @param dataDir 桌面的 dataDir（{@code lpparam.appInfo.dataDir}）
      */
-    public static void install(ClassLoader cl, final String dataDir, final String pkg) {
+    public static void install(String dataDir, String pkg) {
+        if (dataDir == null) return;
         try {
-            Class<?> activity = XposedHelpers.findClass("android.app.Activity", cl);
-            XposedBridge.hookAllMethods(activity, "onResume", new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object self = param.thisObject;
+            HookRuntime.intercept(Activity.class.getDeclaredMethod("onResume"),
+                    HookRuntime.after((self, args, result) -> {
                     if (!(self instanceof Activity)) return;
                     Activity a = (Activity) self;
                     // 只认桌面自己的 Activity：包名匹配即可，不写死类名
@@ -62,8 +63,7 @@ public final class LauncherProbe {
                     // 布局还没完成，等一帧多一点再量
                     new Handler(Looper.getMainLooper()).postDelayed(
                             () -> probe(a, dataDir, pkg), 800L);
-                }
-            });
+            }));
             log("LauncherProbe installed @ " + pkg);
         } catch (Throwable t) {
             log("LauncherProbe install err: " + t);
@@ -143,7 +143,7 @@ public final class LauncherProbe {
             android.util.Log.d(TAG, msg);
         } catch (Throwable ignored) { }
         try {
-            XposedBridge.log("PickupCode/" + msg);
+            ModuleLog.log("PickupCode/" + msg);
         } catch (Throwable ignored) { }
     }
 }
