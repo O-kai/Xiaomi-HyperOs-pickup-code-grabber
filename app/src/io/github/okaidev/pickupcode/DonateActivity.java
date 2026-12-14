@@ -165,8 +165,13 @@ public class DonateActivity extends Activity {
     /**
      * 感谢墙：顶部一句总数 + 逐个打赏人。
      *
-     * <p>单笔的「名字 → 金额/日期/留言」直接跟在名字下面，不加小标题；
-     * 多笔的同样逐条列，不写累计金额。整块追加到内容区，随页面一起滚。
+     * <p><b>排版（v4.4.0 收拢）</b>：每笔打赏压到<b>一行</b>——
+     * 「昵称 | ¥金额 | 日期 | 留言」横向排开。昵称只在本人第一笔显示，
+     * 后续笔留同宽空位对齐，所以多笔的人不再额外占一整行名字。
+     *
+     * <p>原来一个人单笔要占三行（名字 / 金额日期 / 留言），太占地方；
+     * 现在单笔一行、两笔两行，页面短了大半。留言过长时单行截断（省略号），
+     * 不换行——换行就又回到"一笔占两行"了。
      */
     private void addThanksWall(LinearLayout root) {
         if (SUPPORTERS == null || SUPPORTERS.length == 0) return;
@@ -179,55 +184,74 @@ public class DonateActivity extends Activity {
         String summary = "已有 " + SUPPORTERS.length + " 位朋友请作者喝过奶茶";
         if (totalGifts > SUPPORTERS.length) summary += "，共 " + totalGifts + " 笔";
         TextView head = UiKit.text(this, summary, 13f, P.label);
-        head.setPadding(0, dp(18), 0, dp(6));
+        head.setPadding(0, dp(16), 0, dp(6));
         root.addView(head);
 
         for (Supporter s : SUPPORTERS) {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            // 上下内边距从 12dp 收到 9dp，配合单行排版进一步压高度
+            card.setPadding(dp(12), dp(9), dp(12), dp(9));
             card.setBackground(roundRect(P.cardSoft));
-
-            TextView name = UiKit.text(this, s.name, 14.5f, UiKit.INK);
-            name.setTypeface(null, Typeface.BOLD);
-            card.addView(name);
 
             for (int j = 0; j < s.gifts.length; j++) {
                 Gift g = s.gifts[j];
 
-                LinearLayout line = new LinearLayout(this);
-                line.setOrientation(LinearLayout.HORIZONTAL);
-                line.setGravity(Gravity.CENTER_VERTICAL);
-                line.setPadding(0, j == 0 ? dp(8) : dp(10), 0, 0);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, j == 0 ? 0 : dp(6), 0, 0);
 
-                // 金额是重点，用强调色加粗；日期退到次要色
-                TextView amt = UiKit.text(this, "¥" + g.amount, 13.5f, P.accentInk);
+                // 昵称列固定宽度：第一笔写名字，后续笔留空但占位，保证金额/日期对齐
+                TextView name = UiKit.text(this, j == 0 ? s.name : "", 13f, UiKit.INK);
+                name.setTypeface(null, Typeface.BOLD);
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                        dp(78), LinearLayout.LayoutParams.WRAP_CONTENT);
+                name.setLayoutParams(nlp);
+                row.addView(name);
+
+                // 金额是重点，强调色加粗；固定宽度让日期列对齐
+                TextView amt = UiKit.text(this, "¥" + g.amount, 12.5f, P.accentInk);
                 amt.setTypeface(null, Typeface.BOLD);
-                line.addView(amt);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                        dp(40), LinearLayout.LayoutParams.WRAP_CONTENT);
+                amt.setLayoutParams(alp);
+                row.addView(amt);
 
-                TextView date = UiKit.text(this, g.date, 11.5f, UiKit.INK3);
-                date.setPadding(dp(8), 0, 0, 0);
-                line.addView(date);
+                TextView date = UiKit.text(this, g.date, 10.5f, UiKit.INK3);
+                date.setSingleLine(true);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        dp(72), LinearLayout.LayoutParams.WRAP_CONTENT);
+                date.setLayoutParams(dlp);
+                row.addView(date);
 
-                card.addView(line);
-
-                if (g.note != null && !g.note.trim().isEmpty()) {
-                    TextView note = UiKit.text(this, "「" + g.note.trim() + "」", 12f, UiKit.INK3);
-                    note.setLineSpacing(dp(2), 1.05f);
-                    note.setPadding(dp(2), dp(4), 0, 0);
-                    card.addView(note);
+                // 留言占剩余宽度，单行截断；没有留言就不加这个控件
+                String noteText = g.note == null ? "" : g.note.trim();
+                if (!noteText.isEmpty()) {
+                    TextView note = UiKit.text(this, noteText, 11f, UiKit.INK3);
+                    note.setSingleLine(true);
+                    note.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    note.setPadding(dp(4), 0, 0, 0);
+                    LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                    note.setLayoutParams(nlp2);
+                    row.addView(note);
                 }
+
+                card.addView(row);
             }
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, dp(8), 0, 0);
+            lp.setMargins(0, dp(6), 0, 0);
             root.addView(card, lp);
         }
 
         TextView tail = UiKit.text(this, "每一份心意都记下了，谢谢你们", 11.5f, UiKit.INK3);
-        tail.setPadding(0, dp(14), 0, dp(4));
+        tail.setPadding(0, dp(12), 0, dp(4));
         root.addView(tail);
     }
 
