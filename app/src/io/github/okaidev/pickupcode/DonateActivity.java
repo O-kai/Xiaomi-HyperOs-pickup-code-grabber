@@ -77,6 +77,10 @@ public class DonateActivity extends Activity {
         hint.setPadding(0, dp(10), 0, 0);
         root.addView(hint);
 
+        // v4.4.0：感谢墙。整页已经在 ScrollView 里，直接往内容区追加即可，
+        // 不再嵌滚动容器 —— 嵌套 ScrollView 会让手势打架。
+        addThanksWall(root);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -104,6 +108,127 @@ public class DonateActivity extends Activity {
         page.addView(save);
 
         setContentView(page);
+    }
+
+    // ================================================================
+    //  感谢墙（v4.4.0）
+    // ================================================================
+
+    /** 一笔打赏：金额（整数元）、日期、留言（可为空） */
+    private static final class Gift {
+        final int amount;
+        final String date;
+        final String note;
+
+        Gift(int amount, String date, String note) {
+            this.amount = amount;
+            this.date = date;
+            this.note = note;
+        }
+    }
+
+    /** 一位打赏人：昵称 + 若干笔（按时间倒序，最新的在前） */
+    private static final class Supporter {
+        final String name;
+        final Gift[] gifts;
+
+        Supporter(String name, Gift[] gifts) {
+            this.name = name;
+            this.gifts = gifts;
+        }
+    }
+
+    /**
+     * 打赏记录（唯一数据源）。
+     *
+     * <p><b>维护规则</b>：
+     * <ol>
+     *   <li>昵称用打赏人自己给的，不要用真实姓名；</li>
+     *   <li>同一人的多笔合并到同一个 {@link Supporter} 里，按时间倒序；</li>
+     *   <li>人之间按「最新一笔」的时间倒序——刚打赏过的人排最前；</li>
+     *   <li>金额只到整数元；留言为空时那行不显示；</li>
+     *   <li>不做「累计金额」——合并后每笔都看得到，累计是多余的。</li>
+     * </ol>
+     *
+     * <p>当前是<b>演示数据</b>，等你把真实记录发我后替换。
+     */
+    private static final Supporter[] SUPPORTERS = {
+            new Supporter("示例·小柚", new Gift[]{
+                    new Gift(20, "2026-12-10", "加油，很好用！")}),
+            new Supporter("示例·晚风", new Gift[]{
+                    new Gift(30, "2026-12-08", "感谢更新，继续加油"),
+                    new Gift(20, "2026-11-20", "")}),
+            new Supporter("示例·阿哲", new Gift[]{
+                    new Gift(10, "2026-12-05", "")}),
+    };
+
+    /**
+     * 感谢墙：顶部一句总数 + 逐个打赏人。
+     *
+     * <p>单笔的「名字 → 金额/日期/留言」直接跟在名字下面，不加小标题；
+     * 多笔的同样逐条列，不写累计金额。整块追加到内容区，随页面一起滚。
+     */
+    private void addThanksWall(LinearLayout root) {
+        if (SUPPORTERS == null || SUPPORTERS.length == 0) return;
+        UiKit.Palette P = UiKit.palette(this);
+
+        int totalGifts = 0;
+        for (Supporter s : SUPPORTERS) totalGifts += s.gifts.length;
+
+        // 顶部总数：人少时不冷清，多笔时补一句笔数
+        String summary = "已有 " + SUPPORTERS.length + " 位朋友请作者喝过奶茶";
+        if (totalGifts > SUPPORTERS.length) summary += "，共 " + totalGifts + " 笔";
+        TextView head = UiKit.text(this, summary, 13f, P.label);
+        head.setPadding(0, dp(18), 0, dp(6));
+        root.addView(head);
+
+        for (Supporter s : SUPPORTERS) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            card.setBackground(roundRect(P.cardSoft));
+
+            TextView name = UiKit.text(this, s.name, 14.5f, UiKit.INK);
+            name.setTypeface(null, Typeface.BOLD);
+            card.addView(name);
+
+            for (int j = 0; j < s.gifts.length; j++) {
+                Gift g = s.gifts[j];
+
+                LinearLayout line = new LinearLayout(this);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                line.setPadding(0, j == 0 ? dp(8) : dp(10), 0, 0);
+
+                // 金额是重点，用强调色加粗；日期退到次要色
+                TextView amt = UiKit.text(this, "¥" + g.amount, 13.5f, P.accentInk);
+                amt.setTypeface(null, Typeface.BOLD);
+                line.addView(amt);
+
+                TextView date = UiKit.text(this, g.date, 11.5f, UiKit.INK3);
+                date.setPadding(dp(8), 0, 0, 0);
+                line.addView(date);
+
+                card.addView(line);
+
+                if (g.note != null && !g.note.trim().isEmpty()) {
+                    TextView note = UiKit.text(this, "「" + g.note.trim() + "」", 12f, UiKit.INK3);
+                    note.setLineSpacing(dp(2), 1.05f);
+                    note.setPadding(dp(2), dp(4), 0, 0);
+                    card.addView(note);
+                }
+            }
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(8), 0, 0);
+            root.addView(card, lp);
+        }
+
+        TextView tail = UiKit.text(this, "每一份心意都记下了，谢谢你们", 11.5f, UiKit.INK3);
+        tail.setPadding(0, dp(14), 0, dp(4));
+        root.addView(tail);
     }
 
     /** 单个收款码卡片：标签 + 等比二维码（左右各占一半宽度） */
