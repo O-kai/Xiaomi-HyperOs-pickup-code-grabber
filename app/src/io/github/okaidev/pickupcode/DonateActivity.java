@@ -60,13 +60,16 @@ public class DonateActivity extends Activity {
         desc.setPadding(0, dp(10), 0, dp(12));
         root.addView(desc);
 
-        // 二维码区：左右并排（微信 | 支付宝），一眼看清两个收款方式
-        // 相比原先上下堆叠的大图，并排后无需滚动即可扫到
+        // 二维码区：左右并排。
+        // 原图是竖版，四周有大块纯色留白；只裁掉最外侧的边角空白，
+        // 【保留微信绿底 / 支付宝蓝底、顶部品牌提示与底部品牌字样】——
+        // 整张收款码的品牌视觉要完整，不能只剩一个白卡片。
+        // 卡片上不加「微信 / 支付宝」小标题：原图里已经有品牌字样，重复。
         LinearLayout qrRow = new LinearLayout(this);
         qrRow.setOrientation(LinearLayout.HORIZONTAL);
         qrRow.setPadding(0, dp(4), 0, 0);
-        qrRow.addView(qrCard("微信", "donate_wechat.png"), qCardLp());
-        qrRow.addView(qrCard("支付宝", "donate_alipay.jpg"), qCardLp());
+        qrRow.addView(qrCard("donate_wechat.png", 0.08f, 0.03f, 0.92f, 0.81f), qCardLp());
+        qrRow.addView(qrCard("donate_alipay.jpg", 0.04f, 0.03f, 0.96f, 0.99f), qCardLp());
         root.addView(qrRow);
 
         TextView hint = new TextView(this);
@@ -200,16 +203,14 @@ public class DonateActivity extends Activity {
         int totalGifts = 0;
         for (Supporter s : SUPPORTERS) totalGifts += s.gifts.length;
 
-        // 顶部总数 + 感谢语放一起：先把「每一份心意都记下来」的态度摆出来
+        // 顶部总数 + 感谢语合并成一行，避免两行太占地方
         String summary = "已有 " + SUPPORTERS.length + " 位朋友请作者喝过奶茶";
-        if (totalGifts > SUPPORTERS.length) summary += "，共 " + totalGifts + " 笔";
-        TextView head = UiKit.text(this, summary, 13f, P.label);
-        head.setPadding(0, dp(16), 0, dp(2));
+        if (totalGifts > SUPPORTERS.length) summary += "（共 " + totalGifts + " 笔）";
+        summary += " · 每一份心意都记下了，谢谢你们";
+        TextView head = UiKit.text(this, summary, 12f, P.label);
+        head.setLineSpacing(dp(1), 1.05f);
+        head.setPadding(0, dp(16), 0, dp(8));
         root.addView(head);
-
-        TextView thanks = UiKit.text(this, "每一份心意都记下了，谢谢你们", 11.5f, UiKit.INK3);
-        thanks.setPadding(0, 0, 0, dp(8));
-        root.addView(thanks);
 
         for (Supporter s : SUPPORTERS) {
             LinearLayout card = new LinearLayout(this);
@@ -282,33 +283,45 @@ public class DonateActivity extends Activity {
         root.addView(missing);
     }
 
-    /** 单个收款码卡片：标签 + 等比二维码（左右各占一半宽度） */
-    private LinearLayout qrCard(String label, String asset) {
+    /**
+     * 单个收款码卡片：裁掉原图四周多余的纯色留白后等比显示。
+     *
+     * <p>裁剪只去掉边缘空白，<b>保留完整品牌视觉</b>——微信绿底、支付宝蓝底、
+     * 顶部「推荐使用…」与底部品牌字样都在。曾经裁成纯白卡片只留码，
+     * 用户反馈「场景不合适」，收款码的品牌背景本身就是可信度的一部分。
+     *
+     * <p>裁剪只作用于「显示」；{@link #saveQrToDownload()} 保存的是 assets 原图，
+     * 用户拿到的仍是完整收款码，不影响扫码。
+     *
+     * @param cropL/cropT/cropR/cropB 裁剪区占原图宽高的比例（0~1）
+     */
+    private LinearLayout qrCard(String asset,
+                                float cropL, float cropT, float cropR, float cropB) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(6), dp(12), dp(6), dp(12));
+        card.setPadding(dp(6), dp(10), dp(6), dp(10));
         card.setBackground(roundRect(UiKit.palette(this).cardSoft));
-
-        TextView tag = new TextView(this);
-        tag.setText(label);
-        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        tag.setTextColor(UiKit.INK);
-        tag.setTypeface(null, android.graphics.Typeface.BOLD);
-        tag.setPadding(0, 0, 0, dp(8));
-        card.addView(tag);
 
         ImageView img = new ImageView(this);
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        // 按卡片宽度等比缩放，避免大图撑破布局 / 小图糊掉
+        // 卡片宽度撑满可用空间；高度 240dp（比原先的正方形 190dp 更高），
+        // 让保留品牌背景的竖图也能放大显示，码更清晰。
         int w = Math.max(dp(120), (getResources().getDisplayMetrics().widthPixels - dp(96)) / 2);
-        img.setLayoutParams(new LinearLayout.LayoutParams(w, w));
+        int h = dp(240);
+        img.setLayoutParams(new LinearLayout.LayoutParams(w, h));
         try {
             InputStream is = getAssets().open(asset);
-            Bitmap bmp = BitmapFactory.decodeStream(is);
+            Bitmap src = BitmapFactory.decodeStream(is);
             is.close();
-            if (bmp != null) {
-                img.setImageBitmap(bmp);
+            if (src != null) {
+                int l = (int) (src.getWidth() * cropL);
+                int t = (int) (src.getHeight() * cropT);
+                int r = (int) (src.getWidth() * cropR);
+                int b = (int) (src.getHeight() * cropB);
+                Bitmap cropped = Bitmap.createBitmap(src, l, t,
+                        Math.max(1, r - l), Math.max(1, b - t));
+                img.setImageBitmap(cropped);
             } else {
                 img.setBackgroundColor(UiKit.palette(this).cardSoft);
             }
