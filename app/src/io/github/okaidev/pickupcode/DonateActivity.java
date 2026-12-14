@@ -114,13 +114,18 @@ public class DonateActivity extends Activity {
     //  感谢墙（v4.4.0）
     // ================================================================
 
-    /** 一笔打赏：金额（整数元）、日期、留言（可为空） */
+    /**
+     * 一笔打赏：金额、日期、留言（可为空）。
+     *
+     * <p>金额用字符串而不是 int：真机记录里有 6.6 元这类小数，
+     * 存成 int 要么丢精度、要么得额外处理格式化，直接存原文最省事也最准。
+     */
     private static final class Gift {
-        final int amount;
+        final String amount;
         final String date;
         final String note;
 
-        Gift(int amount, String date, String note) {
+        Gift(String amount, String date, String note) {
             this.amount = amount;
             this.date = date;
             this.note = note;
@@ -143,23 +148,30 @@ public class DonateActivity extends Activity {
      *
      * <p><b>维护规则</b>：
      * <ol>
-     *   <li>昵称用打赏人自己给的，不要用真实姓名；</li>
+     *   <li>昵称照打赏人给的写（含其自行脱敏的 * 号），不用真实姓名；</li>
      *   <li>同一人的多笔合并到同一个 {@link Supporter} 里，按时间倒序；</li>
      *   <li>人之间按「最新一笔」的时间倒序——刚打赏过的人排最前；</li>
-     *   <li>金额只到整数元；留言为空时那行不显示；</li>
+     *   <li>金额写原文（含小数，如 "6.6"）；留言为空时那行不显示；</li>
      *   <li>不做「累计金额」——合并后每笔都看得到，累计是多余的。</li>
      * </ol>
      *
-     * <p>当前是<b>演示数据</b>，等你把真实记录发我后替换。
+     * <p>渠道（支付宝 / 微信 / qq红包）不单独展示：一行的空间优先给昵称、
+     * 金额、日期、留言；渠道属于转账信息，展示出来隐私意味更强。
+     * 来源只记在下面注释里备查。
+     *
+     * <p>2026-12-14 首批 5 条，按时间倒序。来源：支付宝 ×2、微信 ×2、qq红包 ×1。
      */
     private static final Supporter[] SUPPORTERS = {
-            new Supporter("示例·小柚", new Gift[]{
-                    new Gift(20, "2026-12-10", "加油，很好用！")}),
-            new Supporter("示例·晚风", new Gift[]{
-                    new Gift(30, "2026-12-08", "感谢更新，继续加油"),
-                    new Gift(20, "2026-11-20", "")}),
-            new Supporter("示例·阿哲", new Gift[]{
-                    new Gift(10, "2026-12-05", "")}),
+            new Supporter("**阳", new Gift[]{
+                    new Gift("5", "2026-12-09", "")}),            // 支付宝 22:35
+            new Supporter("279***865", new Gift[]{
+                    new Gift("20", "2026-12-04", "大佬，实力不用质疑，给你赞赏哦")}), // 微信
+            new Supporter("625***697", new Gift[]{
+                    new Gift("6.6", "2026-09-25", "辛苦，早点休息，中秋快乐")}),      // qq红包
+            new Supporter("290***748", new Gift[]{
+                    new Gift("15", "2026-09-10", "软件模块NB群友打赏")}),            // 微信
+            new Supporter("**煜", new Gift[]{
+                    new Gift("5", "2026-09-08", "tm这么好的软件怎么不早点告诉我")}), // 支付宝
     };
 
     /**
