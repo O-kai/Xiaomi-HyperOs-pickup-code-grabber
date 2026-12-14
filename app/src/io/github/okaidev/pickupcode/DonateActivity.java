@@ -155,35 +155,43 @@ public class DonateActivity extends Activity {
      *   <li>不做「累计金额」——合并后每笔都看得到，累计是多余的。</li>
      * </ol>
      *
-     * <p>渠道（支付宝 / 微信 / qq红包）不单独展示：一行的空间优先给昵称、
-     * 金额、日期、留言；渠道属于转账信息，展示出来隐私意味更强。
-     * 来源只记在下面注释里备查。
+     * <p><b>用户提供的原始数据（完整保留，不要删）</b>——展示时可能省略渠道、
+     * 把时间精确到日，但这里留全，方便日后回顾或补充：
      *
-     * <p>2026-12-14 首批 5 条，按时间倒序。来源：支付宝 ×2、微信 ×2、qq红包 ×1。
+     * <pre>
+     * **阳，支付宝，2026-12-09 22:35:11，5元
+     * **煜，支付宝，2026-09-08 03:20:12，5元，"tm这么好的软件怎么不早点告诉我"
+     * 625***697，qq红包，2026-09-25 04:50，6.6元，"辛苦，早点休息，中秋快乐"
+     * 290***748，微信，2026-09-10 17:05:30，15元，"软件模块NB群友打赏"
+     * 279***865，微信，2026-12-04 00:31:39，20元，"大佬，实力不用质疑，给你赞赏哦"
+     * </pre>
+     *
+     * <p>展示规则：渠道不单独上墙（一行空间优先给昵称/金额/日期/留言，
+     * 且渠道属转账信息，展示隐私意味更强）；时间只精确到日够用；
+     * 留言完整展示、按长度缩放字号并换行，不截断。
      */
     private static final Supporter[] SUPPORTERS = {
             new Supporter("**阳", new Gift[]{
-                    new Gift("5", "2026-12-09", "")}),            // 支付宝 22:35
+                    new Gift("5", "2026-12-09", "")}),            // 支付宝 22:35:11
             new Supporter("279***865", new Gift[]{
-                    new Gift("20", "2026-12-04", "大佬，实力不用质疑，给你赞赏哦")}), // 微信
+                    new Gift("20", "2026-12-04", "大佬，实力不用质疑，给你赞赏哦")}), // 微信 00:31:39
             new Supporter("625***697", new Gift[]{
-                    new Gift("6.6", "2026-09-25", "辛苦，早点休息，中秋快乐")}),      // qq红包
+                    new Gift("6.6", "2026-09-25", "辛苦，早点休息，中秋快乐")}),      // qq红包 04:50
             new Supporter("290***748", new Gift[]{
-                    new Gift("15", "2026-09-10", "软件模块NB群友打赏")}),            // 微信
+                    new Gift("15", "2026-09-10", "软件模块NB群友打赏")}),            // 微信 17:05:30
             new Supporter("**煜", new Gift[]{
-                    new Gift("5", "2026-09-08", "tm这么好的软件怎么不早点告诉我")}), // 支付宝
+                    new Gift("5", "2026-09-08", "tm这么好的软件怎么不早点告诉我")}), // 支付宝 03:20:12
     };
 
     /**
-     * 感谢墙：顶部一句总数 + 逐个打赏人。
+     * 感谢墙：顶部总数 + 感谢语，接着逐个打赏人，最后一句遗漏提示。
      *
-     * <p><b>排版（v4.4.0 收拢）</b>：每笔打赏压到<b>一行</b>——
-     * 「昵称 | ¥金额 | 日期 | 留言」横向排开。昵称只在本人第一笔显示，
-     * 后续笔留同宽空位对齐，所以多笔的人不再额外占一整行名字。
+     * <p><b>排版</b>：每笔打赏一行「昵称 | ¥金额 | 日期 | 留言」横向排开。
+     * 昵称只在本人第一笔显示，后续笔留同宽空位对齐。
      *
-     * <p>原来一个人单笔要占三行（名字 / 金额日期 / 留言），太占地方；
-     * 现在单笔一行、两笔两行，页面短了大半。留言过长时单行截断（省略号），
-     * 不换行——换行就又回到"一笔占两行"了。
+     * <p>留言<b>完整展示、不截断</b>：按字数分级缩放字号（≤12 字 11sp、13-24 字 10sp、
+     * 更多 9.5sp），允许换行到最多 4 行。用户明确要求「每一份心意都记下来」，
+     * 宁可多占两行，也不能把话截掉。
      */
     private void addThanksWall(LinearLayout root) {
         if (SUPPORTERS == null || SUPPORTERS.length == 0) return;
@@ -192,17 +200,20 @@ public class DonateActivity extends Activity {
         int totalGifts = 0;
         for (Supporter s : SUPPORTERS) totalGifts += s.gifts.length;
 
-        // 顶部总数：人少时不冷清，多笔时补一句笔数
+        // 顶部总数 + 感谢语放一起：先把「每一份心意都记下来」的态度摆出来
         String summary = "已有 " + SUPPORTERS.length + " 位朋友请作者喝过奶茶";
         if (totalGifts > SUPPORTERS.length) summary += "，共 " + totalGifts + " 笔";
         TextView head = UiKit.text(this, summary, 13f, P.label);
-        head.setPadding(0, dp(16), 0, dp(6));
+        head.setPadding(0, dp(16), 0, dp(2));
         root.addView(head);
+
+        TextView thanks = UiKit.text(this, "每一份心意都记下了，谢谢你们", 11.5f, UiKit.INK3);
+        thanks.setPadding(0, 0, 0, dp(8));
+        root.addView(thanks);
 
         for (Supporter s : SUPPORTERS) {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            // 上下内边距从 12dp 收到 9dp，配合单行排版进一步压高度
             card.setPadding(dp(12), dp(9), dp(12), dp(9));
             card.setBackground(roundRect(P.cardSoft));
 
@@ -211,44 +222,44 @@ public class DonateActivity extends Activity {
 
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
+                // 留言可能换行，整行顶部对齐，避免长留言把昵称/金额拉到垂直居中
+                row.setGravity(Gravity.TOP);
                 row.setPadding(0, j == 0 ? 0 : dp(6), 0, 0);
 
-                // 昵称列固定宽度：第一笔写名字，后续笔留空但占位，保证金额/日期对齐
+                // 昵称列 74dp：真机最长 279***865 共 9 字符需要约 70dp，
+                // 留几 dp 给金额间距，否则会显示成「279***865¥20」黏在一起
                 TextView name = UiKit.text(this, j == 0 ? s.name : "", 13f, UiKit.INK);
                 name.setTypeface(null, Typeface.BOLD);
                 name.setSingleLine(true);
                 name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                        dp(78), LinearLayout.LayoutParams.WRAP_CONTENT);
-                name.setLayoutParams(nlp);
+                name.setLayoutParams(new LinearLayout.LayoutParams(
+                        dp(74), LinearLayout.LayoutParams.WRAP_CONTENT));
                 row.addView(name);
 
-                // 金额是重点，强调色加粗；固定宽度让日期列对齐
                 TextView amt = UiKit.text(this, "¥" + g.amount, 12.5f, P.accentInk);
                 amt.setTypeface(null, Typeface.BOLD);
-                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                        dp(40), LinearLayout.LayoutParams.WRAP_CONTENT);
-                amt.setLayoutParams(alp);
+                amt.setSingleLine(true);
+                amt.setLayoutParams(new LinearLayout.LayoutParams(
+                        dp(40), LinearLayout.LayoutParams.WRAP_CONTENT));
                 row.addView(amt);
 
                 TextView date = UiKit.text(this, g.date, 10.5f, UiKit.INK3);
                 date.setSingleLine(true);
-                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                        dp(72), LinearLayout.LayoutParams.WRAP_CONTENT);
-                date.setLayoutParams(dlp);
+                date.setLayoutParams(new LinearLayout.LayoutParams(
+                        dp(72), LinearLayout.LayoutParams.WRAP_CONTENT));
                 row.addView(date);
 
-                // 留言占剩余宽度，单行截断；没有留言就不加这个控件
+                // 留言：完整显示，按字数分级缩放字号，最多 4 行，不省略
                 String noteText = g.note == null ? "" : g.note.trim();
                 if (!noteText.isEmpty()) {
-                    TextView note = UiKit.text(this, noteText, 11f, UiKit.INK3);
-                    note.setSingleLine(true);
-                    note.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    float sp = noteText.length() <= 12 ? 11f
+                            : noteText.length() <= 24 ? 10f : 9.5f;
+                    TextView note = UiKit.text(this, noteText, sp, UiKit.INK3);
+                    note.setMaxLines(4);              // 兜底：极端长留言也不至于撑爆页面
+                    note.setLineSpacing(dp(1), 1.05f);
                     note.setPadding(dp(4), 0, 0, 0);
-                    LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                    note.setLayoutParams(nlp2);
+                    note.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
                     row.addView(note);
                 }
 
@@ -262,9 +273,13 @@ public class DonateActivity extends Activity {
             root.addView(card, lp);
         }
 
-        TextView tail = UiKit.text(this, "每一份心意都记下了，谢谢你们", 11.5f, UiKit.INK3);
-        tail.setPadding(0, dp(12), 0, dp(4));
-        root.addView(tail);
+        // 底部：漏记找回的话术。措辞轻、把责任揽在自己身上，别让人觉得被忽视。
+        TextView missing = UiKit.text(this,
+                "如果有小伙伴打赏了却没出现在这里，欢迎找作者补上 —— 可能是我遗漏了",
+                11f, UiKit.INK3);
+        missing.setLineSpacing(dp(2), 1.05f);
+        missing.setPadding(0, dp(14), 0, dp(4));
+        root.addView(missing);
     }
 
     /** 单个收款码卡片：标签 + 等比二维码（左右各占一半宽度） */
