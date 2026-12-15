@@ -2855,6 +2855,18 @@ public class LauncherActivity extends Activity {
                 "901543676 · 进群备注「取件码助手」", copyPill());
         qqRow2.setOnClickListener(v -> copyQqGroup());
         wrap.addView(qqRow2);
+        // v4.4.0：与设置页顶部保持一致的「软件公众号 / 点击获取最新版本」两行
+        wrap.addView(UiKit.divider(this, P));
+        LinearLayout wechatRow2 = UiKit.row(this, P, R.drawable.ic_chat, "软件公众号",
+                "微信搜索：欧锴的宝藏屋", copyPill(this::copyWechatOfficial));
+        wechatRow2.setOnClickListener(v -> copyWechatOfficial());
+        wrap.addView(wechatRow2);
+        wrap.addView(UiKit.divider(this, P));
+        LinearLayout latestRow2 = UiKit.row(this, P, R.drawable.ic_download, "点击获取最新版本",
+                "国内用户跳转夸克网盘下载（长按可复制链接）", UiKit.chevron(this, P));
+        latestRow2.setOnClickListener(v -> openQuarkDownload());
+        latestRow2.setOnLongClickListener(v -> { copyQuarkLink(); return true; });
+        wrap.addView(latestRow2);
         wrap.addView(UiKit.divider(this, P));
         wrap.addView(toolRow(R.drawable.ic_globe, "开发者酷安主页",
                 "在酷安留言找作者", v -> openUrl(COOLAPK_URL)));
