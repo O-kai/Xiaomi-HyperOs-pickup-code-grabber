@@ -79,10 +79,11 @@ public class UpdateCenter {
     }
 
     /**
-     * 手动检查：用户主动发起 → 不受「允许联网」开关约束，两项都查。
+     * 手动检查：仅在「允许联网检查」开启时可用（关闭时 UI 会改为说明框 + 夸克引导）。
      */
     public static void checkNow(Activity act, Runnable onComplete) {
         if (act == null) return;
+        if (!NetPolicy.autoNetAllowed(act.getApplicationContext())) return;
         run(act, true, true, true, onComplete);
     }
 
@@ -193,6 +194,7 @@ public class UpdateCenter {
      * @return 0=未查 1=已更新 2=已是最新 3=网络失败 4=完整性校验未通过（已拒绝）
      */
     public static int fetchRules(Context ctx) {
+        if (!NetPolicy.autoNetAllowed(ctx)) return 0;  // v4.4.0：关闭联网时不发请求
         String fromA = fetchFrom(MIRROR_A);
         String fromB = fetchFrom(MIRROR_B);
 
@@ -273,6 +275,7 @@ public class UpdateCenter {
      * @return 0=未查 1=已更新 2=已是最新（内容相同） 3=网络失败 4=完整性未通过
      */
     public static int fetchRulesForced(Context ctx) {
+        if (!NetPolicy.autoNetAllowed(ctx)) return 0;  // v4.4.0：关闭联网时不发请求
         String a = fetchFrom(MIRROR_A);
         String b = fetchFrom(MIRROR_B);
         String fetched = a != null ? a : b;

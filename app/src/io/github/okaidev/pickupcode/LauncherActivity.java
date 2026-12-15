@@ -182,8 +182,10 @@ public class LauncherActivity extends Activity {
     private LinearLayout pickupNotifyRow;
     /** 「外观」行（主题/配色变化后要刷新副标题） */
     private LinearLayout appearanceRow;
-    /** 「检查更新」行（自动检查开关变化后要刷新副标题） */
+    /** 「允许联网检查」行（开关变化后要刷新副标题） */
     private LinearLayout updateRow;
+    /** 「官方规则集」行（联网开关变化后要刷新副标题/徽标） */
+    private LinearLayout ruleRowRef;
     /** 本地记录管理（保留期 / 导出导入 / 清理），与取件记录页共用实现 */
     private final RecordManager recordManager = new RecordManager(this);
     private TextView notiScopeHintView;
@@ -1113,14 +1115,20 @@ public class LauncherActivity extends Activity {
         LinearLayout ruleCard = UiKit.card(this, P);
         // v4.5：「已是最新」徽标改为可点击，点一下手动拉取最新规则。
         // 频率限制 8 秒一次（见 checkRulesManually），避免连点造成无谓请求。
-        ruleBadgeView = UiKit.badgeAccent(this, P, "已是最新");
+        final boolean netOn = NetPolicy.autoNetAllowed(this);
+        ruleBadgeView = UiKit.badgeAccent(this, P, netOn ? "已是最新" : "离线");
         LinearLayout ruleRow = UiKit.row(this, P, R.drawable.ic_rules,
                 "官方规则集 v" + PickupExtractor.getActiveRulesVersion(),
-                "点击检查 · 长按强制覆盖", ruleBadgeView);
-        ruleRow.setOnClickListener(v -> checkRulesManually());
-        // v4.2.1：长按 = 强制用云端覆盖本地（本机测试版时间戳较晚时的解套出口）。
-        // 副标题里说清，不藏暗门——用户得知道有这个能力。
+                ruleSubtitle(), ruleBadgeView);
+        ruleRowRef = ruleRow;
+        // v4.4.0：允许联网检查关闭时，点击/长按都改成「小框说明 → 去夸克网盘」，
+        // 不发出任何网络请求；打开时完全保持原有逻辑（点击检查 / 长按强制覆盖）。
+        ruleRow.setOnClickListener(v -> {
+            if (!NetPolicy.autoNetAllowed(this)) { showRulesOfflineDialog(); return; }
+            checkRulesManually();
+        });
         ruleRow.setOnLongClickListener(v -> {
+            if (!NetPolicy.autoNetAllowed(this)) { showRulesOfflineDialog(); return true; }
             Toast.makeText(this, "强制用云端规则覆盖本地…", Toast.LENGTH_SHORT).show();
             checkRulesManually(true);
             return true;
@@ -2030,14 +2038,18 @@ public class LauncherActivity extends Activity {
         netSw.setOnToggle(on -> {
             NetPolicy.setAutoNetAllowed(this, on);
             Toast.makeText(this, on
-                    ? "已开启自动联网（3 天一次静默检查软件与规则更新）"
-                    : "已进入纯离线模式 ✓\n自动联网已停止；核心功能不受影响，仍可手动检查更新",
+                    ? "已开启联网检查（3 天一次静默检查软件与规则更新）"
+                    : "已关闭联网检查 ✓\n不再访问网络；核心功能不受影响",
                     Toast.LENGTH_LONG).show();
             refreshUpdateRow();
+            refreshRuleRow();
         });
-        updateRow = UiKit.row(this, P, R.drawable.ic_refresh, "检查更新",
+        updateRow = UiKit.row(this, P, R.drawable.ic_refresh, "允许联网检查",
                 updateLabel(), netSw);
-        updateRow.setOnClickListener(v -> checkUpdateNow());
+        updateRow.setOnClickListener(v -> {
+            if (!NetPolicy.autoNetAllowed(this)) { showNetOffDialog(); return; }
+            checkUpdateNow();
+        });
         perCard.addView(updateRow);
 
         box.addView(perCard, UiKit.cardLp(this, 0f));
@@ -2323,11 +2335,59 @@ public class LauncherActivity extends Activity {
                 + " · " + (UiKit.navBlur(this) ? "半透明底栏" : "实底栏");
     }
 
-    /** 「检查更新」行的副标题：说明自动检查状态，点行立即检查 */
+    /** 「允许联网检查」行的副标题：说明范围与当前状态 */
     private String updateLabel() {
         return NetPolicy.autoNetAllowed(this)
-                ? "自动检查已开启（3 天一次）· 点此检查"
-                : "自动检查已关闭 · 点此手动检查一次";
+                ? "仅用于更新与规则集 · 3 天自动一次 · 点此行立即检查"
+                : "仅用于更新与规则集 · 其余全部本地";
+    }
+
+    /** 「官方规则集」行的副标题：关闭时改为引导去夸克网盘看最新版 */
+    private String ruleSubtitle() {
+        return NetPolicy.autoNetAllowed(this)
+                ? "点击检查 · 长按强制覆盖"
+                : "联网检查已关闭 · 点击查看最新版本";
+    }
+
+    private void refreshRuleRow() {
+        if (ruleRowRef != null) {
+            LinearLayout col = (LinearLayout) ruleRowRef.getChildAt(1);
+            if (col != null && col.getChildCount() >= 2) {
+                View sub = col.getChildAt(1);
+                if (sub instanceof TextView) ((TextView) sub).setText(ruleSubtitle());
+            }
+        }
+        if (ruleBadgeView != null) {
+            ruleBadgeView.setText(NetPolicy.autoNetAllowed(this) ? "已是最新" : "离线");
+        }
+    }
+
+    /** 联网检查关闭时点规则集：小框说明 → 去夸克网盘（不直接弹浏览器） */
+    private void showRulesOfflineDialog() {
+        UiKit.dialog(this, P, R.drawable.ic_rules, "获取最新规则集",
+                "最新规则集随新版本一起发布。\n当前内置：v" + PickupExtractor.getActiveRulesVersion()
+                        + "\n\n联网检查已关闭。去夸克网盘下载最新版本即可连同规则集一起更新；"
+                        + "也可在「设置 → 允许联网检查」打开在线检查。",
+                null,
+                UiKit.primary("去夸克网盘", () -> openQuarkDownload()),
+                UiKit.ghost("取消", () -> {}));
+    }
+
+    /** 联网检查关闭时点更新行：说明 + 去夸克网盘 / 开启检查 */
+    private void showNetOffDialog() {
+        UiKit.dialog(this, P, R.drawable.ic_refresh, "联网检查已关闭",
+                "当前不访问网络。\n开启后可在线检查软件更新与规则集；"
+                        + "也可以直接去夸克网盘下载最新版本。",
+                null,
+                UiKit.primary("去夸克网盘", () -> openQuarkDownload()),
+                UiKit.ghost("开启联网检查", () -> {
+                    NetPolicy.setAutoNetAllowed(this, true);
+                    if (netSw != null) netSw.setChecked(true, false);
+                    refreshUpdateRow();
+                    refreshRuleRow();
+                    Toast.makeText(this, "已开启联网检查", Toast.LENGTH_SHORT).show();
+                }),
+                UiKit.ghost("取消", () -> {}));
     }
 
     private void refreshUpdateRow() {
@@ -2817,6 +2877,7 @@ public class LauncherActivity extends Activity {
     // ================================================================
 
     private void checkUpdateNow() {
+        if (!NetPolicy.autoNetAllowed(this)) { showNetOffDialog(); return; }
         Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
         UpdateCenter.checkNow(this, this::refreshHealth);
     }
@@ -2893,7 +2954,7 @@ public class LauncherActivity extends Activity {
                 "· 本项目以 MIT License 开源，仅供学习交流；使用即表示你自行承担相应风险。\n\n"
                         + "· 隐私：模块不申请短信权限，不收集、不上传任何个人信息；短信内容仅在本机内存中解析，"
                         + "写入的是你自己的待办。\n\n"
-                        + "· 联网：仅在「自动检查更新」开启时访问 GitHub Releases 与规则热更新，"
+                        + "· 联网：仅在「允许联网检查」开启时访问 GitHub Releases 与规则热更新，"
                         + "可在设置里关闭，关闭后完全离线。\n\n"
                         + "· 风险提示：需要 root 与 LSPosed 环境；「冻结免疫直写」会给系统进程授权 root，"
                         + "请自行评估后再开启。", null,
@@ -4292,7 +4353,7 @@ public class LauncherActivity extends Activity {
     }
 
     /** 夸克网盘分享页（国内用户的更新下载渠道；由作者提供链接，填入此处即可） */
-    private static final String QUARK_URL = "";
+    private static final String QUARK_URL = "https://pan.quark.cn/s/0f6549448079";
 
     private void openQuarkDownload() {
         String url = QUARK_URL == null ? "" : QUARK_URL.trim();
