@@ -171,12 +171,18 @@ public class TodoWriter {
         String day = time.length() >= 10 ? time.substring(0, 10) : time;
         for (String code : codes) {
             String fingerprint = code + "|" + day;
-            if (seen.contains(fingerprint)) {
+            // v4.4.0：跨天同码重复（真机：16-2-9107 在 12-14、12-15 各写了一条待办）。
+            // 指纹带「当天」，隔天再来就失配；但目标库里如果还挂着**同码未完成待办**，
+            // 那是同一包裹的重复通知，不该再插第二条。
+            // 所以判据从「只有指纹命中才查库」改成：不管指纹，先看目标库有没有未完成同码。
+            boolean seenHit = seen.contains(fingerprint);
+            boolean activeThere = !noTodo && activeTodoExists(ctx, todoTargets, code);
+            if (seenHit || activeThere) {
                 // v4.1.0（真机反馈）：指纹是永久保留的，但用户可能在日历里把那条待办
                 // 删掉了、或者已经取件完成。这时驿站把同一条短信再发一遍（重发很常见），
                 // 旧逻辑会永远跳过写入——表现就是「取件记录里有、待办里没有」。
-                // 所以命中指纹后先确认目标库里还有没有**未完成**的待办，没有就照常写。
-                boolean stillThere = noTodo || activeTodoExists(ctx, todoTargets, code);
+                // 所以命中后先确认目标库里还有没有**未完成**的待办，没有就照常写。
+                boolean stillThere = noTodo || activeThere;
                 if (stillThere) {
                     // v4.2.1：命中指纹后不是无脑跳过——同码后来消息带来的新信息，
                     // 按「只补空缺」回填到已写出的系统待办（跟内部记录 mergeField 同语义）。
@@ -184,6 +190,7 @@ public class TodoWriter {
                     if (!noTodo && mode == MODE_FULL) {
                         fillBlankInTargets(ctx, todoTargets, code, source, place);
                     }
+                    seen.add(fingerprint);
                     Log.i(TAG, "dedup skip: " + fingerprint);
                     if (dedupBuf.length() > 0) dedupBuf.append("; ");
                     dedupBuf.append(fingerprint);
@@ -771,7 +778,51 @@ public class TodoWriter {
         if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return writeObsidian(ctx, content, place);
         if (NotesBackend.BACKEND_NUBIA.equals(backend)) return writeNubia(ctx, content, place);
         String sql = ".timeout 5000\n" + NotesBackend.insertSqlOf(backend, content, title);
-        return runSql(ctx, backend, sql) == 0;
+        boolean ok = runSql(ctx, backend, sql) == 0;
+        // v4.4.0：小米后端写入成功后，把它的「手动新增排序计数器」也顶到库内最大值，
+        // 否则用户下次手动新增会落在我们写的取件码下面（详见方法注释）。
+        if (ok && NotesBackend.BACKEND_XIAOMI.equals(backend)) {
+            syncXiaomiSortWatermark(ctx);
+        }
+        return ok;
+    }
+
+    /**
+     * 把小米笔记「手动新增排序计数器」顶到与库内一致（v4.4.0，真机排序缺陷）。
+     *
+     * <p><b>为什么需要</b>：小米笔记手动新增待办时不读库里的 MAX(custom_sort_id)，
+     * 而是读自己的计数器：`dbpref.db → pref 表 key=todo_max_sort_id`，
+     * 每次 +0x100000 并写回（反编译定位：`m7.v7.b()`，日志 DragSort getBigSortId）。
+     *
+     * <p>本模块直写 todo 表把 custom_sort_id 抬高（MAX+1048576）后，这个计数器不知道，
+     * 仍从旧水位 + 一步出发 → 手动新增总是落在我们写的取件码下面
+     * （真机实测：905 得 160，与 903 并列，排第 3）。
+     *
+     * <p>所以每次写入成功后，把计数器顶到 max(现有值, 库内最大 custom_sort_id)。
+     * 下次手动新增 = 新值 + 0x100000，自然回到最上层。
+     *
+     * <p>只增不减：用 CAST 比较，库里最大值不大于现有计数器时不覆盖。
+     */
+    private static void syncXiaomiSortWatermark(Context ctx) {
+        final String DBPREF = "/data/user/0/" + NotesBackend.PKG_XIAOMI + "/databases/dbpref.db";
+        try {
+            String maxSort = runSqlForOutput(ctx, NotesBackend.BACKEND_XIAOMI,
+                    "SELECT COALESCE(MAX(custom_sort_id), 0) FROM todo;");
+            if (maxSort == null) return;
+            String v = maxSort.trim();
+            if (!v.matches("\\d+")) return;
+            long val = Long.parseLong(v);
+            if (val <= 0) return;
+            String sql = ".timeout 5000\n"
+                    + "UPDATE pref SET value='" + val + "' WHERE key='todo_max_sort_id'"
+                    + " AND CAST(value AS INTEGER) < " + val + ";\n"
+                    + "INSERT INTO pref(key, value) SELECT 'todo_max_sort_id', '" + val + "'"
+                    + " WHERE NOT EXISTS (SELECT 1 FROM pref WHERE key='todo_max_sort_id');\n";
+            String out = runSqlForPath(ctx, NotesBackend.BACKEND_XIAOMI, DBPREF, sql);
+            Log.i(TAG, "xiaomi sort watermark -> " + val + " (out=" + out + ")");
+        } catch (Throwable t) {
+            Log.w(TAG, "syncXiaomiSortWatermark failed: " + t);
+        }
     }
 
     /** 取件码入参白名单（新增后端在做文件/SQL 拼接前的统一防线） */
