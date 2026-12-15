@@ -186,6 +186,8 @@ public class LauncherActivity extends Activity {
     private LinearLayout updateRow;
     /** 「官方规则集」行（联网开关变化后要刷新副标题/徽标） */
     private LinearLayout ruleRowRef;
+    /** 写入目标弹窗里的「配置 Obsidian 库…」按钮（仅在 Obsidian 待办开启时显示） */
+    private View obsidianConfigBtn;
     /** 本地记录管理（保留期 / 导出导入 / 清理），与取件记录页共用实现 */
     private final RecordManager recordManager = new RecordManager(this);
     private TextView notiScopeHintView;
@@ -2117,18 +2119,18 @@ public class LauncherActivity extends Activity {
      * 更新说明 / 更新日志（v4.2.1）。
      *
      * @param auto true = 版本变化后自动弹的那次（标题「本次更新」）；
-     *             false = 点首页版本号打开（标题「更新日志」，含历史版本概览）。
-     *             两种都：点任意处关闭，点 QQ 群那一行复制群号。
+     *             false = 点首页版本号打开（标题「更新日志」）。
+     *             两种都：点任意处关闭，点公众号那一行复制公众号名。
      */
     private void showWhatsNew(boolean auto) {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
-        // QQ 群放在第一眼就能看见的位置 —— 不再埋在历史版本下面。
-        LinearLayout qq = UiKit.row(this, P, R.drawable.ic_phone, "开发者 QQ 群",
-                ReleaseNotes.QQ_GROUP + " · 进群备注「取件码助手」", copyPill());
-        qq.setOnClickListener(v2 -> copyQqGroup());
-        wrap.addView(qq);
+        // 软件公众号放在第一眼就能看见的位置（与设置页 / 更多选项一致）
+        LinearLayout wechat = UiKit.row(this, P, R.drawable.ic_chat, "软件公众号",
+                "微信搜索：欧锴的宝藏屋", copyPill(this::copyWechatOfficial));
+        wechat.setOnClickListener(v2 -> copyWechatOfficial());
+        wrap.addView(wechat);
 
         wrap.addView(UiKit.divider(this, P));
 
@@ -3220,6 +3222,11 @@ public class LauncherActivity extends Activity {
         TextView obsidianConfig = UiKit.button(this, P, "配置 Obsidian 库…", "ghostLine");
         obsidianConfig.setOnClickListener(v ->
                 ObsidianNubiaUi.showObsidianSettings(this));
+        // v4.4.0：只有 Obsidian 待办开关打开时才显示配置入口（首次打开时已自动弹配置，
+        // 平时关着不需要一个常驻按钮占位置）
+        obsidianConfigBtn = obsidianConfig;
+        obsidianConfig.setVisibility(sel.contains(NotesBackend.BACKEND_OBSIDIAN)
+                ? View.VISIBLE : View.GONE);
         wrap.addView(obsidianConfig);
         wrap.addView(UiKit.divider(this, P));
 
@@ -3274,6 +3281,7 @@ public class LauncherActivity extends Activity {
             if (checked) {
                 now.add(target);
                 NotesBackend.saveSelection(this, now);
+                refreshObsidianConfigVisibility(now);
                 if (NotesBackend.TARGET_LOCAL.equals(target)) {
                     // 组件被停用时就一起放回来；桌面上原来那个实例已经被系统摘掉，
                     // 需要用户重新添加——这正是「关掉就没意义，打开再加回来」的路径。
@@ -3316,10 +3324,18 @@ public class LauncherActivity extends Activity {
                 return;
             }
             NotesBackend.saveSelection(this, now);
+            refreshObsidianConfigVisibility(now);
             afterTargetChanged();
         });
         row.addView(sw, new LinearLayout.LayoutParams(dp(52), dp(31)));
         parent.addView(row);
+    }
+
+    /** Obsidian 待办开/关时同步「配置 Obsidian 库…」按钮显隐 */
+    private void refreshObsidianConfigVisibility(java.util.Set<String> sel) {
+        if (obsidianConfigBtn == null) return;
+        obsidianConfigBtn.setVisibility(sel != null && sel.contains(NotesBackend.BACKEND_OBSIDIAN)
+                ? View.VISIBLE : View.GONE);
     }
 
     /** 目标变了之后要一起刷新的一串界面与跨进程状态 */
