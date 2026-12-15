@@ -55,7 +55,7 @@
 | 系统 | HyperOS / MIUI、ColorOS 16（一加 / OPPO / realme）、荣耀 MagicOS 7+、**vivo / iQOO（OriginOS 5+）**、**努比亚 / 红魔（MyOS）**、魅族 Flyme；Android 9 及以上 |
 | Root | Magisk 或 KernelSU（需要 `su`；写入系统待办依赖 root。荣耀侧给日历权限后可不 root 写入） |
 | 框架 | LSPosed 或兼容实现（Vector 等） |
-| 作用域 | 必勾 4 项：**系统框架**（LSPosed 2.x 叫「系统框架 / system」，旧版叫「Android 系统 / android」，两者等价，勾一个即可）、**电话**、**短信**（小米/一加是 `com.android.mms`，荣耀是 `com.hihonor.mms`，魅族部分版本是 `com.meizu.mms`）、**电话和短信存储**（`com.android.providers.telephony`）。可选加强项：**系统桌面**（读组件在桌面上的真实像素矩形，预览 1:1；不勾则按格子换算，误差 1~2px）；「小米笔记」和重复的「Android 系统」不再推荐勾选（勾着也不影响） |
+| 作用域 | 必勾 4 项：**系统框架**（LSPosed 2.x 叫「系统框架 / system」，旧版叫「Android 系统 / android」，两者等价，勾一个即可）、**电话**、**短信**（小米/一加是 `com.android.mms`，荣耀是 `com.hihonor.mms`，魅族部分版本是 `com.meizu.mms`）、**电话和短信存储**（`com.android.providers.telephony`）；**小米设备还需勾「小米笔记」**（`com.miui.notes`，4.4.0 起用于修正「手动新增待办」的排序，不勾不影响抓取/写入，只是手动新增可能排在新取件码下面）。可选加强项：**系统桌面**（读组件在桌面上的真实像素矩形，预览 1:1；不勾则按格子换算，误差 1~2px）；重复的「Android 系统」不用勾（勾着也不影响） |
 
 > ⚠️ 作用域里的**框架那一项**（新版叫「系统框架」、旧版叫「Android 系统」）最容易被漏掉——
 > 漏勾它，模块会显示已激活却什么都抓不到。勾完必须**重启手机**。

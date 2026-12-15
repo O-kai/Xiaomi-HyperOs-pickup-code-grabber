@@ -48,7 +48,10 @@ public class Repair {
      *  - 小米笔记不再是必需项（v4.1.0）：写入走 root 直写，不经过 Hook；
      *  - com.android.providers.telephony 为可选（S8 主通道所在；实测 HyperOS 将其合并进
      *    phone 进程，勾上更稳，未勾也不报缺）。
-     *  写入目标 App（笔记/日历）不是 Hook 目标（模块靠 su 直写其库），无需勾选。
+     *  写入目标 App（笔记/日历）一般不是 Hook 目标（模块靠 su 直写其库），无需勾选。
+     *  **例外（v4.4.0）**：小米笔记需要勾上——XiaomiTodoSortHook 注入其进程，修正
+     *  「手动新增待办排序计数器」缓存滞后的问题；只在装了 com.miui.notes 的机器上要求。
+     *  其他系统的笔记/日历没有这类计数器，不需要额外勾选。
      */
     public static String[] scopeRequired(Context ctx) {
         java.util.List<String> need = new java.util.ArrayList<>();
@@ -59,6 +62,9 @@ public class Repair {
         // 少勾时短信仍可能抓到（走电话进程），但会少一层兜底，行为不稳定。
         // 只在本机确实装了这个包时才要求，避免某些 ROM 上永远「缺一项」。
         if (isInstalled(ctx, SCOPE_OPTIONAL)) need.add(SCOPE_OPTIONAL);
+        // v4.4.0：小米笔记的排序修正钩子（XiaomiTodoSortHook）。不勾不会丢数据/写不进，
+        // 只是「手动新增待办」可能排在最近取件码下面（降级）；同样按「装了才要求」。
+        if (isInstalled(ctx, NotesBackend.PKG_XIAOMI)) need.add(NotesBackend.PKG_XIAOMI);
         // 桌面作用域是「增强项」，不进必需清单：
         // 有它 → 读桌面 View 的真实像素矩形，预览 1:1；
         // 没有 / LSPosed 没注入桌面 → 退回「格子 = 屏幕宽 ÷ 列数」，误差 1~2px。
