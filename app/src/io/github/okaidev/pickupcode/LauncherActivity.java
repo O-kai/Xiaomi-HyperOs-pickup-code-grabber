@@ -1965,6 +1965,19 @@ public class LauncherActivity extends Activity {
                 "901543676 · 进群备注「取件码助手」", copyPill());
         qqRow.setOnClickListener(v -> copyQqGroup());
         donateCard.addView(qqRow);
+        // v4.4.0：软件公众号（点击复制公众号名称；与 QQ 群同款「复制」按钮）
+        donateCard.addView(UiKit.divider(this, P));
+        LinearLayout wechatRow = UiKit.row(this, P, R.drawable.ic_chat, "软件公众号",
+                "微信搜索：欧锴的宝藏屋", copyPill(this::copyWechatOfficial));
+        wechatRow.setOnClickListener(v -> copyWechatOfficial());
+        donateCard.addView(wechatRow);
+        // v4.4.0：获取最新版本（国内用户走夸克网盘；长按整行复制链接）
+        donateCard.addView(UiKit.divider(this, P));
+        LinearLayout latestRow = UiKit.row(this, P, R.drawable.ic_download, "点击获取最新版本",
+                "国内用户跳转夸克网盘下载（长按可复制链接）", UiKit.chevron(this, P));
+        latestRow.setOnClickListener(v -> openQuarkDownload());
+        latestRow.setOnLongClickListener(v -> { copyQuarkLink(); return true; });
+        donateCard.addView(latestRow);
         box.addView(donateCard, UiKit.cardLp(this, 12));
 
         box.addView(UiKit.groupLabel(this, P, "基础设置"));
@@ -2289,12 +2302,17 @@ public class LauncherActivity extends Activity {
 
     /** 右侧的小按钮（v4.2.1）：说清楚「点一下会复制」，比箭头明确 */
     private View copyPill() {
+        return copyPill(this::copyQqGroup);
+    }
+
+    /** v4.4.0：同款复制按钮，点击动作由调用方指定（QQ 群 / 公众号共用样式） */
+    private View copyPill(Runnable action) {
         TextView t = UiKit.text(this, "复制", 12f, P.onAccent);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(6), dp(14), dp(6));
         t.setBackground(UiKit.bg(P.accent, this, 20));
-        t.setOnClickListener(v -> copyQqGroup());
+        t.setOnClickListener(v -> action.run());
         return t;
     }
 
@@ -4271,6 +4289,44 @@ public class LauncherActivity extends Activity {
                     }).start();
                 }),
                 UiKit.ghost("关闭", null));
+    }
+
+    /** 夸克网盘分享页（国内用户的更新下载渠道；由作者提供链接，填入此处即可） */
+    private static final String QUARK_URL = "";
+
+    private void openQuarkDownload() {
+        String url = QUARK_URL == null ? "" : QUARK_URL.trim();
+        if (url.isEmpty()) {
+            Toast.makeText(this, "夸克网盘链接暂未配置", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        openUrl(url);
+    }
+
+    private void copyQuarkLink() {
+        String url = QUARK_URL == null ? "" : QUARK_URL.trim();
+        if (url.isEmpty()) {
+            Toast.makeText(this, "夸克网盘链接暂未配置", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("quark_share", url));
+            Toast.makeText(this, "链接已复制：" + url, Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "复制失败：" + url, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void copyWechatOfficial() {
+        final String name = "欧锴的宝藏屋";
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("wechat_official", name));
+            Toast.makeText(this, "已复制公众号：" + name + "\n微信搜索即可关注", Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "复制失败，公众号：" + name, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openUrl(String url) {
