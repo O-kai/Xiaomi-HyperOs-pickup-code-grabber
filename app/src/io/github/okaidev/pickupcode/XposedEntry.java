@@ -64,6 +64,9 @@ public class XposedEntry implements IXposedHookLoadPackage {
                 }
             } else if (pkg.equals("com.android.providers.telephony")) {
                 hookSmsProvider(lpparam);             // S8：短信库写入兜底（网络短信也走这里）
+            } else if (pkg.equals(NotesBackend.PKG_XIAOMI)) {
+                // v4.4.0：小米笔记进程内修正「手动新增排序计数器」滞后（替代强杀进程）
+                XiaomiTodoSortHook.install(lpparam);
             } else if (isLauncher(pkg)) {
                 // v4.1.0：桌面进程里读小组件真实像素矩形，供外观页的预览对齐
                 if (lpparam.appInfo != null && lpparam.appInfo.dataDir != null) {
