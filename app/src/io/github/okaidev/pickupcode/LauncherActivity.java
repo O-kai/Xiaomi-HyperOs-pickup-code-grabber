@@ -3056,15 +3056,14 @@ public class LauncherActivity extends Activity {
         addCredit(list, 7, "QQ群社区用户", "ColorOS 小组件引导",
                 "ColorOS 16 上系统不出确认框，实测出「卡片 → 全部卡片 → 插件」"
                         + "这条二级入口并提供初版补丁");
-        addCredit(list, 8, "QQ：709***560", "魅族 Flyme 适配",
+        addCredit(list, 8, "709***560", "魅族 Flyme 适配",
                 "确认 Flyme 沿用 AOSP 类名、短信与通知无需新增 Hook；"
                         + "待办后端按「没有样本就不猜」处理，只写内部记录");
-        addCredit(list, 9, "zxcdeyouxiang（GitHub）", "努比亚记事本 / Obsidian 写入后端",
-                "PR #24：新增努比亚/红魔记事本与 Obsidian 两个可选写入后端"
-                        + "（同柜聚合、完成态、清理规则）；并顺带修默认短信 App 的包名适配");
-        addCredit(list, 10, "QQ：279***865", "vivo / iQOO 系统适配",
-                "长期用 vivo 真机多次远程协助调试，定位日历 Todos 表、user_de 路径、"
-                        + "完成状态语义等关键问题，完成系统待办适配");
+        addCredit(list, 9, "zxcdeyouxiang", "nubia 系统 / Obsidian 适配",
+                "PR #24：新增努比亚记事本与 Obsidian 两个可选写入后端，"
+                        + "含同柜聚合、完成态与清理规则");
+        addCredit(list, 10, "279***865", "vivo / iQOO 系统适配",
+                "多次用 vivo 真机远程协助调试，打通系统待办适配的关键问题");
 
         TextView tail = UiKit.text(this,
                 "LSPosed 模块仓库已上架，酷安同步更新\n遇到问题欢迎到 QQ 群或酷安主页找作者",
