@@ -73,7 +73,7 @@
 5. 打开 App → 点开首页状态卡 → **点击体检**。全绿就装好了。
 
 `sqlite3` 会由 App 自己部署到应用私有目录——**不需要手动推文件、不需要 Termux**。
-写入目标默认按系统自动选（小米笔记 / ColorOS 日历待办 / 荣耀日历待办 / **vivo 待办** / **nubia 记事本**）；魅族暂只写软件内部记录，系统待办见下方 FAQ。也能在首页手动调整，另外还有一个任何机型都能用的可选后端：**Obsidian**（追加成库里的 Markdown 任务）。
+写入目标默认按系统自动选（小米笔记 / ColorOS 日历待办 / 荣耀日历待办 / **vivo 待办** / **nubia 记事本**；魅族 Flyme 抓取已支持，记录在软件内部记录）。也能在首页手动调整，另外还有一个任何机型都能用的可选后端：**Obsidian**（追加成库里的 Markdown 任务）。
 
 ---
 
@@ -100,7 +100,7 @@
 
 | 目标 | 表现 |
 |---|---|
-| 系统待办 | 小米笔记待办；ColorOS 是日历待办与便签（两个独立的库，可同时写）；荣耀是日历「待办」（走 CalendarProvider，给日历权限后无需 root）；**vivo 是日历 → 待办**（`calendar.db` 的 `Todos` 表）；**努比亚是记事本待办**；**魅族暂无**（备忘录库未适配） |
+| 系统待办 | 小米笔记待办；ColorOS 是日历待办与便签（两个独立的库，可同时写）；荣耀是日历「待办」（走 CalendarProvider，给日历权限后无需 root）；**vivo 是日历 → 待办**（`calendar.db` 的 `Todos` 表）；**努比亚是记事本待办** |
 | 软件内部记录 | 首页顶部「待取件」；桌面小组件读的也是它 |
 
 还有一档默认关闭、需要自己打开：**Obsidian**（把码写成你库里的 Markdown 任务，不需要账号，也不联网）。
@@ -178,20 +178,12 @@
 用 ColorOS 的话欢迎带日志反馈，我按你的日志调。
 
 **魅族（Flyme）能用吗？**
-能抓，但**没有系统待办**。
-
-Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
+能。短信和通知抓取已适配：Flyme 沿用 AOSP 的类名（短信 `com.android.mms.transaction.*`、通知
 `NotificationManagerService#enqueueNotificationInternal`、短信库 `SmsProvider#insert`），
-所以短信和通知不需要单独适配，装上就能用。
-
-**缺的是待办写入**：Flyme 备忘录（`com.meizu.notepaper`）的库结构没有实测样本，
-宁可只写软件内部记录，也不拿别的 ROM 的库路径硬写——那会把数据写进不存在的文件。
-所以魅族用户拿到的是：取件码照常抓、记录在 App 里、首页与桌面小组件正常显示，
-只是不会同步到系统备忘录。
+装好并授权作用域后，取件码进入软件内部记录，首页和桌面小组件正常显示。
 
 社区在魅族 21 Note（Flyme 12.7.0.0A / Android 16）上验证过短信与通知链路；
 **维护者没有魅族实机**，这部分依据的是社区测试记录。
-后续要做系统待办，需要那台机器上的备忘录库结构样本。
 
 **vivo / iQOO 能用吗？**
 能用。短信与通知链路已在 vivo V2606A（OriginOS 6 / Android 17）上验证，
@@ -330,7 +322,7 @@ CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（1
 | [`docs/REBOOT-NOTICE.md`](docs/REBOOT-NOTICE.md) | 重启提示怎么判、怎么验（发版必读） |
 | [`docs/17-coloros-adaptation.md`](docs/17-coloros-adaptation.md) | ColorOS 16 适配：日历待办的库侦察与端到端验证 |
 | [`docs/18-honor-adaptation.md`](docs/18-honor-adaptation.md) | 荣耀 MagicOS 适配：待办 Provider + 自适应直写 |
-| [`docs/19-flyme-adaptation.md`](docs/19-flyme-adaptation.md) | 魅族 Flyme 适配：能跑的部分、留空的部分与补齐方法 |
+| [`docs/19-flyme-adaptation.md`](docs/19-flyme-adaptation.md) | 魅族 Flyme 适配：短信与通知抓取（社区验证） |
 | [`docs/20-nubia-obsidian.md`](docs/20-nubia-obsidian.md) | nubia 记事本与 Obsidian 两个可选写入后端（库结构、清理策略、验证方法） |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | 决策记录：为什么这么选，以及哪些决定被推翻了 |
 | [`docs/HISTORY.md`](docs/HISTORY.md) | 完整演进史 |
