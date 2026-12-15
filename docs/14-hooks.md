@@ -16,7 +16,7 @@
 | S10 | `com.android.mms.receiver.SmsDeliverReceiver.onReceive` | com.android.mms | ColorOS 短信投递接收器 | v3.1.1 新增 |
 | S11 | `com.oplus.mms.datamodel.SmsReceivedReceiver.onReceive` | com.android.mms | Oplus 自有短信接收器 | v3.1.1 新增 |
 
-| **X-NOTES** | `m7.v7.b()`（小米笔记内部取排序号） | **com.miui.notes（小米设备必勾）** | 返回的排序号落后于库内未完成 MAX 时，顺延并由它自己的写入接口持久化（v4.4.0）；类名不命中只记日志 | v4.4.0 新增 |
+| **X-NOTES** | `m7.v7.b()`（小米笔记内部取排序号） | **com.miui.notes（选了小米系统待办目标时必勾）** | 返回的排序号落后于库内未完成 MAX 时，顺延并由它自己的写入接口持久化（v4.4.0）；类名不命中只记日志 | v4.4.0 新增 |
 
 其他进程：仅记录日志（handleLoadPackage 分流判断），不注册 Hook。
 
@@ -36,7 +36,7 @@ S8 截获 ContentValues(body/address/date)
 
 ## 三、作用域（LSPosed 勾选）
 
-`system`（框架） + `com.android.phone` + `com.android.providers.telephony`（短信库 Provider，与 phone 共用 uid 1001）+ `com.android.mms`（短信 App）+ `com.miui.notes`（**小米设备必勾**：4.4.0 的 XiaomiTodoSortHook 修「手动新增待办排序计数器」滞后；不勾只是手动新增可能排在取件码下面，不影响写入）+ `com.coloros.note`（ColorOS 便签，预留）。
+`system`（框架） + `com.android.phone` + `com.android.providers.telephony`（短信库 Provider，与 phone 共用 uid 1001）+ `com.android.mms`（短信 App）+ `com.miui.notes`（**仅当把「小米系统待办（小米笔记）」设为写入目标时必勾**：4.4.0 的 XiaomiTodoSortHook 修「手动新增待办排序计数器」滞后；不勾只是手动新增可能排在取件码下面，不影响写入；没选这个目标就不用勾）+ `com.coloros.note`（ColorOS 便签，预留）。
 
 > 其他系统的笔记/日历（ColorOS、vivo、努比亚/红魔、荣耀、Obsidian）**不需要**勾作用域：它们没有小米这种进程内排序计数器，模块靠 su 直写 / Provider 写入即可。
 
