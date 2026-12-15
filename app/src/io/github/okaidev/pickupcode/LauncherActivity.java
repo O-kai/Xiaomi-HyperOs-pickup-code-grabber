@@ -1116,7 +1116,7 @@ public class LauncherActivity extends Activity {
         // v4.5：「已是最新」徽标改为可点击，点一下手动拉取最新规则。
         // 频率限制 8 秒一次（见 checkRulesManually），避免连点造成无谓请求。
         final boolean netOn = NetPolicy.autoNetAllowed(this);
-        ruleBadgeView = UiKit.badgeAccent(this, P, netOn ? "已是最新" : "离线");
+        ruleBadgeView = UiKit.badgeAccent(this, P, netOn ? "已是最新" : "未联网");
         LinearLayout ruleRow = UiKit.row(this, P, R.drawable.ic_rules,
                 "官方规则集 v" + PickupExtractor.getActiveRulesVersion(),
                 ruleSubtitle(), ruleBadgeView);
@@ -1942,7 +1942,7 @@ public class LauncherActivity extends Activity {
         // v4.0 收口：这一版把入口做了合并，理由是「设置里同一个去处出现多次」
         // 会让人以为有好几件事要做。合并后：
         //   · 外观 + 主题       → 一个「外观」入口（弹窗里分两段）
-        //   · 自动检查 + 手动查 → 一个「检查更新」（右侧开关 + 点行立即查）
+        //   · 自动检查 + 手动查 → 一个「允许联网检查」（默认关；右侧开关 + 点行在线查）
         //   · QQ群 / GitHub / 诊断报告 / 错题本 / sqlite3 自检
         //                       → 一个「反馈与支持」入口（弹窗里列全部渠道）
         //   · 项目仓库 + GitHub 反馈 + 更新日志 → 一个「项目主页」
@@ -2032,14 +2032,14 @@ public class LauncherActivity extends Activity {
                 pickupNotifySub(), pickupNotifySw);
         perCard.addView(pickupNotifyRow);
 
-        // 4.0：检查更新（自动开关与手动检查合并为一行）
+        // 4.4.0：允许联网检查（默认关；开=3天自动+点行在线查，关=说明框引导去夸克）
         perCard.addView(UiKit.divider(this, P));
         netSw = new UiKit.Switch(this, P, NetPolicy.autoNetAllowed(this));
         netSw.setOnToggle(on -> {
             NetPolicy.setAutoNetAllowed(this, on);
             Toast.makeText(this, on
-                    ? "已开启联网检查（3 天一次静默检查软件与规则更新）"
-                    : "已关闭联网检查 ✓\n不再访问网络；核心功能不受影响",
+                    ? "已开启联网检查\n仅用于更新与规则集，其余不联网"
+                    : "已关闭联网检查 ✓\n不联网更安全，所有功能都能用",
                     Toast.LENGTH_LONG).show();
             refreshUpdateRow();
             refreshRuleRow();
@@ -2338,15 +2338,15 @@ public class LauncherActivity extends Activity {
     /** 「允许联网检查」行的副标题：说明范围与当前状态 */
     private String updateLabel() {
         return NetPolicy.autoNetAllowed(this)
-                ? "仅用于更新与规则集 · 3 天自动一次 · 点此行立即检查"
-                : "仅用于更新与规则集 · 其余全部本地";
+                ? "仅更新与规则集用网 · 3 天一次 · 点此检查"
+                : "已关闭更安全 · 仅更新与规则集用网";
     }
 
     /** 「官方规则集」行的副标题：关闭时改为引导去夸克网盘看最新版 */
     private String ruleSubtitle() {
         return NetPolicy.autoNetAllowed(this)
                 ? "点击检查 · 长按强制覆盖"
-                : "联网检查已关闭 · 点击查看最新版本";
+                : "未联网更安全 · 点击查看最新版本";
     }
 
     private void refreshRuleRow() {
@@ -2358,16 +2358,16 @@ public class LauncherActivity extends Activity {
             }
         }
         if (ruleBadgeView != null) {
-            ruleBadgeView.setText(NetPolicy.autoNetAllowed(this) ? "已是最新" : "离线");
+            ruleBadgeView.setText(NetPolicy.autoNetAllowed(this) ? "已是最新" : "未联网");
         }
     }
 
     /** 联网检查关闭时点规则集：小框说明 → 去夸克网盘（不直接弹浏览器） */
     private void showRulesOfflineDialog() {
         UiKit.dialog(this, P, R.drawable.ic_rules, "获取最新规则集",
-                "最新规则集随新版本一起发布。\n当前内置：v" + PickupExtractor.getActiveRulesVersion()
-                        + "\n\n联网检查已关闭。去夸克网盘下载最新版本即可连同规则集一起更新；"
-                        + "也可在「设置 → 允许联网检查」打开在线检查。",
+                "不联网更安全，所有功能都能用。\n当前内置规则集：v" + PickupExtractor.getActiveRulesVersion()
+                        + "\n\n最新规则集随新版本发布：去夸克网盘下载最新版即可（在浏览器/网盘里完成，不经过本模块）。"
+                        + "如需在线检查，可在「设置 → 允许联网检查」开启。",
                 null,
                 UiKit.primary("去夸克网盘", () -> openQuarkDownload()),
                 UiKit.ghost("取消", () -> {}));
@@ -2376,8 +2376,8 @@ public class LauncherActivity extends Activity {
     /** 联网检查关闭时点更新行：说明 + 去夸克网盘 / 开启检查 */
     private void showNetOffDialog() {
         UiKit.dialog(this, P, R.drawable.ic_refresh, "联网检查已关闭",
-                "当前不访问网络。\n开启后可在线检查软件更新与规则集；"
-                        + "也可以直接去夸克网盘下载最新版本。",
+                "不联网更安全，所有功能都能用。\n最新版本请到夸克网盘下载（在浏览器/网盘里完成，与本模块隔离）。\n"
+                        + "确需在线检查更新与规则集时，可临时开启。",
                 null,
                 UiKit.primary("去夸克网盘", () -> openQuarkDownload()),
                 UiKit.ghost("开启联网检查", () -> {
@@ -2385,7 +2385,7 @@ public class LauncherActivity extends Activity {
                     if (netSw != null) netSw.setChecked(true, false);
                     refreshUpdateRow();
                     refreshRuleRow();
-                    Toast.makeText(this, "已开启联网检查", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "已开启联网检查（仅更新与规则集用网）", Toast.LENGTH_SHORT).show();
                 }),
                 UiKit.ghost("取消", () -> {}));
     }
@@ -2878,7 +2878,7 @@ public class LauncherActivity extends Activity {
 
     private void checkUpdateNow() {
         if (!NetPolicy.autoNetAllowed(this)) { showNetOffDialog(); return; }
-        Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "正在联网检查更新…", Toast.LENGTH_SHORT).show();
         UpdateCenter.checkNow(this, this::refreshHealth);
     }
 
@@ -2954,8 +2954,10 @@ public class LauncherActivity extends Activity {
                 "· 本项目以 MIT License 开源，仅供学习交流；使用即表示你自行承担相应风险。\n\n"
                         + "· 隐私：模块不申请短信权限，不收集、不上传任何个人信息；短信内容仅在本机内存中解析，"
                         + "写入的是你自己的待办。\n\n"
-                        + "· 联网：仅在「允许联网检查」开启时访问 GitHub Releases 与规则热更新，"
-                        + "可在设置里关闭，关闭后完全离线。\n\n"
+                        + "· 联网（默认关闭）：不联网更安全，所有功能都能用。仅在「允许联网检查」开启时，"
+                        + "才会访问 GitHub Releases 与规则集热更新；可随时关闭。\n\n"
+                        + "· 下载隔离：新版本下载走夸克网盘（浏览器/网盘内完成），不经过本模块，"
+                        + "把联网场景隔在模块外，保持模块最小联网面。\n\n"
                         + "· 风险提示：需要 root 与 LSPosed 环境；「冻结免疫直写」会给系统进程授权 root，"
                         + "请自行评估后再开启。", null,
                 UiKit.primary("我知道了", null),
@@ -3550,7 +3552,7 @@ public class LauncherActivity extends Activity {
                     msg = "规则校验未通过，已拒绝更新（镜像不一致或版本不兼容）";
                 } else {
                     label = "已是最新";
-                    msg = "网络不可用，请检查网络后重试";
+                    msg = "未联网或网络不可用；可去夸克网盘下载最新版";
                 }
                 if (ruleBadgeView != null) ruleBadgeView.setText(label);
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();

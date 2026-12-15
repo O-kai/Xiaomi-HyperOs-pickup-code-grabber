@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- v2.5.1：唯一联网行为 = 检查更新（3 天一次，GitHub Releases API），无其他网络访问 -->
+    <!-- v4.4.0：联网默认关闭；仅当用户打开「允许联网检查」才访问 GitHub（更新/规则），其余全部本地；更新下载走夸克网盘（浏览器内完成） -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v4.2.1：取件提醒已移除，随之撤销 RECEIVE_BOOT_COMPLETED 与 SCHEDULE_EXACT_ALARM 两个权限 -->
     <!--
