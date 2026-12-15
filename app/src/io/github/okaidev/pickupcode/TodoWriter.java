@@ -802,6 +802,14 @@ public class TodoWriter {
      * 下次手动新增 = 新值 + 0x100000，自然回到最上层。
      *
      * <p>只增不减：用 CAST 比较，库里最大值不大于现有计数器时不覆盖。
+     *
+     * <p><b>v4.4.0 真机二验（12-16 补）</b>：光改 dbpref.db 还不够。小米笔记进程会把
+     * SharedPreferences 缓存进内存，外部改文件它不重读——下次手动新增仍按内存里的
+     * 旧水位 +1 分配（实测：我们已把 pref 提到 161，用户手动新增还是拿到 161、
+     * 与取件码并列排第二）。所以：只有当文件里的值真的要被抬高时才写，
+     * 写完立刻 force-stop 小米笔记，让它下次启动时重新读文件。
+     * （杀掉后实测：手动新增拿到 162，排在最顶层。）
+     * 进程没被改过（curVal >= val）就什么都不做，不无谓打断用户。
      */
     private static void syncXiaomiSortWatermark(Context ctx) {
         final String DBPREF = "/data/user/0/" + NotesBackend.PKG_XIAOMI + "/databases/dbpref.db";
@@ -813,15 +821,50 @@ public class TodoWriter {
             if (!v.matches("\\d+")) return;
             long val = Long.parseLong(v);
             if (val <= 0) return;
+
+            // 先读文件里现有计数器：已经不小于库内最大值 → 无需改动，也不用杀进程
+            String curRaw = runSqlForPath(ctx, NotesBackend.BACKEND_XIAOMI, DBPREF,
+                    "SELECT value FROM pref WHERE key='todo_max_sort_id';");
+            long curVal = 0;
+            if (curRaw != null) {
+                String cv = curRaw.trim();
+                if (cv.matches("\\d+")) curVal = Long.parseLong(cv);
+            }
+            if (curVal >= val) {
+                Log.i(TAG, "xiaomi sort watermark already >= " + val + " (cur=" + curVal + ")");
+                return;
+            }
+
             String sql = ".timeout 5000\n"
                     + "UPDATE pref SET value='" + val + "' WHERE key='todo_max_sort_id'"
                     + " AND CAST(value AS INTEGER) < " + val + ";\n"
                     + "INSERT INTO pref(key, value) SELECT 'todo_max_sort_id', '" + val + "'"
                     + " WHERE NOT EXISTS (SELECT 1 FROM pref WHERE key='todo_max_sort_id');\n";
             String out = runSqlForPath(ctx, NotesBackend.BACKEND_XIAOMI, DBPREF, sql);
-            Log.i(TAG, "xiaomi sort watermark -> " + val + " (out=" + out + ")");
+            // 让已被缓存的旧计数器失效：不杀进程，它永远用内存里的旧值。
+            // 但小米笔记此刻若在前台（用户正在写笔记/编辑待办），强杀会丢未保存内容——
+            // 这时跳过本次，等下次写入回调再杀（只增不减，文件里的新值已写好）。
+            if (isXiaomiNotesForeground()) {
+                Log.i(TAG, "xiaomi sort watermark file -> " + val
+                        + " (cur=" + curVal + "), notes foreground: skip force-stop now");
+                return;
+            }
+            String killOut = RootShell.exec("am force-stop " + NotesBackend.PKG_XIAOMI, 8000);
+            Log.i(TAG, "xiaomi sort watermark " + curVal + " -> " + val
+                    + "; force-stop notes (out=" + out + " kill=" + killOut + ")");
         } catch (Throwable t) {
             Log.w(TAG, "syncXiaomiSortWatermark failed: " + t);
+        }
+    }
+
+    /** 小米笔记当前是否在前台（用于决定能否安全 force-stop 让它重读计数器） */
+    private static boolean isXiaomiNotesForeground() {
+        try {
+            String f = RootShell.exec(
+                    "dumpsys activity activities | grep -E 'mResumedActivity|mFocusedApp' | head -3", 4000);
+            return f != null && f.contains(NotesBackend.PKG_XIAOMI);
+        } catch (Throwable t) {
+            return false;
         }
     }
 
