@@ -12,7 +12,7 @@
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
-        android:layout_height="28dp"
+        android:layout_height="34dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
         <ImageView
@@ -33,7 +33,7 @@
             <TextView
                 android:id="@+id/widget_title"
                 android:layout_width="match_parent"
-                android:layout_height="17dp"
+                android:layout_height="20dp"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
@@ -44,7 +44,7 @@
             <TextView
                 android:id="@+id/widget_subtitle"
                 android:layout_width="match_parent"
-                android:layout_height="11dp"
+                android:layout_height="12dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"

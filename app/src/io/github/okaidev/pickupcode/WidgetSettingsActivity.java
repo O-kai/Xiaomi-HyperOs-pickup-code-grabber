@@ -1162,7 +1162,7 @@ public class WidgetSettingsActivity extends Activity {
         previewBox = content;
         previewScale = k;
         // 三条示例要能塞进卡片：按「可用高度 ÷ 3 行」反推行高比例
-        int rowAvail = cardH - padPx * 2 - (int) (dp(28) * k);   // 减去内边距和标题行
+        int rowAvail = cardH - padPx * 2 - (int) (dp(34) * k);   // 减去内边距和标题行
         float kRows = rowAvail > 0
                 ? rowAvail / (3f * dp(WidgetPrefs.ROW_DP)) : k;
         previewRowScale = Math.max(k * 0.6f, Math.min(k, kRows));
@@ -1188,16 +1188,16 @@ public class WidgetSettingsActivity extends Activity {
                 PickupWidgetProvider.fg(this, 0xFF));
         previewTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleBox.addView(previewTitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(17) * k)));
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(20) * k)));
         previewSubtitle = UiKit.text(this, "本地记录", 9f * k,
                 PickupWidgetProvider.fg(this, 0x99));
         titleBox.addView(previewSubtitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(11) * k)));
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(12) * k)));
         previewCount = UiKit.text(this, "", 11f * k,
                 PickupWidgetProvider.accentColor(this, 0xFF));
         row.addView(previewCount);
         content.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(28) * k)));
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(34) * k)));
 
         TextView divider = new TextView(this);
         divider.setBackgroundColor(PickupWidgetProvider.fg(this, 0x1A));
