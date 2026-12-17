@@ -128,23 +128,18 @@ public class LauncherActivity extends Activity {
      * <p>它同时是「内容区底部要预留多少」的唯一标尺——
      * 预留小于遮罩高度，最后一张卡就会被底栏吞掉（4.0 踩过这个坑）。
      *
-     * <p>v4.0.3：188 → 132。用户反馈「首页滑到底下面有一块空白区域」。
-     * 原因不是内容留白，而是遮罩的下半段是纯色：188dp 里 55% 是实底，
-     * 滚到底时那 100dp 看起来就是一块生硬的空白。
-     * 现在把总高收短、实底比例降到 42%（132 × 0.42 ≈ 55dp，足够盖住底栏本体），
-     * 上方留出更长的渐隐带——内容是「淡进」底栏的，而不是撞上一堵色墙。
+     * <p>平面底栏只需覆盖底部导航和手势区域，保留短渐隐带，避免滚到底出现大块纯色空白。
      */
     /** 底栏渐隐遮罩的高度（dp）——只影响视觉，不影响滚动 */
-    private static final int NAV_SCRIM_DP = 132;
+    private static final int NAV_SCRIM_DP = 104;
     /**
      * 页面内容的底部留白（dp）。必须比遮罩更高：
      * 留白只是「能滚多远」，遮罩是「盖住多高」，两者相等时最后一行的下边缘
      * 正好抵在遮罩上沿，手指点下去会先被底栏接走。
      *
-     * <p>v4.0.3 第二轮实测：留白沿用 132dp 时，首页的「一键链路测试」
-     * 滚到底只露出半行、点不到。加到 176dp 后完整露出。
+     * <p>平面 60dp 底栏加 18dp 手势安全区后，128dp 足够让最后一行完整露出。
      */
-    private static final int NAV_CONTENT_BOTTOM_DP = 176;
+    private static final int NAV_CONTENT_BOTTOM_DP = 128;
     /** 简洁模式右上角的「进阶模式 ›」入口。 */
     private TextView modeSwitch;
 
@@ -479,11 +474,11 @@ public class LauncherActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
 
-        GradientDrawable cardBg = UiKit.bg(P.card, this, 20);
+        GradientDrawable cardBg = UiKit.bg(P.card, this, 12);
         cardBg.setStroke(dp(1), simple ? P.accent : P.line);
         card.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x14000000), cardBg, null));
-        card.setElevation(UiKit.dp(this, 1.5f));
+        card.setElevation(0f);
 
         // 图标：简洁=主色实心，进阶=浅色底
         LinearLayout iconWrap = new LinearLayout(this);
@@ -1004,9 +999,9 @@ public class LauncherActivity extends Activity {
         heroCard = new LinearLayout(this);
         heroCard.setOrientation(LinearLayout.HORIZONTAL);
         heroCard.setGravity(Gravity.CENTER_VERTICAL);
-        heroCard.setBackground(UiKit.bg(P.hero, this, 18));
+        heroCard.setBackground(UiKit.bg(P.hero, this, 12));
         heroCard.setPadding(dp(20), dp(17), dp(20), dp(17));
-        heroCard.setElevation(dp(1));
+        heroCard.setElevation(0f);
         // v4.0.2 第三轮：点状态卡 = 展开 / 收起校验清单（不再直接跑体检）。
         //
         // 用户原话：「点击『一切正常已激活』，正常列举出校验内容。
@@ -1063,7 +1058,7 @@ public class LauncherActivity extends Activity {
         // 「点击体检」——手动跑完整校验（含 root 检测）
         healthBtn = UiKit.button(this, P, "点击体检（完整校验，含 root）", "primary");
         LinearLayout.LayoutParams hbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         hbLp.setMargins(0, dp(12), 0, 0);
         healthBtn.setLayoutParams(hbLp);
         healthBtn.setOnClickListener(v -> {
@@ -1076,7 +1071,7 @@ public class LauncherActivity extends Activity {
         // 一键部署 sqlite3（只在缺 sqlite3 时出现）
         deployBtn = UiKit.buttonIcon(this, P, R.drawable.ic_rocket, "一键部署 sqlite3（自动完成）", "ok");
         LinearLayout.LayoutParams depLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         depLp.setMargins(0, dp(10), 0, 0);
         deployBtn.setLayoutParams(depLp);
         deployBtn.setVisibility(View.GONE);
@@ -1087,7 +1082,7 @@ public class LauncherActivity extends Activity {
         // 状态正常时也保留（用户可能想主动做一次深度排查）
         troubleshootBtn = UiKit.button(this, P, "进入排查向导", "ghostLine");
         LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         tsLp.setMargins(0, dp(10), 0, 0);
         troubleshootBtn.setLayoutParams(tsLp);
         troubleshootBtn.setVisibility(View.GONE);
@@ -1111,13 +1106,15 @@ public class LauncherActivity extends Activity {
         // ============ v4.3 首页 ============
         // 用户要求：去掉所有分组小标题（写入目标 / 待办模板 / 官方规则集），
         // 卡片本身已经能表达含义，小标题是冗余。
-        // 顺序：状态卡 → 官方规则集 → 取件码写入目标 → 写入格式 → 一键链路测试
+        // 顺序：状态卡 → 取件工作流设置 → 一键链路测试
+        // 规则、写入目标和格式属于同一条工作流，放进一个面板，用分隔线表达层级，
+        // 避免首页变成一串同权重的孤立卡片。
 
         // 官方规则集（4.3：移到状态卡正下方）
         // v4.0 收口：副标题原先是「N 组锚点词 · N 特征词 · N 负向词」——
         // 那是给维护者看的词表规模，对使用者没有意义，还把这一行撑得很挤。
         // 改成说明这行可点（点一下检查最新规则），徽标负责显示结果。
-        LinearLayout ruleCard = UiKit.card(this, P);
+        LinearLayout configCard = UiKit.card(this, P);
         // v4.5：「已是最新」徽标改为可点击，点一下手动拉取最新规则。
         // 频率限制 8 秒一次（见 checkRulesManually），避免连点造成无谓请求。
         final boolean netOn = NetPolicy.autoNetAllowed(this);
@@ -1138,11 +1135,9 @@ public class LauncherActivity extends Activity {
             checkRulesManually(true);
             return true;
         });
-        ruleCard.addView(ruleRow);
-        box.addView(ruleCard, UiKit.cardLp(this, 12));
+        configCard.addView(ruleRow);
 
         // 取件码写入目标（4.3：改名 + 右侧同时显示「自动」与自动选中的具体目标）
-        LinearLayout waCard = UiKit.card(this, P);
         // v4.6：右侧值放进一个可复用的容器，切换后替换容器内容即可就地刷新
         backendValueHolder = new LinearLayout(this);
         backendValueHolder.setOrientation(LinearLayout.HORIZONTAL);
@@ -1154,26 +1149,28 @@ public class LauncherActivity extends Activity {
         LinearLayout backendAcc = (LinearLayout) backendRow.getChildAt(backendRow.getChildCount() - 1);
         backendAcc.addView(UiKit.icon(this, R.drawable.ic_chev_down, 17, P.muteInk));
         backendRow.setOnClickListener(v -> showBackendPicker());
-        waCard.addView(backendRow);
-        // v4.4：这两张是独立卡片，必须有间距（原为 0f 导致与上面的规则集贴在一起）
-        box.addView(waCard, UiKit.cardLp(this, 12));
+        configCard.addView(UiKit.divider(this, P));
+        configCard.addView(backendRow);
 
         // 写入格式（待办模板）
-        LinearLayout tplCard = UiKit.card(this, P);
-        tplCardRef = tplCard;
+        LinearLayout tplSection = new LinearLayout(this);
+        tplSection.setOrientation(LinearLayout.VERTICAL);
+        tplCardRef = tplSection;
         tplValueView = UiKit.value(this, P, modeLabel(currentMode));
         LinearLayout tplRow = UiKit.row(this, P, R.drawable.ic_template, "写入格式",
                 "待办里写什么内容", tplValueView);
         tplRow.setOnClickListener(v -> toggleTplEditor());
-        tplCard.addView(tplRow);
+        tplSection.addView(UiKit.divider(this, P));
+        tplSection.addView(tplRow);
 
         tplEditorBox = new LinearLayout(this);
         tplEditorBox.setOrientation(LinearLayout.VERTICAL);
         // v4.5：默认展开——用户要求三种模式都要直接看到效果预览，不用点开
         tplEditorBox.setVisibility(View.VISIBLE);
         buildTplEditor();
-        tplCard.addView(tplEditorBox);
-        box.addView(tplCard, UiKit.cardLp(this, 12));
+        tplSection.addView(tplEditorBox);
+        configCard.addView(tplSection);
+        box.addView(configCard, UiKit.cardLp(this, 12));
         // 首屏也按当前写入目标同步一次（比如上次关掉了系统待办，只剩内部记录）
         applyBackendDependentUi();
 
@@ -1182,7 +1179,7 @@ public class LauncherActivity extends Activity {
         // （验证「收到短信 → 写进待办」整条链路通不通），
         // 之前是一行普通文字入口，跟别的行长得一样，用户根本注意不到。
         LinearLayout ctCard = UiKit.card(this, P);
-        ctCard.setBackground(UiKit.bg(P.accentSoft, this, 18));
+        ctCard.setBackground(UiKit.bg(P.accentSoft, this, 12));
         chainTestBtn = toolRow(R.drawable.ic_flask, "一键链路测试",
                 "验证「收到短信 → 写入」整条链路是否通", v -> precheckThenOpenChainTest());
         chainTestBtn.setPadding(dp(16), dp(13), dp(16), dp(13));
@@ -1199,7 +1196,7 @@ public class LauncherActivity extends Activity {
             // 现在收进一个「更多选项」弹窗，首页只留一个和「一键链路测试」
             // 同样分量的入口。
             LinearLayout moreCard = UiKit.card(this, P);
-            moreCard.setBackground(UiKit.bg(P.accentSoft, this, 18));
+            moreCard.setBackground(UiKit.bg(P.accentSoft, this, 12));
             LinearLayout moreBtn = toolRow(R.drawable.ic_grid, "更多选项",
                     "反馈、打赏与更多设置",
                     v -> showMoreOptionsDialog());
@@ -1577,7 +1574,7 @@ public class LauncherActivity extends Activity {
 
         TextView pick = smallButton("从已安装选择", "ghostLine");
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         plp.setMargins(0, dp(10), 0, 0);
         pick.setLayoutParams(plp);
         pick.setOnClickListener(v -> showInstalledAppPicker(edit));
@@ -2334,15 +2331,15 @@ public class LauncherActivity extends Activity {
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(6), dp(14), dp(6));
-        t.setBackground(UiKit.bg(P.accent, this, 20));
+        t.setMinHeight(dp(48));
+        t.setBackground(UiKit.bg(P.accent, this, 8));
         t.setOnClickListener(v -> action.run());
         return t;
     }
 
-    /** 「外观」行的副标题：主题 + 当前配色 */
+    /** 「外观」行的副标题：主题 + 底栏效果 */
     private String appearanceLabel() {
-        // v4.2.1：底栏效果搬进外观后，副标题也带上它，一眼看全三项视觉设置
-        return UiKit.themeModeLabel(this) + " · " + P.name
+        return UiKit.themeModeLabel(this)
                 + " · " + (UiKit.navBlur(this) ? "半透明底栏" : "实底栏");
     }
 
@@ -2726,12 +2723,7 @@ public class LauncherActivity extends Activity {
                 .replace("{place}", place).replace("{time}", time);
     }
 
-    /**
-     * 外观面板：主题（跟随系统 / 浅色 / 深色）与配色（四套）合并到一个弹窗。
-     *
-     * <p>v4.0 收口：原先这是设置里两个独立入口（「外观」「主题」），
-     * 两者都是"改界面长什么样"，分开摆会让人以为是两件事。
-     */
+    /** 外观面板：主题与底栏效果。 */
     private void showAppearanceDialog() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -2744,21 +2736,6 @@ public class LauncherActivity extends Activity {
             rebuildUi();
         }));
 
-        wrap.addView(UiKit.spacer(this, 16));
-        wrap.addView(UiKit.text(this, "配色", 12.5f, UiKit.INK3));
-        String[] palettes = new String[UiKit.ALL.length];
-        int paletteChecked = 0;
-        for (int i = 0; i < UiKit.ALL.length; i++) {
-            palettes[i] = UiKit.ALL[i].name;
-            if (UiKit.ALL[i].id.equals(P.id)) paletteChecked = i;
-        }
-        final int pc = paletteChecked;
-        wrap.addView(segmentRow(palettes, pc, w -> {
-            UiKit.setPalette(this, UiKit.ALL[w]);
-            rebuildUi();
-        }));
-
-        // v4.2.1：底栏效果从设置页独立行搬进来——同为视觉样式，跟主题/配色放一起。
         wrap.addView(UiKit.spacer(this, 16));
         wrap.addView(UiKit.text(this, "底栏效果", 12.5f, UiKit.INK3));
         String[] navStyles = {"半透明", "纯实底"};
@@ -3707,7 +3684,7 @@ public class LauncherActivity extends Activity {
         heroTitle.setText("正在检查…");
         heroSub.setText(force ? "完整体检需要 root 授权，约需 5-10 秒" : "快速检查，不触发 root 授权");
         heroIcon.setImageResource(R.drawable.ic_check);
-        heroCard.setBackground(UiKit.bg(P.hero, this, 18));
+        heroCard.setBackground(UiKit.bg(P.hero, this, 12));
         heroIcon.setColorFilter(P.heroInk, android.graphics.PorterDuff.Mode.SRC_IN);
         heroTitle.setTextColor(P.heroInk);
         heroSub.setTextColor(P.heroSubInk);
@@ -3777,7 +3754,7 @@ public class LauncherActivity extends Activity {
             heroTitle.setText("体检异常");
             heroSub.setText(err);
             heroIcon.setImageResource(R.drawable.ic_alert);
-            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 18));
+            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 12));
             heroIcon.setColorFilter(P.heroWarnInk, android.graphics.PorterDuff.Mode.SRC_IN);
             heroTitle.setTextColor(P.heroWarnInk);
             heroSub.setTextColor(P.heroWarnSubInk);
@@ -3801,7 +3778,7 @@ public class LauncherActivity extends Activity {
                 heroSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
             heroIcon.setImageResource(R.drawable.ic_check);
-            heroCard.setBackground(UiKit.bg(P.hero, this, 18));
+            heroCard.setBackground(UiKit.bg(P.hero, this, 12));
             heroIcon.setColorFilter(P.heroInk, android.graphics.PorterDuff.Mode.SRC_IN);
             heroTitle.setTextColor(P.heroInk);
             heroSub.setTextColor(P.heroSubInk);
@@ -3809,7 +3786,7 @@ public class LauncherActivity extends Activity {
             heroTitle.setText(failed + " 项待处理");
             heroSub.setText("体检 " + (total - failed) + "/" + total + " 通过 · 点此查看清单");
             heroIcon.setImageResource(R.drawable.ic_alert);
-            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 18));
+            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 12));
             heroIcon.setColorFilter(P.heroWarnInk, android.graphics.PorterDuff.Mode.SRC_IN);
             heroTitle.setTextColor(P.heroWarnInk);
             heroSub.setTextColor(P.heroWarnSubInk);
@@ -4590,18 +4567,19 @@ public class LauncherActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         b.setTypeface(null, Typeface.BOLD);
         b.setPadding(dp(8), dp(10), dp(8), dp(10));
+        b.setMinHeight(dp(48));
         if ("primary".equals(kind)) {
             b.setTextColor(P.onAccent);
-            b.setBackground(UiKit.bg(P.accent, this, 13));
+            b.setBackground(UiKit.bg(P.accent, this, 8));
         } else if ("warn".equals(kind)) {
             b.setTextColor(UiKit.inkOn(UiKit.WARN));
-            b.setBackground(UiKit.bg(UiKit.WARN, this, 13));
+            b.setBackground(UiKit.bg(UiKit.WARN, this, 8));
         } else if ("ghostLine".equals(kind)) {
             b.setTextColor(P.accentInk);
-            b.setBackground(UiKit.bg(0x00000000, this, 13, P.accent, 1.4f));
+            b.setBackground(UiKit.bg(0x00000000, this, 8, P.accent, 1.4f));
         } else {
             b.setTextColor(UiKit.INK2);
-            b.setBackground(UiKit.bg(P.cardSoft, this, 13, P.line, 1f));
+            b.setBackground(UiKit.bg(P.cardSoft, this, 8, P.line, 1f));
         }
         if (iconRes != 0) {
             android.graphics.drawable.Drawable d = getDrawable(iconRes);

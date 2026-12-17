@@ -29,7 +29,7 @@ public final class PaletteMath {
      * 「对比度达标」就成了空话。
      */
     public static final String ACCENT_SAND = "#A8813C";
-    public static final String ACCENT_MIST = "#4A6FA5";
+    public static final String ACCENT_MIST = "#3E6998";
     public static final String ACCENT_TEAL = "#2F7F6F";
     public static final String ACCENT_ROSE = "#A65D78";
 
