@@ -12,7 +12,7 @@
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="28dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
         <ImageView
@@ -24,34 +24,18 @@
             android:contentDescription="取件码助手"
             android:scaleType="centerInside"
             android:src="@drawable/widget_mark_light" />
-        <LinearLayout
+        <TextView
+            android:id="@+id/widget_title"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="20dp"
             android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="vertical">
-            <TextView
-                android:id="@+id/widget_title"
-                android:layout_width="match_parent"
-                android:layout_height="20dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="取件码"
-                android:textColor="#252724"
-                android:textSize="15sp" />
-            <TextView
-                android:id="@+id/widget_subtitle"
-                android:layout_width="match_parent"
-                android:layout_height="12dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="本地记录"
-                android:textColor="#70756F"
-                android:textSize="9sp" />
-        </LinearLayout>
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="取件码"
+            android:textColor="#252724"
+            android:textSize="15sp" />
         <TextView
             android:id="@+id/widget_count"
             android:layout_width="wrap_content"

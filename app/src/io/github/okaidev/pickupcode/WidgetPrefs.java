@@ -258,7 +258,7 @@ public final class WidgetPrefs {
     /** 上下内边距之和（dp）——设计系统使用上下各 8dp */
     public static final int PAD_DP = 16;
     /** 标题行高度（dp） */
-    public static final int HEADER_DP = 34;
+    public static final int HEADER_DP = 28;
     /** 单行高度（dp）——固定值，内容多少都不变 */
     public static final int ROW_DP = 52;
     /** 兼容旧名（补位动画位移量要用） */

@@ -28,7 +28,6 @@ public class WidgetSettingsActivity extends Activity {
     /** 预览的外框：主题/透明度变化时要换背景 */
     private LinearLayout previewBox;
     private TextView previewTitle;
-    private TextView previewSubtitle;
     private ImageView previewMark;
 
     /**
@@ -1162,7 +1161,7 @@ public class WidgetSettingsActivity extends Activity {
         previewBox = content;
         previewScale = k;
         // 三条示例要能塞进卡片：按「可用高度 ÷ 3 行」反推行高比例
-        int rowAvail = cardH - padPx * 2 - (int) (dp(34) * k);   // 减去内边距和标题行
+        int rowAvail = cardH - padPx * 2 - (int) (dp(28) * k);   // 减去内边距和标题行
         float kRows = rowAvail > 0
                 ? rowAvail / (3f * dp(WidgetPrefs.ROW_DP)) : k;
         previewRowScale = Math.max(k * 0.6f, Math.min(k, kRows));
@@ -1179,25 +1178,16 @@ public class WidgetSettingsActivity extends Activity {
         markLp.setMargins((int) (dp(1) * k), 0, (int) (dp(7) * k), 0);
         row.addView(previewMark, markLp);
 
-        LinearLayout titleBox = new LinearLayout(this);
-        titleBox.setOrientation(LinearLayout.VERTICAL);
-        titleBox.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(titleBox, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         previewTitle = UiKit.text(this, "取件记录", 15f * k,
                 PickupWidgetProvider.fg(this, 0xFF));
         previewTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        titleBox.addView(previewTitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(20) * k)));
-        previewSubtitle = UiKit.text(this, "本地记录", 9f * k,
-                PickupWidgetProvider.fg(this, 0x99));
-        titleBox.addView(previewSubtitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(12) * k)));
+        row.addView(previewTitle, new LinearLayout.LayoutParams(
+                0, (int) (dp(20) * k), 1f));
         previewCount = UiKit.text(this, "", 11f * k,
                 PickupWidgetProvider.accentColor(this, 0xFF));
         row.addView(previewCount);
         content.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(34) * k)));
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(28) * k)));
 
         TextView divider = new TextView(this);
         divider.setBackgroundColor(PickupWidgetProvider.fg(this, 0x1A));
@@ -1595,9 +1585,6 @@ public class WidgetSettingsActivity extends Activity {
         // v4.1.0：背景是「抓下来的实景图」，不再由这里画底色，
         // 否则会把图片盖掉。文字色仍然按深浅主题走。
         previewTitle.setTextColor(PickupWidgetProvider.fg(this, 0xFF));
-        if (previewSubtitle != null) {
-            previewSubtitle.setTextColor(PickupWidgetProvider.fg(this, 0x99));
-        }
         if (previewMark != null) {
             previewMark.setImageResource(PickupWidgetProvider.isLightTheme(this)
                     ? R.drawable.widget_mark_light : R.drawable.widget_mark_dark);
