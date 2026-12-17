@@ -59,7 +59,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static final long SHIFT_SETTLE_DELAY = 90L;
 
     /** 每行的固定高度（dp）。与布局里的 minHeight 保持一致，用于补位动画的位移量。 */
-    static final float ROW_HEIGHT_DP = 40f;
+    static final float ROW_HEIGHT_DP = 52f;
 
     /** 布局里的最大行数。组件拉到最大时按高度取用。 */
     static final int MAX_ROWS = 12;
@@ -90,6 +90,12 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             R.id.widget_code_4, R.id.widget_code_5, R.id.widget_code_6,
             R.id.widget_code_7, R.id.widget_code_8, R.id.widget_code_9,
             R.id.widget_code_10, R.id.widget_code_11, R.id.widget_code_12
+    };
+    private static final int[] SOURCE_IDS = {
+            R.id.widget_source_1, R.id.widget_source_2, R.id.widget_source_3,
+            R.id.widget_source_4, R.id.widget_source_5, R.id.widget_source_6,
+            R.id.widget_source_7, R.id.widget_source_8, R.id.widget_source_9,
+            R.id.widget_source_10, R.id.widget_source_11, R.id.widget_source_12
     };
     private static final int[] PLACE_IDS = {
             R.id.widget_place_1, R.id.widget_place_2, R.id.widget_place_3,
@@ -657,20 +663,22 @@ public class PickupWidgetProvider extends AppWidgetProvider {
                 rv.setTextColor(CODE_IDS[i], fg(context, 0xFF));
             }
 
-            // 关闭地点时不能 GONE：这一列是带 weight 的占位视图，
-            // 一旦隐藏，右侧 ✓ 会贴到取件码旁边、右边留一大块空白。
-            rv.setViewVisibility(PLACE_IDS[i], View.VISIBLE);
-            String placeText = !showPlace
-                    ? ""
-                    : (record.place == null || record.place.trim().isEmpty() ? "—" : record.place);
-            // 已取的地址也要划掉，跟取件码保持一致
+            String sourceText = record.source == null || record.source.trim().isEmpty()
+                    ? "取件记录" : record.source.trim();
+            rv.setViewVisibility(SOURCE_IDS[i], View.VISIBLE);
+            rv.setTextViewText(SOURCE_IDS[i], strike ? strikeText(sourceText) : sourceText);
+            rv.setTextViewTextSize(SOURCE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 10f * scale);
+            rv.setTextColor(SOURCE_IDS[i], showAll && !pending
+                    ? fg(context, 0x66) : fg(context, 0x99));
+
+            // 地点是来源下面的第二层信息，关闭时可以安全隐藏，不会挤压右侧动作。
+            String placeText = record.place == null || record.place.trim().isEmpty()
+                    ? "—" : record.place.trim();
+            rv.setViewVisibility(PLACE_IDS[i], showPlace ? View.VISIBLE : View.GONE);
             rv.setTextViewText(PLACE_IDS[i], strike ? strikeText(placeText) : placeText);
-            rv.setTextViewTextSize(PLACE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 11f * scale);
-            if (showAll && !pending) {
-                rv.setTextColor(PLACE_IDS[i], fg(context, 0x66));
-            } else {
-                rv.setTextColor(PLACE_IDS[i], fg(context, 0xB3));
-            }
+            rv.setTextViewTextSize(PLACE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 10f * scale);
+            rv.setTextColor(PLACE_IDS[i], showAll && !pending
+                    ? fg(context, 0x66) : fg(context, 0xB3));
 
             // 补位动画：刚顶上来的行先落在「下移一格 + 半透明」，再归位。
             // 位移加在整行上（不是只加在文字上），这样取件码、地点、打勾一起动。
@@ -696,6 +704,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             }
             // 点击取件码 / 地点：复制到剪贴板，同样不跳转。
             rv.setOnClickPendingIntent(CODE_IDS[i], copyAction(context, record.id));
+            rv.setOnClickPendingIntent(SOURCE_IDS[i], copyAction(context, record.id));
             rv.setOnClickPendingIntent(PLACE_IDS[i], copyAction(context, record.id));
         }
 
