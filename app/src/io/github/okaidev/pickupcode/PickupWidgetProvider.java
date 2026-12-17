@@ -85,6 +85,12 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             R.id.widget_row_7, R.id.widget_row_8, R.id.widget_row_9,
             R.id.widget_row_10, R.id.widget_row_11, R.id.widget_row_12
     };
+    private static final int[] ACCENT_IDS = {
+            R.id.widget_accent_1, R.id.widget_accent_2, R.id.widget_accent_3,
+            R.id.widget_accent_4, R.id.widget_accent_5, R.id.widget_accent_6,
+            R.id.widget_accent_7, R.id.widget_accent_8, R.id.widget_accent_9,
+            R.id.widget_accent_10, R.id.widget_accent_11, R.id.widget_accent_12
+    };
     private static final int[] CODE_IDS = {
             R.id.widget_code_1, R.id.widget_code_2, R.id.widget_code_3,
             R.id.widget_code_4, R.id.widget_code_5, R.id.widget_code_6,
@@ -355,9 +361,18 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** 文字色：深色主题给白字，浅色主题给深字；alpha 沿用原来的层级 */
+    /** 文字色：深色主题给暖白字，浅色主题给墨色字。 */
     static int fg(Context ctx, int alpha) {
-        return isLightTheme(ctx) ? (alpha << 24) | 0x1C1C1E : (alpha << 24) | 0xFFFFFF;
+        return (alpha << 24) | (isLightTheme(ctx) ? 0x252724 : 0xF6F1E8);
+    }
+
+    /** 取件码唯一强调色，避免每行换色造成视觉噪音。 */
+    static int accentColor(Context ctx, int alpha) {
+        int rgb = isLightTheme(ctx) ? 0xB64C35 : 0xD96B4E;
+        // 兼容旧版配色设置，但每套配色只取一个强调色，保持信息层级稳定。
+        int[] palette = paletteOf(ctx);
+        if (palette != null && palette.length > 0) rgb = palette[0] & 0xFFFFFF;
+        return (alpha << 24) | rgb;
     }
 
     // ==================== 彩色主题（v4.2） ====================
@@ -464,8 +479,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
-        rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
-        rv.setTextColor(R.id.widget_count, rowColor(context, 0, 0xB3));
+        rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
+        rv.setTextColor(R.id.widget_count, fg(context, 0xB3));
         rv.setTextViewText(R.id.widget_title, "取件记录已关闭");
         rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
         rv.setTextViewText(R.id.widget_count, "");
@@ -533,9 +548,9 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
-        // 标题和件数跟着配色走：彩色主题下用色板第一色，和下面几行是一套
-        rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
-        rv.setTextColor(R.id.widget_count, rowColor(context, 0, 0xB3));
+        // 标题和件数使用中性文字色，只有取件码使用强调色
+        rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
+        rv.setTextColor(R.id.widget_count, fg(context, 0xB3));
 
         // v4.0.2 第三轮：一次算好行数与实际行高（补位动画的位移量要用真实行高）
         int[] metrics = widgetMetrics(context, widgetId);
@@ -645,10 +660,12 @@ public class PickupWidgetProvider extends AppWidgetProvider {
                 rv.setTextViewText(CODE_IDS[i], record.code);
             }
             rv.setTextViewTextSize(CODE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 17f * scale);
+            int accent = accentColor(context, 0xFF);
+            rv.setInt(ACCENT_IDS[i], "setBackgroundColor", accent);
             if (showAll && !pending) {
-                rv.setTextColor(CODE_IDS[i], rowColor(context, i, 0x99));
+                rv.setTextColor(CODE_IDS[i], fg(context, 0x66));
             } else {
-                rv.setTextColor(CODE_IDS[i], rowColor(context, i, 0xFF));
+                rv.setTextColor(CODE_IDS[i], accent);
             }
 
             // 关闭地点时不能 GONE：这一列是带 weight 的占位视图，
@@ -661,9 +678,9 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             rv.setTextViewText(PLACE_IDS[i], strike ? strikeText(placeText) : placeText);
             rv.setTextViewTextSize(PLACE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 11f * scale);
             if (showAll && !pending) {
-                rv.setTextColor(PLACE_IDS[i], rowColor(context, i, 0x80));
+                rv.setTextColor(PLACE_IDS[i], fg(context, 0x66));
             } else {
-                rv.setTextColor(PLACE_IDS[i], rowColor(context, i, 0xB3));
+                rv.setTextColor(PLACE_IDS[i], fg(context, 0xB3));
             }
 
             // 补位动画：刚顶上来的行先落在「下移一格 + 半透明」，再归位。

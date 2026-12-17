@@ -1027,17 +1027,10 @@ public class WidgetSettingsActivity extends Activity {
      * <p>和 {@code PickupWidgetProvider.rowColor} 同一套规则，区别只在于数据源。
      */
     private int previewRowColor(int index, int alpha) {
-        String key = tempPalette != null ? tempPalette : WidgetPrefs.palette(this);
-        int custom = tempPalette != null && "custom".equals(tempPalette)
-                ? tempColor : WidgetPrefs.customColor(this);
-        int[] pal = PickupWidgetProvider.rampOf(key, custom);
-        int rgb;
-        if (pal == null) {
-            rgb = PickupWidgetProvider.isLightTheme(this) ? 0x1C1C1E : 0xFFFFFF;
-        } else {
-            rgb = pal[((index % pal.length) + pal.length) % pal.length];
-        }
-        return (alpha << 24) | (rgb & 0xFFFFFF);
+        // The live preview follows the widget's single-accent hierarchy.
+        // Legacy palette choices still change the accent, but rows no longer cycle colors.
+        if (alpha >= 0xF0) return PickupWidgetProvider.accentColor(this, alpha);
+        return PickupWidgetProvider.fg(this, alpha);
     }
 
     private View buildPreviewDock(WidgetPlacement pl, boolean onDesktop,
@@ -1152,8 +1145,8 @@ public class WidgetSettingsActivity extends Activity {
         float k = cardW / realCardW;
         k = Math.max(0.2f, Math.min(1.4f, k));
 
-        // 圆角跟真实卡片一致（drawable 里是 20dp）
-        final float corner = Math.max(4f, dp(20) * k);
+        // 圆角跟真实卡片一致（票据式设计使用 16dp）
+        final float corner = Math.max(4f, dp(16) * k);
         android.widget.FrameLayout card = new android.widget.FrameLayout(this);
         card.setBackgroundResource(PickupWidgetProvider.backgroundRes(this));
         previewCard = card;   // 主题/透明度变了就地换背景，不用重建整页
@@ -1170,7 +1163,7 @@ public class WidgetSettingsActivity extends Activity {
         clp.topMargin = cardT;
         stage.addView(card, clp);
 
-        int padPx = (int) (dp(10) * k);
+        int padPx = (int) (dp(8) * k);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(padPx, padPx, padPx, padPx);
@@ -1179,7 +1172,7 @@ public class WidgetSettingsActivity extends Activity {
         previewBox = content;
         previewScale = k;
         // 三条示例要能塞进卡片：按「可用高度 ÷ 3 行」反推行高比例
-        int rowAvail = cardH - padPx * 2 - (int) (dp(34) * k);   // 减去内边距和标题行
+        int rowAvail = cardH - padPx * 2 - (int) (dp(24) * k);   // 减去内边距和标题行
         float kRows = rowAvail > 0
                 ? rowAvail / (3f * dp(WidgetPrefs.ROW_DP)) : k;
         previewRowScale = Math.max(k * 0.6f, Math.min(k, kRows));
@@ -1187,11 +1180,13 @@ public class WidgetSettingsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        previewTitle = UiKit.text(this, "取件记录", 18f * k, 0xFFFFFFFF);
-        previewTitle.setTypeface(null, Typeface.BOLD);
+        previewTitle = UiKit.text(this, "取件记录", 15f * k,
+                PickupWidgetProvider.fg(this, 0xFF));
+        previewTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         row.addView(previewTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        previewCount = UiKit.text(this, "", 12f * k, 0xB3FFFFFF);
+        previewCount = UiKit.text(this, "", 11f * k,
+                PickupWidgetProvider.fg(this, 0xB3));
         row.addView(previewCount);
         content.addView(row);
 
@@ -1428,12 +1423,21 @@ public class WidgetSettingsActivity extends Activity {
         // 已取的用与组件同一套「双横线」实现，避免预览和实际长得不一样
         CharSequence codeLabel = picked
                 ? PickupWidgetProvider.strikeText(codeText) : codeText;
+        View accent = new View(this);
+        accent.setBackgroundColor(PickupWidgetProvider.accentColor(this, 0xFF));
+        row.addView(accent, new LinearLayout.LayoutParams(
+                Math.max(dp(2), (int) (dp(3) * k)), Math.max(dp(12), (int) (dp(20) * k))));
+
         TextView code = UiKit.text(this, "", 17f * k,
                 previewRowColor(index, picked ? 0x99 : 0xFF));
+        code.setIncludeFontPadding(false);
         code.setText(codeLabel);   // 保留 Html 的删除线 span
         code.setTypeface(Typeface.create("monospace", Typeface.BOLD));
         if (!showCode) code.setText("");
-        row.addView(code);
+        LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        codeLp.setMargins((int) (dp(8) * k), 0, 0, 0);
+        row.addView(code, codeLp);
 
         // 以前这里写死白色：浅色主题下地点直接看不见（真机上发现）
         // v4.2.1：已取件的地点也要划掉——真实组件里就是「码 + 地址」整段划掉
@@ -1562,8 +1566,8 @@ public class WidgetSettingsActivity extends Activity {
 
         // v4.1.0：背景是「抓下来的实景图」，不再由这里画底色，
         // 否则会把图片盖掉。文字色仍然按深浅主题走。
-        previewTitle.setTextColor(previewRowColor(0, 0xFF));
-        previewCount.setTextColor(previewRowColor(0, 0xB3));
+        previewTitle.setTextColor(PickupWidgetProvider.fg(this, 0xFF));
+        previewCount.setTextColor(PickupWidgetProvider.fg(this, 0xB3));
         previewTitle.setText(showAll ? "取件记录" : "待取件");
 
         previewRows.removeAllViews();
@@ -1573,7 +1577,7 @@ public class WidgetSettingsActivity extends Activity {
             previewCount.setText("");
             TextView sum = UiKit.text(this,
                     showAll ? "2 个待取 · 1 个已取" : "2 个待取",
-                    16f * previewScale, previewRowColor(0, 0xFF));
+                    16f * previewScale, PickupWidgetProvider.fg(this, 0xFF));
             sum.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1598,8 +1602,8 @@ public class WidgetSettingsActivity extends Activity {
             View row = previewRows.getChildAt(i);
             if (!(row instanceof LinearLayout)) continue;
             LinearLayout r = (LinearLayout) row;
-            TextView c = (TextView) r.getChildAt(0);
-            TextView p = (TextView) r.getChildAt(1);
+            TextView c = (TextView) r.getChildAt(1);
+            TextView p = (TextView) r.getChildAt(2);
             c.setTextSize(17f * scale * previewRowScale);
             p.setTextSize(11f * scale * previewRowScale);
         }
