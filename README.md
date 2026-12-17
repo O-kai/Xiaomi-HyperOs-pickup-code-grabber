@@ -320,7 +320,7 @@ CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（1
 | [`docs/pr-review/meizu-pr2-20261208.md`](docs/pr-review/meizu-pr2-20261208.md) | 魅族第二份 PR 评审：采纳 4 处（a11y 日志、短信专项日志、su 路径对齐）、其余不采纳的原因 |
 | [`docs/14-hooks.md`](docs/14-hooks.md) | Hook 点清单与捕获链路 |
 | [`docs/WIDGET-HYPEROS-2026-10-30.md`](docs/WIDGET-HYPEROS-2026-10-30.md) | 桌面小组件的坑（资源 ID / dp 缩放 / RemoteViews 白名单） |
-| [`docs/WIDGET-NEGATIVE-SCREEN-2026-12-17.md`](docs/WIDGET-NEGATIVE-SCREEN-2026-12-17.md) | HyperOS 负一屏的验证步骤与限制 |
+| [`docs/WIDGET-NEGATIVE-SCREEN-2026-12-17.md`](docs/WIDGET-NEGATIVE-SCREEN-2026-12-17.md) | HyperOS 负一屏小米 Widget 适配与验证步骤 |
 | [`docs/WIDGET-COLOROS.md`](docs/WIDGET-COLOROS.md) | ColorOS 16 桌面小组件添加路径（卡片 → 全部卡片 → 插件） |
 | [`docs/REBOOT-NOTICE.md`](docs/REBOOT-NOTICE.md) | 重启提示怎么判、怎么验（发版必读） |
 | [`docs/17-coloros-adaptation.md`](docs/17-coloros-adaptation.md) | ColorOS 16 适配：日历待办的库侦察与端到端验证 |

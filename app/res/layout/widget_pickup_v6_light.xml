@@ -22,7 +22,7 @@
     padding 10dp（上下共 20）· 标题行 26dp · 数据行 36dp · ✓ 28dp
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root_v2"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_light_solid"

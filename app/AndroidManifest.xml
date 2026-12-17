@@ -161,10 +161,16 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <!-- 小米桌面和负一屏的专属刷新入口。 -->
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pickup_widget_info" />
+            <!-- 小米负一屏只收录声明为 MIUI Widget 的 AppWidget。 -->
+            <meta-data
+                android:name="miuiWidget"
+                android:value="true" />
         </receiver>
 
         <!-- 小组件动作入口：exported=false -->

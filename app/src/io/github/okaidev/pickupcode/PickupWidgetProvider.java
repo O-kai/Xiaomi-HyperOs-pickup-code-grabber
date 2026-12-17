@@ -52,6 +52,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     static final String EXTRA_ID = "record_id";
 
     private static final String TAG = "PICKUPDEBUG";
+    private static final String ACTION_MIUI_WIDGET_UPDATE =
+            "miui.appwidget.action.APPWIDGET_UPDATE";
     private static final long SECOND_PASS_DELAY = 600L;
     /** 补位动画的时长（ms）：先落在「下移 + 半透明」，再落回原位。 */
     private static final long SHIFT_SETTLE_DELAY = 90L;
@@ -122,6 +124,20 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     public void onDisabled(Context context) {
         super.onDisabled(context);
         Log.i(TAG, "WIDGET disabled (last instance removed)");
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent != null && ACTION_MIUI_WIDGET_UPDATE.equals(intent.getAction())) {
+            // com.miui.personalassistant sends this action for widgets hosted on the
+            // desktop and the negative screen. The normal AppWidgetProvider dispatch
+            // only handles android.appwidget.action.APPWIDGET_UPDATE.
+            int[] ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS);
+            if (ids == null) ids = intent.getIntArrayExtra("appWidgetIds");
+            if (ids != null) onUpdate(context, AppWidgetManager.getInstance(context), ids);
+            return;
+        }
+        super.onReceive(context, intent);
     }
 
     @Override
@@ -447,7 +463,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static RemoteViews buildClosed(Context context) {
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 透明度」切换；layout 里的默认背景只是兜底
-        rv.setInt(R.id.widget_root_v2, "setBackgroundResource", backgroundRes(context));
+        rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
         rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
         rv.setTextColor(R.id.widget_count, rowColor(context, 0, 0xB3));
         rv.setTextViewText(R.id.widget_title, "取件记录已关闭");
@@ -516,7 +532,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         // AppWidgetHostView 重新 inflate 的手段。
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
-        rv.setInt(R.id.widget_root_v2, "setBackgroundResource", backgroundRes(context));
+        rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
         // 标题和件数跟着配色走：彩色主题下用色板第一色，和下面几行是一套
         rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
         rv.setTextColor(R.id.widget_count, rowColor(context, 0, 0xB3));
