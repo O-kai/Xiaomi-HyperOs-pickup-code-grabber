@@ -68,3 +68,13 @@ docs/COOLAPK-*-评论回复.md
 
 # Gradle root build reports
 /build/reports/
+docs/QQ群通知-*.txt
+
+# ---------- Issue 回复话术（一次性物料，不入库） ----------
+# 每个 issue 回复完就没意义了，和酷安文案同类；真正有价值的内容会进 CHANGELOG/代码注释。
+docs/ISSUE-REPLY-*.md
+
+
+# ---------- Python 测试缓存（跑 obsidian_shell_test.py 等会生成）----------
+__pycache__/
+*.pyc

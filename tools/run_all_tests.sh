@@ -22,7 +22,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export MSYS2_ARG_CONV_EXCL='*'
 
-JDK="${JAVA_HOME:-D:/develop/Java/jdk-17.0.20.1+1}"
+JDK="${JAVA_HOME:-D:/develop/Java/jdk-21.0.13.1+2}"
 SDK="${ANDROID_JAR:-D:/develop/android-sdk/platforms/android-34/android.jar}"
 SRC="app/src/io/github/okaidev/pickupcode"
 APPCLS="app/build/intermediates/javac/debug/classes"
@@ -90,7 +90,9 @@ echo "===== javac：测试源码 ====="
   test/FullReg.java test/ChannelParity.java test/PkgInputTest.java \
   test/TierExclusionTest.java test/CallerPolicyTest.java \
   test/UserRulesTest.java test/FeatureTest.java test/DataTest.java test/V401Test.java \
-  test/WidgetTest.java test/NotiEventWindowTest.java test/HonorSqlTest.java 2> "$OUT/javac.log"
+  test/WidgetTest.java test/NotiEventWindowTest.java test/HonorSqlTest.java \
+  test/BackendDispatchTest.java test/ObsidianTextTest.java test/NubiaXmlTest.java \
+  test/DiagnosticsSanitizeTest.java 2> "$OUT/javac.log"
 if [ $? -ne 0 ]; then
   echo "javac FAILED:"
   head -30 "$OUT/javac.log"
@@ -125,6 +127,22 @@ public final class NotiHook {
     public static final String[] BUILTIN_PKGS = new String[0];
     public static final java.util.Map<String, String> PKG_LABELS = new java.util.HashMap<>();
     private NotiHook() { }
+}
+PICKUP_STUB_EOF
+
+# 测试替身（v4.3.1，Obsidian/nubia 后端引入）：TodoWriter 在「Obsidian 读失败」时
+# 会调 Notifier.notifyWriteFailed 提醒用户。真实 Notifier 里 new Intent(ctx, LauncherActivity.class)
+# 会把整条 UI 依赖链拖进来（LauncherActivity → PickupRepository → Room 实体 → androidx），
+# 而离线回归只有 android.jar，于是「规则依赖链」编译失败。
+# 这里给一个只保留该方法的替身：规则回归关心的是提取与 SQL/文本生成，不关心通知长什么样。
+cat > "$OUT/src/io/github/okaidev/pickupcode/Notifier.java" <<'PICKUP_STUB_EOF'
+package io.github.okaidev.pickupcode;
+
+import android.content.Context;
+
+public final class Notifier {
+    public static void notifyWriteFailed(Context ctx, String reason) { }
+    private Notifier() { }
 }
 PICKUP_STUB_EOF
 
@@ -207,6 +225,18 @@ run_java "io.github.okaidev.pickupcode.NotiEventWindowTest"
 echo "----- HonorSqlTest（荣耀表结构自适应 SQL）-----"
 run_java "HonorSqlTest"
 
+echo "----- BackendDispatchTest（新后端分派，纯 JVM）-----"
+run_java "BackendDispatchTest"
+
+echo "----- ObsidianTextTest（Obsidian 纯文本函数）-----"
+run_java "ObsidianTextTest"
+
+echo "----- DiagnosticsSanitizeTest（诊断报告脱敏，隐私）-----"
+run_java "DiagnosticsSanitizeTest"
+
+echo "----- NubiaXmlTest（nubia XML/schema 纯函数）-----"
+run_java "NubiaXmlTest"
+
 echo ""
 echo "===== 规则单源一致性 ====="
 # 注意：这里不能用 `python ... | tail -6` 再看 PIPESTATUS——
@@ -230,6 +260,52 @@ else
 fi
 
 echo ""
+echo "===== 新后端结构静态检查 ====="
+_BE_OUT="$OUT/_backend_structure.txt"
+if command -v python >/dev/null 2>&1; then
+  python test/check_backend_structure.py > "$_BE_OUT" 2>&1
+  _BE_RC=$?
+else
+  python3 test/check_backend_structure.py > "$_BE_OUT" 2>&1
+  _BE_RC=$?
+fi
+tail -8 "$_BE_OUT"
+rm -f "$_BE_OUT"
+if [ $_BE_RC -ne 0 ]; then
+  FAILED=1
+  SUMMARY="$SUMMARY\n  [FAIL] 新后端结构静态检查"
+else
+  SUMMARY="$SUMMARY\n  [ OK ] 新后端结构静态检查"
+fi
+
+# ---- Python 侧：Obsidian 写入命令的「真 shell 行为」测试 ----
+# 只保留「把 Java 生成出来的命令丢进真 POSIX shell 执行、再断言落盘结果」这一类用例：
+# 路径校验 / 标签 / 任务行 / 勾选 / purge / 去重等纯逻辑已由 test/ObsidianTextTest.java、
+# test/NubiaXmlTest.java 覆盖，Python 不再复刻 Java 逻辑（复刻出来的副本必然漂移）。
+# 本机没有可用 POSIX shell 时该脚本会打印 SKIP 并以 0 退出（不计入 PASS，也不算失败）；
+# 需要把「无 shell」当失败时设 PICKUP_REQUIRE_SHELL=1。
+# PYTHONIOENCODING/PYTHONUTF8：Windows 默认 cp936 控制台下，断言名与夹具里的
+# emoji（📦 📅）会让 print 直接 UnicodeEncodeError 崩掉 —— 那与代码对错无关。
+export PYTHONIOENCODING=utf-8
+export PYTHONUTF8=1
+for _FT in test/obsidian_shell_test.py; do
+  echo "----- $_FT -----"
+  if command -v python >/dev/null 2>&1; then
+    (cd test && python "$(basename "$_FT")")
+  else
+    (cd test && python3 "$(basename "$_FT")")
+  fi
+  _FT_RC=$?
+  if [ $_FT_RC -ne 0 ]; then
+    echo "[ FAIL ] $_FT"
+    FAILED=1
+    SUMMARY="$SUMMARY\n  [FAIL] $_FT"
+  else
+    SUMMARY="$SUMMARY\n  [ OK ] $_FT"
+  fi
+done
+
+echo ""
 echo "=============================================="
 echo " 汇总:"
 echo -e "$SUMMARY"
@@ -240,3 +316,4 @@ if [ $FAILED -ne 0 ]; then
 fi
 echo "RESULT: 全部通过"
 exit 0
+

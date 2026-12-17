@@ -123,8 +123,23 @@ public class NotiHook {
             // 改成只校验首参是包名字符串；真正的类型判断交给 findNotification，
             // 找不到 Notification 就直接返回，不会误处理别的调用。
             if (args == null || args.length == 0 || !(args[0] instanceof String)) return;
+
+            // r4：自检回环。体检时 App 用自身包名发一条带随机 token 的通知，
+            // 这里看到标记就经 Provider 回执——不看白名单、不看开关、不写任何待办。
+            // 这是唯一不依赖 logcat 缓冲的「钩子真的挂上了」证据。
+            // 先用包名等值比较挡掉冷路径，避免给每条系统通知都多算一次文本。
+            String probePkg = (String) args[0];
+            if (RuntimePaths.PKG.equals(probePkg)) {
+                Notification probeN = findNotification(args);
+                String probeText = probeN == null ? "" : buildText(probeN);
+                if (probeText != null && probeText.contains(NotiSelfTest.PREFIX)) {
+                    NotiRelay.relaySelfTest(receiver, probePkg, probeText);
+                    return;
+                }
+            }
+
             refreshConfig();
-            String pkg = (String) args[0];
+            String pkg = probePkg;
             if (pkg == null || !isWhitelisted(pkg)) return;
             if (!isFlagOn()) return;
 

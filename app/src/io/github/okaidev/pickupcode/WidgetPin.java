@@ -5,10 +5,13 @@ import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.widget.Toast;
+
+import java.util.Locale;
 
 /**
  * 桌面小组件的添加 / 重新添加入口（v4.2.1 重写）。
@@ -30,6 +33,10 @@ import android.widget.Toast;
  * AddItemActivity 30ms 内自己结束 —— 不弹确认框、也不创建实例，等于被静默吞掉。
  * 所以这里带一个 {@code successCallback}：2.5 秒内收不到「已固定」回调就认为失败，
  * 退回「打开小部件列表 / 看手动步骤」。
+ *
+ * <p><b>ColorOS 16</b>：第三方 AppWidget 不在「卡片中心」首屏，也不被卡片搜索收录，
+ * 而是在「卡片 → 全部卡片 → 最底部 → 插件」二级页。ColorOS 上 requestPinAppWidget
+ * 也可能没有确认框，因此 {@link #showGuide} 为 ColorOS 单独写手动步骤。
  */
 public final class WidgetPin {
 
@@ -69,6 +76,8 @@ public final class WidgetPin {
      */
     private static final int PIN_POLL_MS = 100;
     private static final int PIN_POLLS = 4;
+    /** ColorOS 的系统确认框比 HyperOS 慢，窗口放宽到 1.5s（15 × 100ms）。 */
+    private static final int COLOROS_PIN_POLLS = 15;
 
     /**
      * 桌面可能的小部件列表页（尽力而为：命中就用，没命中就退回文字步骤）。
@@ -160,8 +169,11 @@ public final class WidgetPin {
      *   <li>桌面上真的多了一个本 App 的组件（部分 ROM 不回回调，但组件确实加上了）；</li>
      *   <li>本页失去焦点 —— 说明系统界面（确认框 / 桌面）已经接管，用户在操作了。</li>
      * </ol>
-     * 只有「4 秒里一直握着焦点、一个组件也没多出来」才判定为被系统吞掉，
+     * 只有「等待窗口内一直握着焦点、一个组件也没多出来」才判定为被系统吞掉，
      * 这时才弹「去打开桌面快捷方式」的引导。
+     *
+     * <p>等待窗口：{@link #PIN_POLLS} × {@link #PIN_POLL_MS}（400ms）；
+     * ColorOS 的系统确认框更慢，单独放宽到 15 次（1.5s）。
      */
     private static void watchPin(Activity a, long seq, int before, int step,
                                  Runnable whenDone, Runnable onNeedGuide) {
@@ -184,11 +196,14 @@ public final class WidgetPin {
                 done(whenDone);
                 return;
             }
-            if (step < PIN_POLLS) {
+            // ColorOS 的系统确认框比 HyperOS 慢，给它 1.5 秒；仍无响应再走手动引导。
+            // isColorOs() 内部有缓存，递归里反复调用不会重复反射。
+            int pollLimit = isColorOs() ? COLOROS_PIN_POLLS : PIN_POLLS;
+            if (step < pollLimit) {
                 watchPin(a, seq, before, step + 1, whenDone, onNeedGuide);
                 return;
             }
-            // 600ms 里既没新增组件、本页又一直握着焦点 → 系统把请求吞了
+            // 等待窗口内既没新增组件、本页又一直握着焦点 → 系统把请求吞了
             if (openWidgetPicker(a)) {
                 done(whenDone);
                 return;
@@ -237,6 +252,66 @@ public final class WidgetPin {
     // ==================== 内部 ====================
 
     /**
+     * 是否 ColorOS（OPPO / OnePlus / realme）。
+     *
+     * <p>ColorOS 16 的第三方 AppWidget 不在「卡片中心」首屏，也不被卡片搜索收录；
+     * 它藏在「卡片 → 全部卡片 → 最底部 → 插件」二级页里。这个入口和 HyperOS
+     * 完全不同，所以引导必须分开写。
+     *
+     * <p>判定结果与机型绑定、运行期不会变，缓存一次即可——
+     * {@link #watchPin} 的递归里会频繁调用，没必要每次反射读系统属性。
+     */
+    private static boolean isColorOs() {
+        int cached = colorOsCache;
+        if (cached < 0) {
+            cached = detectColorOs() ? 1 : 0;
+            colorOsCache = cached;
+        }
+        return cached == 1;
+    }
+
+    /** 未判定 = -1；判定结果只可能是 0 / 1 */
+    private static volatile int colorOsCache = -1;
+
+    private static boolean detectColorOs() {
+        try {
+            String brand = (Build.BRAND + " " + Build.MANUFACTURER).toLowerCase(Locale.ROOT);
+            if (brand.contains("oppo") || brand.contains("oneplus") || brand.contains("realme")) {
+                return true;
+            }
+            String rom = systemProperty("ro.build.version.opporom");
+            if (rom == null || rom.isEmpty()) {
+                rom = systemProperty("ro.build.version.oplusrom");
+            }
+            return rom != null && !rom.isEmpty();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static String systemProperty(String key) {
+        try {
+            Class<?> clazz = Class.forName("android.os.SystemProperties");
+            java.lang.reflect.Method get = clazz.getMethod("get", String.class);
+            Object value = get.invoke(null, key);
+            return value instanceof String ? (String) value : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void launchHome(Activity a) {
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            a.startActivity(home);
+        } catch (Throwable t) {
+            a.moveTaskToBack(true);
+        }
+    }
+
+    /**
      * 试着打开桌面的「小部件列表」页。
      *
      * @return true = 已经打开了；false = 这个 ROM 上没有已知入口
@@ -274,14 +349,44 @@ public final class WidgetPin {
      */
     private static void showGuide(Activity a, String reason, Runnable onDismiss) {
         UiKit.Palette p = UiKit.palette(a);
-        String steps = (reason == null ? "" : reason + "。\n\n")
-                + "手动添加步骤：\n"
-                + "第 1 步：点下面的按钮直达权限页 →「其他权限」→「桌面快捷方式」→ 打开\n"
-                + "　　　　（HyperOS 默认关闭；关着时系统会静默丢弃添加请求）\n"
-                + "第 2 步：回到桌面，双指捏合 →「添加小部件」\n"
-                + "第 3 步：搜索「安卓小部件」，找到「取件码助手」，长按拖到桌面。\n\n"
-                + "想放到负一屏，可从负一屏右上角「+」查找「安卓小部件」。"
-                + "若系统只允许添加到桌面，建议放在桌面第 1 页。";
+        String prefix = reason == null ? "" : reason + "。\n\n";
+        boolean colorOs = isColorOs();
+        String steps;
+        if (colorOs) {
+            // ColorOS 16 实测：卡片中心首屏和搜索都找不到第三方 AppWidget，
+            // 必须进「全部卡片 → 最底部 → 插件」二级页。
+            // 末尾加一句兜底：ColorOS 12~15 的入口未必一样（只在 16 上验证过），
+            // realme UI 也是独立定制，给一个「找不到就长按桌面」的退路。
+            steps = prefix
+                    + "ColorOS 手动添加步骤：\n"
+                    + "第 1 步：回到桌面，双指捏合（或长按空白处）\n"
+                    + "第 2 步：点底部「卡片」→ 选「全部卡片」\n"
+                    + "第 3 步：一直拉到列表最底部，点「插件」\n"
+                    + "第 4 步：找到「取件码助手 · 4×2」，点一下或长按拖到桌面\n\n"
+                    + "不要在卡片中心搜索“取件码”：它只索引系统卡片，\n"
+                    + "第三方组件只在「插件」页。\n\n"
+                    + "如果底部没有「卡片」：长按桌面空白处 →「小部件」，\n"
+                    + "在不同 ColorOS 版本上入口可能略有差异。";
+        } else {
+            steps = prefix
+                    + "手动添加步骤：\n"
+                    + "第 1 步：点下面的按钮直达权限页 →「其他权限」→「桌面快捷方式」→ 打开\n"
+                    + "　　　　（HyperOS 默认关闭；关着时系统会静默丢弃添加请求）\n"
+                    + "第 2 步：回到桌面，双指捏合 →「添加小部件」\n"
+                    + "第 3 步：搜索「安卓小部件」，找到「取件码助手」，长按拖到桌面。\n\n"
+                    + "想放到负一屏，可从负一屏右上角「+」查找「安卓小部件」。"
+                    + "若系统只允许添加到桌面，建议放在桌面第 1 页。";
+        }
+
+        if (colorOs) {
+            // 主按钮 autoDismiss=false：用户切到桌面后还能划回来对着步骤操作，
+            // 不会「点一下就没了、只能凭记忆」。
+            android.app.Dialog dlg = UiKit.dialog(a, p, R.drawable.ic_grid, "添加到桌面", steps, null,
+                    new UiKit.Action("回到桌面", true, false, () -> launchHome(a)),
+                    UiKit.ghost("知道了", null));
+            if (onDismiss != null) dlg.setOnDismissListener(x -> onDismiss.run());
+            return;
+        }
 
         boolean perm = canOpenPermissionEditor(a);
         boolean picker = !perm && hasWidgetPicker(a);

@@ -53,6 +53,17 @@ public class V401Test {
                 AppVersion.dotted(null) != null && !AppVersion.dotted(null).isEmpty(),
                 String.valueOf(AppVersion.dotted(null)));
 
+        // ---- 构建类型 / 构建时间：无 Context 时不能抛，要给可用兜底 ----
+        // 这两项是「同版本号区分哪一次构建」的唯一线索，坏了用户就分不清装的是哪个包。
+        check("无 Context 时构建类型兜底为正式版",
+                "正式版".equals(AppVersion.buildLabel(null)),
+                String.valueOf(AppVersion.buildLabel(null)));
+        check("无 Context 时构建时间兜底为 —",
+                "—".equals(AppVersion.builtAt(null)),
+                String.valueOf(AppVersion.builtAt(null)));
+        check("无 Context 时不当成 debug 版",
+                !AppVersion.isDebug(null), "");
+
         // ---- 比较：点分三段，按数字比 ----
         check("比较：3.9.4 < 4.0.0",
                 AppVersion.compare("3.9.4", "4.0.0") < 0,

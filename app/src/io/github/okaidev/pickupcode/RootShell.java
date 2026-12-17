@@ -52,8 +52,25 @@ public final class RootShell {
      * 而一次性 su 的老路径一直带着 -M，所以两者行为必须一致。
      */
     private static final String[] SU_BINS = {
-            "su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"
+            "su", "/product/bin/su", "/system/bin/su", "/system/xbin/su", "/sbin/su",
+            "/su/bin/su", "/debug_ramdisk/su", "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su"
     };
+
+    /**
+     * su 候选路径的只读副本（v4.3.2）。
+     *
+     * <p><b>为什么要有这个方法</b>：同一条 App 里有两条 su 通道——常驻的 {@link RootShell}
+     * 与一次性的 {@code Diagnostics.suExecPublic}。两边各抄一份清单就会漂移：
+     * 曾经 RootShell 有 9 个路径、suExecPublic 只有 7 个，缺了
+     * {@code /system/xbin/su}、{@code /data/adb/ksu/bin/su}、{@code /data/adb/ap/bin/su}。
+     * 结果是 KernelSU / APatch 用户上「常驻通道能连、体检却报 root 跑不起来」的假故障。
+     *
+     * <p>现在以这里为唯一事实源，另一条通道直接取这份副本，不再自己维护。
+     * 返回 clone 而不是原数组：调用方改到它也不会污染常驻通道。
+     */
+    static String[] suBins() {
+        return SU_BINS.clone();
+    }
 
     private static final long READ_POLL_MS = 30;
     private static final long DEFAULT_TIMEOUT_MS = 20_000;

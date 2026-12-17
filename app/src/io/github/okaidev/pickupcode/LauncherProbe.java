@@ -37,7 +37,7 @@ public final class LauncherProbe {
     static final String FILE_NAME = "pickup_widget_rect.txt";
 
     private static final java.util.Set<String> PACKAGES = java.util.Set.of(
-            "com.miui.home", "com.hihonor.home", "com.android.launcher3",
+            Flyme.PKG_LAUNCHER, "com.miui.home", "com.hihonor.home", "com.android.launcher3",
             "com.google.android.apps.nexuslauncher", "com.coloros.launcher",
             "com.oppo.launcher", "com.bbk.launcher2", "com.sec.android.app.launcher");
 

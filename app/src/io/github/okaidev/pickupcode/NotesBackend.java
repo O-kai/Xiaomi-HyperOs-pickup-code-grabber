@@ -38,10 +38,31 @@ public class NotesBackend {
     public static final String PKG_XIAOMI = "com.miui.notes";
     public static final String PKG_COLOROS_NOTE = "com.coloros.note";
     public static final String PKG_COLOROS_CALENDAR = "com.coloros.calendar";
+    /** nubia 记事本（写入由 {@link NubiaNotesBackend} 完成） */
+    public static final String PKG_NUBIA = "cn.nubia.notepad.preset";
+    /** Obsidian 官方包名（「查看待办」跳转用；写入是 Markdown 文件） */
+    public static final String PKG_OBSIDIAN = "md.obsidian";
 
     public static final String BACKEND_XIAOMI = "xiaomi";
     public static final String BACKEND_COLOROS_TODO = "coloros_todo";
     public static final String BACKEND_COLOROS_NOTE = "coloros_note";
+    /** nubia/红魔 记事本：opt-in 后端，配置由 {@link NubiaNotesBackend} 管理 */
+    public static final String BACKEND_NUBIA = "nubia_notes";
+
+    /**
+     * vivo / iQOO 系统待办（OriginOS 5+）。
+     *
+     * <p>⭐ 2026-12-07 标记法实测（V2606A / Android 17）：待办【不在】原子笔记的
+     * notes_todo，而在 CalendarProvider 的 {@code user_de/0/.../calendar.db} 的
+     * {@code Todos} 表里；同一个库里还有 {@code notes_todo_migration}，说明旧表被迁移过。
+     * 真机实测：**status=0 才是未完成**；正文存 {@code title}，时间戳是毫秒。
+     * （最初误判为 1，2026-12-07 19:33 的截图显示按 1 写进去直接成了「已完成」。）
+     */
+    public static final String BACKEND_VIVO_TODO = "vivo_todo";
+    public static final String DB_VIVO_TODO = "/data/user_de/0/com.android.providers.calendar/databases/calendar.db";
+    public static final String TABLE_VIVO_TODO = "Todos";
+    /** Obsidian 库 Markdown 任务：opt-in 后端，路径由 {@link ObsidianBackend} 管理 */
+    public static final String BACKEND_OBSIDIAN = "obsidian";
 
     /**
      * 荣耀 MagicOS 的日历待办（v4.1.0）。
@@ -54,6 +75,15 @@ public class NotesBackend {
      * 先试 CalendarProvider，失败再按实际表结构拼 SQL。
      */
     public static final String BACKEND_HONOR_TODO = "honor_todo";
+
+    /**
+     * 没有可用的系统待办后端（魅族 Flyme 等未适配 ROM）。
+     *
+     * <p>语义是「明确没有」而不是「随便挑一个」：拿到这个值时必须跳过写入，
+     * 绝不能落回小米库的默认路径——那会往一个不存在的 todo.db 里写数据。
+     * 用户侧的表现是「系统待办」一栏只剩「软件内部记录」，首页与小组件照常可用。
+     */
+    public static final String BACKEND_NONE = "none";
     /**
      * 多选目标里的「软件内部记录」（v4.0.3 第二轮）。
      *
@@ -178,6 +208,9 @@ public class NotesBackend {
     public static String systemDefaultTodo() {
         if (isMiuiRom()) return BACKEND_XIAOMI;
         if (Honor.isHonor()) return BACKEND_HONOR_TODO;
+        if (Flyme.isFlyme()) return BACKEND_NONE;   // 魅族：备忘录库未适配，不猜路径
+        // vivo / iQOO：标记法实测确认 Todos 表可用（AOSP calendar 那个 tasks.db 是空库）
+        if (isVivoRom()) return BACKEND_VIVO_TODO;
         return BACKEND_COLOROS_TODO;
     }
 
@@ -191,6 +224,8 @@ public class NotesBackend {
     public static String cloudAccountName() {
         if (isMiuiRom()) return "小米账号";
         if (Honor.isHonor()) return "荣耀账号";
+        if (Flyme.isFlyme()) return "魅族账号";
+        if (isVivoRom()) return "vivo 账号";
         return "OPPO 账号";
     }
 
@@ -207,10 +242,25 @@ public class NotesBackend {
             l.add(BACKEND_XIAOMI);
         } else if (Honor.isHonor()) {
             l.add(BACKEND_HONOR_TODO);
+        } else if (Flyme.isFlyme()) {
+            // 魅族：Flyme 备忘录库结构没有实测，这里【不】给出待办目标。
+            // 列表为空时 normalize() 只保留 TARGET_LOCAL，用户得到的是
+            // 「取件码照常抓、落在内部库、首页与小组件可用」，而不是一个写不进去的开关。
+        } else if (isVivoRom()) {
+            // vivo / iQOO：标记法实测确认待办在 calendar.db 的 Todos 表（见 BACKEND_VIVO_TODO）
+            l.add(BACKEND_VIVO_TODO);
+        } else if (NubiaNotesBackend.looksLikeNubia()) {
+            // 努比亚 / 红魔 / 中兴系：系统待办只有记事本，不该再列出 ColorOS 的两个库
+            // （那台机器上没有它们，勾了必然写不出去）。
+            l.add(BACKEND_NUBIA);
         } else {
             l.add(BACKEND_COLOROS_TODO);
             l.add(BACKEND_COLOROS_NOTE);
         }
+        // v4.3.1：两个新后端都是 opt-in，只追加在现有目标之后，绝不自动选中；
+        // systemDefaultTodo()/propsBackend()/resolveByPackage() 都保持不变。
+        // Obsidian 与 ROM 无关（目标是共享存储里的 .md），始终可选，排在最后。
+        l.add(BACKEND_OBSIDIAN);
         return l;
     }
 
@@ -267,7 +317,9 @@ public class NotesBackend {
             if (BACKEND_WIDGET_ONLY.equals(old)) {
                 migrated.add(TARGET_WIDGET);
             } else if (BACKEND_XIAOMI.equals(old) || BACKEND_COLOROS_TODO.equals(old)
-                    || BACKEND_COLOROS_NOTE.equals(old) || BACKEND_HONOR_TODO.equals(old)) {
+                    || BACKEND_COLOROS_NOTE.equals(old) || BACKEND_HONOR_TODO.equals(old)
+                    || BACKEND_NUBIA.equals(old) || BACKEND_OBSIDIAN.equals(old)
+                    || BACKEND_VIVO_TODO.equals(old)) {
                 migrated.add(old);
                 migrated.add(TARGET_WIDGET);
             } else {
@@ -301,7 +353,10 @@ public class NotesBackend {
             if (t == null || t.trim().isEmpty()) continue;
             if (TARGET_WIDGET.equals(t)) {
                 out.add(TARGET_LOCAL);
-            } else if (TARGET_LOCAL.equals(t) || avail.contains(t)) {
+            } else if (TARGET_LOCAL.equals(t) || BACKEND_NUBIA.equals(t)
+                    || BACKEND_OBSIDIAN.equals(t) || BACKEND_VIVO_TODO.equals(t)
+                    || avail.contains(t)) {
+                // 两个新后端始终合法（即使某些 ROM 上 avail 尚未枚举到也保留用户勾选）
                 out.add(t);
             }
         }
@@ -340,6 +395,8 @@ public class NotesBackend {
     public static String propsBackend() {
         if (isMiuiRom()) return BACKEND_XIAOMI;
         if (Honor.isHonor()) return BACKEND_HONOR_TODO;
+        if (Flyme.isFlyme()) return BACKEND_NONE;   // 系统进程直写兜底：魅族没有可信库路径
+        if (isVivoRom()) return BACKEND_VIVO_TODO;  // 实测 Todos 表在 user_de 的 calendar.db
         return BACKEND_COLOROS_TODO;
     }
 
@@ -348,7 +405,10 @@ public class NotesBackend {
         try {
             hasMiuiNotes = ctx.getPackageManager().getPackageInfo(PKG_XIAOMI, 0) != null;
         } catch (Throwable t) { }
-        return (hasMiuiNotes || isMiuiRom()) ? BACKEND_XIAOMI : BACKEND_COLOROS_TODO;
+        if (hasMiuiNotes || isMiuiRom()) return BACKEND_XIAOMI;
+        if (Flyme.isFlyme()) return BACKEND_NONE;
+        if (isVivoRom()) return BACKEND_VIVO_TODO;
+        return BACKEND_COLOROS_TODO;
     }
 
     /**
@@ -365,6 +425,10 @@ public class NotesBackend {
 
     public static String targetPkgOf(String b) {
         if (BACKEND_WIDGET_ONLY.equals(b)) return RuntimePaths.PKG;   // 旧值：只写小组件时回本 App
+        if (BACKEND_NONE.equals(b)) return RuntimePaths.PKG;          // 无系统后端：回本 App
+        if (BACKEND_OBSIDIAN.equals(b)) return PKG_OBSIDIAN;
+        if (BACKEND_VIVO_TODO.equals(b)) return "com.bbk.calendar";
+        if (BACKEND_NUBIA.equals(b)) return PKG_NUBIA;
         if (BACKEND_HONOR_TODO.equals(b)) return Honor.PKG_CALENDAR;
         if (BACKEND_COLOROS_NOTE.equals(b)) return PKG_COLOROS_NOTE;
         if (b != null && b.startsWith("coloros")) return PKG_COLOROS_CALENDAR;
@@ -375,6 +439,17 @@ public class NotesBackend {
     public static String dbPath(Context ctx) { return dbPathOf(detect(ctx)); }
 
     public static String dbPathOf(String b) {
+        // 未适配 ROM（魅族）：没有可信的库路径 → 空串，调用方据此跳过写入。
+        // 这里不做任何「默认落到小米库」的兜底，那是把数据写进不存在的文件。
+        if (BACKEND_NONE.equals(b)) return "";
+        if (BACKEND_OBSIDIAN.equals(b)) {
+            // Obsidian 不是数据库后端（目标是 .md 文件），返回空串避免拼出畸形命令
+            return "";
+        }
+        if (BACKEND_VIVO_TODO.equals(b)) return DB_VIVO_TODO;
+        if (BACKEND_NUBIA.equals(b)) {
+            return NubiaNotesBackend.primaryDbPath();
+        }
         if (BACKEND_HONOR_TODO.equals(b)) {
             // 真机侦察：荣耀的待办在独立的 task.db（calendar.db 是日历事件库）
             return Honor.DB_TASK;
@@ -406,9 +481,25 @@ public class NotesBackend {
     }
 
     public static String insertSqlOf(String b, String content, String title) {
+        // 新后端不走 NotesBackend 的 sqlite3 模板：Obsidian 是文本文件；
+        // nubia 的 SQL 由 NubiaNotesBackend.buildWrite() 按已确认 profile 生成。
+        // 返回 null 而不是落到小米 todo 表，避免调用方拼出打错库的 SQL。
+        if (BACKEND_NUBIA.equals(b) || BACKEND_OBSIDIAN.equals(b)) return null;
         requireHonorWriter(b, "新增待办 SQL");
         String esc = TodoWriter.sqlEscapePub(content);
         String now = "(strftime('%s','now')*1000)";
+        if (BACKEND_VIVO_TODO.equals(b)) {
+            // 真机实测：status=0 才是「未完成」。用户建完 PCDIAG7788 时没打勾，
+            // 我们却在扫描时读到 status=1 + completed_date（他中途勾上了）——
+            // 按 1 写进去，新条目直接显示成已完成（2026-12-07 19:33 截图证实）。
+            // calendar_id 绝不写死 4——那是这台机器上账号的 id，换账号就是脏数据。
+            return "INSERT INTO Todos (title, calendar_id, status, sort_order, is_all_day,"
+                    + " created, modified, deleted, _sync_id, dirty)\nVALUES ('" + esc + "',"
+                    + " COALESCE((SELECT calendar_id FROM Todos WHERE deleted=0 ORDER BY _id DESC LIMIT 1),"
+                    + " (SELECT _id FROM Calendars WHERE deleted=0 ORDER BY _id LIMIT 1)),"
+                    + " 0, (SELECT COALESCE(MAX(sort_order),0)+1 FROM Todos WHERE deleted=0),"
+                    + " 1, " + now + ", " + now + ", 0, lower(hex(randomblob(16))), 1);\n";
+        }
         if (BACKEND_COLOROS_NOTE.equals(b)) {
             String t = TodoWriter.sqlEscapePub(title);
             String raw = TodoWriter.sqlEscapePub(
@@ -464,6 +555,7 @@ public class NotesBackend {
     }
 
     static String markDoneSqlOf(String b, String code, String ownedWhere) {
+        if (BACKEND_NUBIA.equals(b) || BACKEND_OBSIDIAN.equals(b)) return null;
         requireHonorWriter(b, "标记完成 SQL");
         String match = ownedWhere == null ? "0" : ownedWhere;
         if (BACKEND_COLOROS_NOTE.equals(b)) {
@@ -472,6 +564,12 @@ public class NotesBackend {
                     + " top_time = 0, update_time = strftime('%s','now')*1000"
                     + " WHERE deleted = 0 AND " + match
                     + " AND text NOT LIKE '%已取件%';\n";
+        }
+        if (BACKEND_VIVO_TODO.equals(b)) {
+            // status 0→1 才是「已完成」；completed_date 用毫秒
+            return "UPDATE Todos SET status=1, completed_date=strftime('%s','now')*1000,"
+                    + " modified=strftime('%s','now')*1000"
+                    + " WHERE deleted=0 AND status=0 AND " + match + ";\n";
         }
         if (BACKEND_COLOROS_TODO.equals(b)) {
             return "UPDATE Tasks SET finish_time = strftime('%s','now')*1000,"
@@ -488,8 +586,12 @@ public class NotesBackend {
     }
 
     static String existsSqlOf(String b, String code, String ownedWhere) {
+        if (BACKEND_NUBIA.equals(b) || BACKEND_OBSIDIAN.equals(b)) return null;
         requireHonorWriter(b, "去重查询");
         String match = ownedWhere == null ? TodoMatch.legacyClause(TodoLinks.column(b), code) : ownedWhere;
+        if (BACKEND_VIVO_TODO.equals(b)) {
+            return "SELECT COUNT(*) FROM Todos WHERE deleted=0 AND status=0 AND " + match + ";";
+        }
         if (BACKEND_COLOROS_TODO.equals(b)) {
             return "SELECT COUNT(*) FROM Tasks WHERE deleted=0 AND finish_time IS NULL"
                     + " AND " + match + ";";
@@ -504,6 +606,7 @@ public class NotesBackend {
     private static String pendingPredicate(String backend) {
         if (BACKEND_COLOROS_NOTE.equals(backend)) return "deleted=0 AND text NOT LIKE '%已取件%'";
         if (BACKEND_COLOROS_TODO.equals(backend)) return "deleted=0 AND finish_time IS NULL";
+        if (BACKEND_VIVO_TODO.equals(backend)) return "deleted=0 AND status=0";
         return "is_finish=0";
     }
 
@@ -516,7 +619,9 @@ public class NotesBackend {
     static String fillOwnedContentSql(String backend, long id, String oldContent, String newContent) {
         String value = TodoMatch.quote(newContent);
         String assignments;
-        if (BACKEND_COLOROS_NOTE.equals(backend)) {
+        if (BACKEND_VIVO_TODO.equals(backend)) {
+            assignments = "title=" + value + ", modified=strftime('%s','now')*1000";
+        } else if (BACKEND_COLOROS_NOTE.equals(backend)) {
             assignments = "text=" + value + ", summary_content=" + value
                     + ", update_time=strftime('%s','now')*1000";
         } else if (BACKEND_COLOROS_TODO.equals(backend)) {
@@ -535,6 +640,11 @@ public class NotesBackend {
     public static String countProbeSql(Context ctx) { return countProbeSqlOf(detect(ctx)); }
 
     public static String countProbeSqlOf(String b) {
+        if (BACKEND_OBSIDIAN.equals(b)) return null;        // 文本后端，无 count 探针
+        if (BACKEND_NUBIA.equals(b)) {
+            // 可能为 null（profile 未加载）：调用方不得把 null 拼进 shell 命令
+            return NubiaNotesBackend.countProbeSqlOfConfigured();
+        }
         if (BACKEND_HONOR_TODO.equals(b)) {
             // 荣耀的表名不固定（Tasks / task / todo…），通用 count 探针给不出准确条数。
             // 体检里荣耀走 Diagnostics.checkHonorDb 单独探测，这里只是给「不该走到」的调用方
@@ -543,6 +653,7 @@ public class NotesBackend {
         }
         if (BACKEND_COLOROS_NOTE.equals(b)) return "SELECT COUNT(*) FROM rich_notes;";
         if (BACKEND_COLOROS_TODO.equals(b)) return "SELECT COUNT(*) FROM Tasks;";
+        if (BACKEND_VIVO_TODO.equals(b)) return "SELECT COUNT(*) FROM " + TABLE_VIVO_TODO + ";";
         return "SELECT COUNT(*) FROM todo;";
     }
 
@@ -565,11 +676,15 @@ public class NotesBackend {
     public static String targetAppName(Context ctx) { return targetAppNameOf(detect(ctx)); }
 
     public static String targetAppNameOf(String b) {
+        if (BACKEND_OBSIDIAN.equals(b)) return "Obsidian 库（Markdown 任务）";
+        if (BACKEND_NUBIA.equals(b)) return "nubia 记事本";
         if (BACKEND_HONOR_TODO.equals(b)) {
             return "荣耀日历待办（" + Honor.PKG_CALENDAR_PROVIDER + "）";
         }
+        if (BACKEND_VIVO_TODO.equals(b)) return "vivo 待办（日历 Todos 表）";
         if (BACKEND_COLOROS_NOTE.equals(b)) return "ColorOS 便签";
         if (BACKEND_COLOROS_TODO.equals(b)) return "日历待办（com.android.providers.calendar）";
+        if (BACKEND_NONE.equals(b)) return "无系统待办（仅内部记录）";
         return "小米笔记";
     }
 
@@ -579,6 +694,24 @@ public class NotesBackend {
                     + " substr(lower(hex(randomblob(2))),2) || '-' ||"
                     + " substr('89ab', abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' ||"
                     + " lower(hex(randomblob(6)))";
+
+    /** vivo / iQOO（OriginOS、Funtouch）——待办库与 ColorOS 完全不同，暂未适配 */
+    private static volatile Boolean vivoRom;
+
+    public static boolean isVivoRom() {
+        Boolean c = vivoRom;
+        if (c != null) return c;
+        boolean v;
+        try {
+            String brand = (android.os.Build.BRAND + " " + android.os.Build.MANUFACTURER)
+                    .toLowerCase(java.util.Locale.ROOT);
+            v = brand.contains("vivo") || brand.contains("iqoo");
+        } catch (Throwable t) {
+            v = false;
+        }
+        vivoRom = v;
+        return v;
+    }
 
     private static boolean isMiuiRom() {
         try {

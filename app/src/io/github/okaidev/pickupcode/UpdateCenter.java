@@ -27,8 +27,9 @@ import java.util.regex.Pattern;
  * 体感就是「规则集好像没有自动化」；而菜单里也是两项分散的入口。
  *
  * 【设计：温和版串行，不短路】
- *   ① force=true（用户手动）→ 忽略「允许联网」总开关，立刻检查；
- *      force=false（自动）   → 先过「允许联网」开关，再各自过 3 天闸门；
+ *   ① 所有检查（自动与手动）都先过「允许联网检查」开关（默认关闭）；
+ *      自动检查还要各自过 3 天闸门；
+ *      关闭时不发任何请求，UI 改为引导去夸克网盘（模块外下载）；
  *   ② 先查软件版本，再查规则集（多花一次请求，但用户即使点「下次再说」，
  *      规则也已经悄悄拉到最新——这是温和版相对短路版的唯一价值点）；
  *   ③ 结果合并成一条反馈：
@@ -62,13 +63,13 @@ public class UpdateCenter {
             "https://raw.githubusercontent.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber/main/rules/rules.json";
 
     /**
-     * 自动检查（懒加载）：受「允许联网」总开关约束，各自 3 天一次。
+     * 自动检查（懒加载）：受「允许联网检查」开关约束，各自 3 天一次。
      * 与 App 冷启动 / 回前台同频调用即可。
      */
     public static void maybeCheck(Activity act) {
         if (act == null) return;
         final Context ctx = act.getApplicationContext();
-        if (!NetPolicy.autoNetAllowed(ctx)) return; // 离线模式：自动检查完全停止
+        if (!NetPolicy.autoNetAllowed(ctx)) return; // 关闭联网：不产生任何请求
         // v3.1.0：刚升级过 APK → 清一次规则检查时间戳，强制下次拉齐最新规则
         clearRulesStampIfUpgraded(ctx);
         long now = System.currentTimeMillis();
@@ -79,10 +80,11 @@ public class UpdateCenter {
     }
 
     /**
-     * 手动检查：用户主动发起 → 不受「允许联网」开关约束，两项都查。
+     * 手动检查：仅在「允许联网检查」开启时可用（关闭时 UI 会改为说明框 + 夸克引导）。
      */
     public static void checkNow(Activity act, Runnable onComplete) {
         if (act == null) return;
+        if (!NetPolicy.autoNetAllowed(act.getApplicationContext())) return;
         run(act, true, true, true, onComplete);
     }
 
@@ -134,7 +136,8 @@ public class UpdateCenter {
                             .setTitle("发现新版本 v" + latestVer)
                             .setMessage("当前版本：v" + cur
                                     + "\n最新版本：v" + latestVer
-                                    + "\n\n更新内容见 Releases 页说明；下载安装后记得在 LSPosed 里确认模块仍已启用。")
+                                    + "\n\n更新内容见 Releases 页说明；下载安装后记得在 LSPosed 里确认模块仍已启用。"
+                                + "\n国内打不开可到「设置 → 点击获取最新版本」走夸克网盘。")
                             .setPositiveButton("打开下载页", (d, w) -> {
                                 try {
                                     act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL)));
@@ -152,13 +155,13 @@ public class UpdateCenter {
                         toast(ctx, "软件" + (hasNewApp ? "可升级至 v" + latestVer : "已是最新 v" + cur)
                                 + "，规则集已是最新（v" + PickupExtractor.getActiveRulesVersion() + "）");
                     } else if (rr == 3) {
-                        toast(ctx, "网络不可用，未获取到最新规则");
+                        toast(ctx, "网络不可用，未获取到最新规则；可去夸克网盘下载最新版");
                     } else if (rr == 4) {
                         toast(ctx, "规则集完整性校验未通过，已拒绝更新\n"
                                 + "两个镜像内容不一致，可能是网络被劫持或文件已损坏");
                     }
                 } else if (force && !hasNewApp && latestVer == null) {
-                    toast(ctx, "检查失败：网络不可用或 GitHub 未响应，稍后再试");
+                    toast(ctx, "检查失败：GitHub 未响应；可去夸克网盘下载最新版");
                 }
 
                 if (onComplete != null) onComplete.run();
@@ -193,6 +196,7 @@ public class UpdateCenter {
      * @return 0=未查 1=已更新 2=已是最新 3=网络失败 4=完整性校验未通过（已拒绝）
      */
     public static int fetchRules(Context ctx) {
+        if (!NetPolicy.autoNetAllowed(ctx)) return 0;  // v4.4.0：关闭联网时不发请求
         String fromA = fetchFrom(MIRROR_A);
         String fromB = fetchFrom(MIRROR_B);
 
@@ -273,6 +277,7 @@ public class UpdateCenter {
      * @return 0=未查 1=已更新 2=已是最新（内容相同） 3=网络失败 4=完整性未通过
      */
     public static int fetchRulesForced(Context ctx) {
+        if (!NetPolicy.autoNetAllowed(ctx)) return 0;  // v4.4.0：关闭联网时不发请求
         String a = fetchFrom(MIRROR_A);
         String b = fetchFrom(MIRROR_B);
         String fetched = a != null ? a : b;

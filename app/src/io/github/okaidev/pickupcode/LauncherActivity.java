@@ -182,8 +182,12 @@ public class LauncherActivity extends Activity {
     private LinearLayout pickupNotifyRow;
     /** 「外观」行（主题/配色变化后要刷新副标题） */
     private LinearLayout appearanceRow;
-    /** 「检查更新」行（自动检查开关变化后要刷新副标题） */
+    /** 「允许联网检查」行（开关变化后要刷新副标题） */
     private LinearLayout updateRow;
+    /** 「官方规则集」行（联网开关变化后要刷新副标题/徽标） */
+    private LinearLayout ruleRowRef;
+    /** 写入目标弹窗里的「配置 Obsidian 库…」按钮（仅在 Obsidian 待办开启时显示） */
+    private View obsidianConfigBtn;
     /** 本地记录管理（保留期 / 导出导入 / 清理），与取件记录页共用实现 */
     private final RecordManager recordManager = new RecordManager(this);
     private TextView notiScopeHintView;
@@ -889,20 +893,24 @@ public class LauncherActivity extends Activity {
             upgraded = pi.lastUpdateTime - pi.firstInstallTime > 60_000L;
             lastUpdateTime = pi.lastUpdateTime;
         } catch (Throwable ignored) { }
-        // v4.2.1 分级提醒（用户确认的方案）：
-        //   · 已重启（开机晚于安装）→ 一律不显示，并清掉 dismissed；
-        //   · 一般升级 + 用户点过叉 → 不再显示（尊重主动关闭）；
-        //   · 关键升级（NEEDS_REBOOT，改了 system_server 代码）+ 点过叉 → 仍显示
-        //     —— 属于「重要性高、值得多次提醒」的场景，副标题说明「重启后自动消失」。
-        // 「要不要反复提醒」由 ReleaseNotes.NEEDS_REBOOT 一个字段表达，以后发版只改它。
-        final int dismissed = sp.getInt(KEY_REBOOT_DISMISSED, 0);
+        // v4.2.1 分级提醒，v4.3.1 简化为「只看本版本要不要重启」：
+        //   · 已重启（开机晚于安装）→ 不显示，并清掉 dismissed；
+        //   · 本版改了系统进程代码（RebootNotice.NEEDS_REBOOT）→ 显示，
+        //     且点叉后仍会提醒，直到用户真的重启（hook 跑在系统进程，不重启不生效）；
+        //   · 本版只改 UI / 规则、或首次安装 → 见 RebootNotice.shouldNotify()。
+        // 判定逻辑和文档见 docs/REBOOT-NOTICE.md。
         if (systemHookFresh(lastUpdateTime)) {
             sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
                     .putString(KEY_SEEN_VERSION_NAME, curName)
                     .putInt(KEY_REBOOT_DISMISSED, 0).apply();
             return;
         }
-        if (dismissed == cur && !ReleaseNotes.NEEDS_REBOOT) return;
+        final boolean needReboot = RebootNotice.shouldNotify(seen);
+        if (!needReboot) {
+            sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
+                    .putString(KEY_SEEN_VERSION_NAME, curName).apply();
+            return;
+        }
         final boolean firstInstall = seen == 0 && !upgraded;
 
         final String head;
@@ -934,14 +942,17 @@ public class LauncherActivity extends Activity {
 
         // v4.2.1：升级提示说清「哪些已生效、哪些要重启才换」，措辞通用，
         // 不再写死某一版的具体改动（之前写 4.2.0 的小组件/作用域，升到 4.2.1 就不准了）。
-        // 关键升级（NEEDS_REBOOT）多说一句「重启后这条自动消失」，
+        // 能走到这里的都是「确实需要重启」的升级，统一多说一句「重启后这条自动消失」，
         // 让用户理解关掉叉叉后还会再出现是设计如此，不是 bug。
+        // v4.3.1：把「一键链路测试能过、实际收不到」这句提前说给用户——
+        // issue #23 就是这么困惑的（测试跑在 App 内新代码，真实短信走系统进程旧代码）。
+        // 只放在这张可以关掉的提示卡里，不做成首页红色异常态。
         TextView sub = UiKit.text(this,
                 firstInstall
                         ? "LSPosed 要在重启后才会注入本模块；首次使用请先勾选作用域，"
                         + "尤其带「推荐应用」标记的「系统框架」那项"
-                        : "界面、搜索、规则已生效，只有短信和通知的识别代码要重启才换。"
-                        + (ReleaseNotes.NEEDS_REBOOT ? "重启后这条自动消失。" : ""),
+                        : "短信和通知的识别代码要重启才换。没重启时「一键链路测试」能通过，"
+                        + "但实际收发可能抓不到。重启后这条自动消失。",
                 11.5f, P.label);
         sub.setLineSpacing(dp(1), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -954,9 +965,9 @@ public class LauncherActivity extends Activity {
         close.setGravity(Gravity.CENTER);
         close.setPadding(dp(10), dp(8), dp(10), dp(8));
         close.setOnClickListener(v -> {
-            // v4.2.1 分级提醒：记下用户主动关闭的版本。
-            // 一般升级：下次不再显示（尊重主动关闭）；
-            // 关键升级（NEEDS_REBOOT）：仍会显示，因为这是「重要性高」的重启提醒。
+            // 记下用户主动关闭的版本（仅作记录）。
+            // 能显示这张卡的升级都是「跨过了 hook 改动」的关键升级，
+            // 所以下次冷启动仍会提醒，直到用户真的重启。
             sp.edit().putInt(KEY_REBOOT_DISMISSED, cur).apply();
             box.removeView(card);
         });
@@ -1109,14 +1120,20 @@ public class LauncherActivity extends Activity {
         LinearLayout ruleCard = UiKit.card(this, P);
         // v4.5：「已是最新」徽标改为可点击，点一下手动拉取最新规则。
         // 频率限制 8 秒一次（见 checkRulesManually），避免连点造成无谓请求。
-        ruleBadgeView = UiKit.badgeAccent(this, P, "已是最新");
+        final boolean netOn = NetPolicy.autoNetAllowed(this);
+        ruleBadgeView = UiKit.badgeAccent(this, P, netOn ? "已是最新" : "未联网");
         LinearLayout ruleRow = UiKit.row(this, P, R.drawable.ic_rules,
                 "官方规则集 v" + PickupExtractor.getActiveRulesVersion(),
-                "点击检查 · 长按强制覆盖", ruleBadgeView);
-        ruleRow.setOnClickListener(v -> checkRulesManually());
-        // v4.2.1：长按 = 强制用云端覆盖本地（本机测试版时间戳较晚时的解套出口）。
-        // 副标题里说清，不藏暗门——用户得知道有这个能力。
+                ruleSubtitle(), ruleBadgeView);
+        ruleRowRef = ruleRow;
+        // v4.4.0：允许联网检查关闭时，点击/长按都改成「小框说明 → 去夸克网盘」，
+        // 不发出任何网络请求；打开时完全保持原有逻辑（点击检查 / 长按强制覆盖）。
+        ruleRow.setOnClickListener(v -> {
+            if (!NetPolicy.autoNetAllowed(this)) { showRulesOfflineDialog(); return; }
+            checkRulesManually();
+        });
         ruleRow.setOnLongClickListener(v -> {
+            if (!NetPolicy.autoNetAllowed(this)) { showRulesOfflineDialog(); return true; }
             Toast.makeText(this, "强制用云端规则覆盖本地…", Toast.LENGTH_SHORT).show();
             checkRulesManually(true);
             return true;
@@ -1485,8 +1502,11 @@ public class LauncherActivity extends Activity {
         addBox.setOnClickListener(v -> showCustomSourceDialog());
 
         // v4.0 收口：把「需要重启」的两处说法合成一条提示（见上方注释）。
+        // v4.3.1：修正过时叫法——LSPosed 2.x 里这一项叫「系统框架」（system），
+        // 「Android 系统」是旧版显示名，新用户照着旧文案根本找不到这一项。
+        // 另外这里只说「来源增删」，实际规则集更新走同一条 30 秒重读通道，一并讲清。
         TextView scopeNote = UiKit.text(this,
-                "需在 LSPosed 作用域勾选「Android 系统」；来源增删约 30 秒生效，不用重启",
+                "需在 LSPosed 作用域勾选「系统框架」；来源增删、规则更新约 30 秒生效，不用重启",
                 12.5f, P.heroSubInk);
         scopeNote.setBackground(UiKit.bg(P.accentTint, this, 12));
         scopeNote.setPadding(dp(13), dp(11), dp(13), dp(11));
@@ -1735,6 +1755,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_TODO.equals(b)
                 || NotesBackend.BACKEND_COLOROS_NOTE.equals(b)) return "ColorOS 16";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(b)) return "荣耀 MagicOS";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(b)) return "vivo OriginOS";
         return "小米 / 红米";
     }
 
@@ -1743,6 +1764,7 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_COLOROS_TODO.equals(b)
                 || NotesBackend.BACKEND_COLOROS_NOTE.equals(b)) return "一加 / OPPO / realme · 已适配";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(b)) return "HONOR · MagicOS · 已适配";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(b)) return "vivo / iQOO · OriginOS · 已适配";
         return "MIUI · HyperOS · 已适配";
     }
 
@@ -1751,13 +1773,15 @@ public class LauncherActivity extends Activity {
                 "小米 / 红米（MIUI · HyperOS）— 已适配",
                 "ColorOS 16（一加 / OPPO / realme）— 已适配",
                 "荣耀（MagicOS 7+）— 已适配",
-                "其他 ROM（OriginOS / Flyme / HarmonyOS …）— 可写自定义规则"
+                "vivo / iQOO（OriginOS 5+）— 已适配",
+                "其他 ROM（Flyme / HarmonyOS …）— 可写自定义规则"
         };
         int checked = 0;
         if ("ColorOS 16".equals(envLabel())) checked = 1;
         else if ("荣耀 MagicOS".equals(envLabel())) checked = 2;
+        else if ("vivo OriginOS".equals(envLabel())) checked = 3;
         UiKit.chooser(this, P, R.drawable.ic_phone, "环境适配", items, checked, w -> {
-            if (w == 3) {
+            if (w == 4) {
                 Toast.makeText(this, "其他 ROM 可通过「规则 → 我的规则」为各驿站单独写规则；"
                         + "写入目标需社区适配", Toast.LENGTH_LONG).show();
             }
@@ -1909,7 +1933,7 @@ public class LauncherActivity extends Activity {
         sdwSw = new UiKit.Switch(this, P, sdwOn);
         sdwSw.setOnToggle(this::onSdwToggle);
         LinearLayout sdwItem = UiKit.row(this, P, R.drawable.ic_shield, "冻结免疫直写",
-                "ColorOS / 荣耀：划掉后台仍可写入（需给系统进程授权 root）", sdwSw);
+                "ColorOS / 荣耀 / vivo：划掉后台仍可写入（需给系统进程授权 root）", sdwSw);
         sdwRow.addView(sdwItem);
         updateSdwDisplay();
         // updateSdwDisplay() 内部会按环境把 sdwRow 设为 GONE/VISIBLE，这里先挂上再判断
@@ -1923,13 +1947,26 @@ public class LauncherActivity extends Activity {
         // v4.0 收口：这一版把入口做了合并，理由是「设置里同一个去处出现多次」
         // 会让人以为有好几件事要做。合并后：
         //   · 外观 + 主题       → 一个「外观」入口（弹窗里分两段）
-        //   · 自动检查 + 手动查 → 一个「检查更新」（右侧开关 + 点行立即查）
+        //   · 自动检查 + 手动查 → 一个「允许联网检查」（默认关；右侧开关 + 点行在线查）
         //   · QQ群 / GitHub / 诊断报告 / 错题本 / sqlite3 自检
         //                       → 一个「反馈与支持」入口（弹窗里列全部渠道）
         //   · 项目仓库 + GitHub 反馈 + 更新日志 → 一个「项目主页」
         // 设置页行数从 21 降到 13，功能一项没少。
         // v4.0.3：打赏从「关于」提到设置页最上方（用户要求）。
         // 单独一张单行卡，不并进「基础设置」——它不是设置项，混进去反而更难找。
+        // v4.3.2：debug 包专属的「诊断模式」入口。
+        // debug 包的用途是给不同 ROM 的用户做适配取证，不是日常使用——
+        // 所以单独一张卡放在最上面，点一下就把体检、候选库扫描、链路预演、日志
+        // 全跑一遍并导出，用户不用再找「排查向导 → 导出」那条路。
+        // 正式包不显示：普通用户没有这个场景，多一行只会让人问「这是干什么的」。
+        if (AppVersion.isDebug(this)) {
+            LinearLayout diagCard = UiKit.card(this, P);
+            diagCard.addView(toolRow(R.drawable.ic_shield, "诊断模式（debug 专用）",
+                    "一键采集：体检 · 候选库扫描 · 链路预演 · 日志",
+                    v -> exportDiag()));
+            box.addView(diagCard, UiKit.cardLp(this, 12));
+        }
+
         LinearLayout donateCard = UiKit.card(this, P);
         donateCard.addView(toolRow(R.drawable.ic_heart, "打赏作者", "纯自愿，不影响任何功能",
                 v -> startActivity(new Intent(this, DonateActivity.class))));
@@ -1941,6 +1978,19 @@ public class LauncherActivity extends Activity {
                 "901543676 · 进群备注「取件码助手」", copyPill());
         qqRow.setOnClickListener(v -> copyQqGroup());
         donateCard.addView(qqRow);
+        // v4.4.0：软件公众号（点击复制公众号名称；与 QQ 群同款「复制」按钮）
+        donateCard.addView(UiKit.divider(this, P));
+        LinearLayout wechatRow = UiKit.row(this, P, R.drawable.ic_chat, "软件公众号",
+                "微信搜索：欧锴的宝藏屋", copyPill(this::copyWechatOfficial));
+        wechatRow.setOnClickListener(v -> copyWechatOfficial());
+        donateCard.addView(wechatRow);
+        // v4.4.0：获取最新版本（国内用户走夸克网盘；长按整行复制链接）
+        donateCard.addView(UiKit.divider(this, P));
+        LinearLayout latestRow = UiKit.row(this, P, R.drawable.ic_download, "点击获取最新版本",
+                "国内用户跳转夸克网盘下载（长按可复制链接）", UiKit.chevron(this, P));
+        latestRow.setOnClickListener(v -> openQuarkDownload());
+        latestRow.setOnLongClickListener(v -> { copyQuarkLink(); return true; });
+        donateCard.addView(latestRow);
         box.addView(donateCard, UiKit.cardLp(this, 12));
 
         box.addView(UiKit.groupLabel(this, P, "基础设置"));
@@ -1993,20 +2043,24 @@ public class LauncherActivity extends Activity {
         perCard.addView(UiKit.divider(this, P));
         perCard.addView(buildXiaomiSurfacesRow());
 
-        // 4.0：检查更新（自动开关与手动检查合并为一行）
+        // 4.4.0：允许联网检查（默认关；开=3天自动+点行在线查，关=说明框引导去夸克）
         perCard.addView(UiKit.divider(this, P));
         netSw = new UiKit.Switch(this, P, NetPolicy.autoNetAllowed(this));
         netSw.setOnToggle(on -> {
             NetPolicy.setAutoNetAllowed(this, on);
             Toast.makeText(this, on
-                    ? "已开启自动联网（3 天一次静默检查软件与规则更新）"
-                    : "已进入纯离线模式 ✓\n自动联网已停止；核心功能不受影响，仍可手动检查更新",
+                    ? "已开启联网检查\n仅用于更新与规则集，其余不联网"
+                    : "已关闭联网检查 ✓\n不联网更安全，所有功能都能用",
                     Toast.LENGTH_LONG).show();
             refreshUpdateRow();
+            refreshRuleRow();
         });
-        updateRow = UiKit.row(this, P, R.drawable.ic_refresh, "检查更新",
+        updateRow = UiKit.row(this, P, R.drawable.ic_refresh, "允许联网检查",
                 updateLabel(), netSw);
-        updateRow.setOnClickListener(v -> checkUpdateNow());
+        updateRow.setOnClickListener(v -> {
+            if (!NetPolicy.autoNetAllowed(this)) { showNetOffDialog(); return; }
+            checkUpdateNow();
+        });
         perCard.addView(updateRow);
 
         box.addView(perCard, UiKit.cardLp(this, 0f));
@@ -2074,18 +2128,18 @@ public class LauncherActivity extends Activity {
      * 更新说明 / 更新日志（v4.2.1）。
      *
      * @param auto true = 版本变化后自动弹的那次（标题「本次更新」）；
-     *             false = 点首页版本号打开（标题「更新日志」，含历史版本概览）。
-     *             两种都：点任意处关闭，点 QQ 群那一行复制群号。
+     *             false = 点首页版本号打开（标题「更新日志」）。
+     *             两种都：点任意处关闭，点公众号那一行复制公众号名。
      */
     private void showWhatsNew(boolean auto) {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
-        // QQ 群放在第一眼就能看见的位置 —— 不再埋在历史版本下面。
-        LinearLayout qq = UiKit.row(this, P, R.drawable.ic_phone, "开发者 QQ 群",
-                ReleaseNotes.QQ_GROUP + " · 进群备注「取件码助手」", copyPill());
-        qq.setOnClickListener(v2 -> copyQqGroup());
-        wrap.addView(qq);
+        // 软件公众号放在第一眼就能看见的位置（与设置页 / 更多选项一致）
+        LinearLayout wechat = UiKit.row(this, P, R.drawable.ic_chat, "软件公众号",
+                "微信搜索：欧锴的宝藏屋", copyPill(this::copyWechatOfficial));
+        wechat.setOnClickListener(v2 -> copyWechatOfficial());
+        wrap.addView(wechat);
 
         wrap.addView(UiKit.divider(this, P));
 
@@ -2271,12 +2325,17 @@ public class LauncherActivity extends Activity {
 
     /** 右侧的小按钮（v4.2.1）：说清楚「点一下会复制」，比箭头明确 */
     private View copyPill() {
+        return copyPill(this::copyQqGroup);
+    }
+
+    /** v4.4.0：同款复制按钮，点击动作由调用方指定（QQ 群 / 公众号共用样式） */
+    private View copyPill(Runnable action) {
         TextView t = UiKit.text(this, "复制", 12f, P.onAccent);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(6), dp(14), dp(6));
         t.setBackground(UiKit.bg(P.accent, this, 20));
-        t.setOnClickListener(v -> copyQqGroup());
+        t.setOnClickListener(v -> action.run());
         return t;
     }
 
@@ -2287,11 +2346,59 @@ public class LauncherActivity extends Activity {
                 + " · " + (UiKit.navBlur(this) ? "半透明底栏" : "实底栏");
     }
 
-    /** 「检查更新」行的副标题：说明自动检查状态，点行立即检查 */
+    /** 「允许联网检查」行的副标题：说明范围与当前状态 */
     private String updateLabel() {
         return NetPolicy.autoNetAllowed(this)
-                ? "自动检查已开启（3 天一次）· 点此检查"
-                : "自动检查已关闭 · 点此手动检查一次";
+                ? "仅更新与规则集用网 · 3 天一次 · 点此检查"
+                : "已关闭更安全 · 仅更新与规则集用网";
+    }
+
+    /** 「官方规则集」行的副标题：关闭时改为引导去夸克网盘看最新版 */
+    private String ruleSubtitle() {
+        return NetPolicy.autoNetAllowed(this)
+                ? "点击检查 · 长按强制覆盖"
+                : "未联网更安全 · 点击查看最新版本";
+    }
+
+    private void refreshRuleRow() {
+        if (ruleRowRef != null) {
+            LinearLayout col = (LinearLayout) ruleRowRef.getChildAt(1);
+            if (col != null && col.getChildCount() >= 2) {
+                View sub = col.getChildAt(1);
+                if (sub instanceof TextView) ((TextView) sub).setText(ruleSubtitle());
+            }
+        }
+        if (ruleBadgeView != null) {
+            ruleBadgeView.setText(NetPolicy.autoNetAllowed(this) ? "已是最新" : "未联网");
+        }
+    }
+
+    /** 联网检查关闭时点规则集：小框说明 → 去夸克网盘（不直接弹浏览器） */
+    private void showRulesOfflineDialog() {
+        UiKit.dialog(this, P, R.drawable.ic_rules, "获取最新规则集",
+                "不联网更安全，所有功能都能用。\n当前内置规则集：v" + PickupExtractor.getActiveRulesVersion()
+                        + "\n\n最新规则集随新版本发布：去夸克网盘下载最新版即可（在浏览器/网盘里完成，不经过本模块）。"
+                        + "如需在线检查，可在「设置 → 允许联网检查」开启。",
+                null,
+                UiKit.primary("去夸克网盘", () -> openQuarkDownload()),
+                UiKit.ghost("取消", () -> {}));
+    }
+
+    /** 联网检查关闭时点更新行：说明 + 去夸克网盘 / 开启检查 */
+    private void showNetOffDialog() {
+        UiKit.dialog(this, P, R.drawable.ic_refresh, "联网检查已关闭",
+                "不联网更安全，所有功能都能用。\n最新版本请到夸克网盘下载（在浏览器/网盘里完成，与本模块隔离）。\n"
+                        + "确需在线检查更新与规则集时，可临时开启。",
+                null,
+                UiKit.primary("去夸克网盘", () -> openQuarkDownload()),
+                UiKit.ghost("开启联网检查", () -> {
+                    NetPolicy.setAutoNetAllowed(this, true);
+                    if (netSw != null) netSw.setChecked(true, false);
+                    refreshUpdateRow();
+                    refreshRuleRow();
+                    Toast.makeText(this, "已开启联网检查（仅更新与规则集用网）", Toast.LENGTH_SHORT).show();
+                }),
+                UiKit.ghost("取消", () -> {}));
     }
 
     private void refreshUpdateRow() {
@@ -2764,6 +2871,18 @@ public class LauncherActivity extends Activity {
                 "901543676 · 进群备注「取件码助手」", copyPill());
         qqRow2.setOnClickListener(v -> copyQqGroup());
         wrap.addView(qqRow2);
+        // v4.4.0：与设置页顶部保持一致的「软件公众号 / 点击获取最新版本」两行
+        wrap.addView(UiKit.divider(this, P));
+        LinearLayout wechatRow2 = UiKit.row(this, P, R.drawable.ic_chat, "软件公众号",
+                "微信搜索：欧锴的宝藏屋", copyPill(this::copyWechatOfficial));
+        wechatRow2.setOnClickListener(v -> copyWechatOfficial());
+        wrap.addView(wechatRow2);
+        wrap.addView(UiKit.divider(this, P));
+        LinearLayout latestRow2 = UiKit.row(this, P, R.drawable.ic_download, "点击获取最新版本",
+                "国内用户跳转夸克网盘下载（长按可复制链接）", UiKit.chevron(this, P));
+        latestRow2.setOnClickListener(v -> openQuarkDownload());
+        latestRow2.setOnLongClickListener(v -> { copyQuarkLink(); return true; });
+        wrap.addView(latestRow2);
         wrap.addView(UiKit.divider(this, P));
         wrap.addView(toolRow(R.drawable.ic_globe, "开发者酷安主页",
                 "在酷安留言找作者", v -> openUrl(COOLAPK_URL)));
@@ -2812,7 +2931,8 @@ public class LauncherActivity extends Activity {
     // ================================================================
 
     private void checkUpdateNow() {
-        Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        if (!NetPolicy.autoNetAllowed(this)) { showNetOffDialog(); return; }
+        Toast.makeText(this, "正在联网检查更新…", Toast.LENGTH_SHORT).show();
         UpdateCenter.checkNow(this, this::refreshHealth);
     }
 
@@ -2864,17 +2984,16 @@ public class LauncherActivity extends Activity {
         String market = sysProp("ro.product.marketname");
         String device = (market == null || market.trim().isEmpty())
                 ? android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL : market.trim();
-        String miuiVer = sysProp("ro.miui.ui.version.name");     // 内部代号，如 V816
-        String osFull = sysProp("ro.build.version.incremental"); // 完整版本号
-        String sysLine = "小米 HyperOS " + (osFull == null || osFull.trim().isEmpty()
-                ? (miuiVer == null ? "" : miuiVer) : osFull.trim());
-        String msg = "模块版本：" + appVersionLabel() + "\n"
+        // v4.3.1：系统那一行以前写死「小米 HyperOS」，魅族 / OPPO / 荣耀机器上显示是错的。
+        // 现在与诊断报告共用 Diagnostics.osLabel()，按 ROM 分派，一处改两处同步。
+        String msg = "模块版本：" + appVersionLabel() + " · " + AppVersion.buildLabel(this) + "\n"
+                + "构建时间：" + AppVersion.builtAt(this) + "\n"
                 + "设计：欧锴（O-kai）\n"
                 + "规则集：v" + PickupExtractor.getActiveRulesVersion() + "\n"
                 + "词表规模：" + counts + "\n"
                 + "许可协议：MIT License\n\n"
                 + "设备：" + device + "\n"
-                + "系统：" + sysLine + "\n"
+                + "系统：" + Diagnostics.osLabel() + "\n"
                 + "Android " + android.os.Build.VERSION.RELEASE
                 + " (API " + android.os.Build.VERSION.SDK_INT + ")\n"
                 + "架构：" + String.join(", ", android.os.Build.SUPPORTED_ABIS) + "\n"
@@ -2889,8 +3008,10 @@ public class LauncherActivity extends Activity {
                 "· 本项目以 MIT License 开源，仅供学习交流；使用即表示你自行承担相应风险。\n\n"
                         + "· 隐私：模块不申请短信权限，不收集、不上传任何个人信息；短信内容仅在本机内存中解析，"
                         + "写入的是你自己的待办。\n\n"
-                        + "· 联网：仅在「自动检查更新」开启时访问 GitHub Releases 与规则热更新，"
-                        + "可在设置里关闭，关闭后完全离线。\n\n"
+                        + "· 联网（默认关闭）：不联网更安全，所有功能都能用。仅在「允许联网检查」开启时，"
+                        + "才会访问 GitHub Releases 与规则集热更新；可随时关闭。\n\n"
+                        + "· 下载隔离：新版本下载走夸克网盘（浏览器/网盘内完成），不经过本模块，"
+                        + "把联网场景隔在模块外，保持模块最小联网面。\n\n"
                         + "· 风险提示：需要 root 与 LSPosed 环境；「冻结免疫直写」会给系统进程授权 root，"
                         + "请自行评估后再开启。", null,
                 UiKit.primary("我知道了", null),
@@ -2916,6 +3037,18 @@ public class LauncherActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.setMargins(0, dp(6), 0, 0);
         head.addView(desc, dlp);
+
+        // v4.3.1：补一行「支持哪些系统」。
+        // 之前只有 README 和 FAQ 里散着写，App 里看不到——用户拿到模块后
+        // 第一件事就是想确认「我这台能不能用」。
+        TextView platforms = UiKit.text(this,
+                "支持 HyperOS / MIUI · ColorOS · MagicOS · Flyme",
+                12f, UiKit.INK3);
+        platforms.setLineSpacing(dp(2), 1.05f);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.setMargins(0, dp(4), 0, 0);
+        head.addView(platforms, plp);
 
         // —— 作者：单独一块，名字加粗放大，角色缩进在下面 ——
         TextView authorTag = UiKit.text(this, "作者", 11.5f, P.label);
@@ -2960,6 +3093,17 @@ public class LauncherActivity extends Activity {
         addCredit(list, 6, "wangzhen9331", "桌面小组件方案参考",
                 "小组件的行数自适应与「立即刷 + 补刷」时序参考其改版；"
                         + "实现与数据口径仍为本项目自有");
+        addCredit(list, 7, "QQ群社区用户", "ColorOS 小组件引导",
+                "ColorOS 16 上系统不出确认框，实测出「卡片 → 全部卡片 → 插件」"
+                        + "这条二级入口并提供初版补丁");
+        addCredit(list, 8, "709***560", "魅族 Flyme 适配",
+                "确认 Flyme 沿用 AOSP 类名、短信与通知无需新增 Hook；"
+                        + "待办后端按「没有样本就不猜」处理，只写内部记录");
+        addCredit(list, 9, "zxcdeyouxiang", "nubia 系统 / Obsidian 适配",
+                "PR #24：新增努比亚记事本与 Obsidian 两个可选写入后端，"
+                        + "含同柜聚合、完成态与清理规则");
+        addCredit(list, 10, "279***865", "vivo / iQOO 系统适配",
+                "多次用 vivo 真机远程协助调试，打通系统待办适配的关键问题");
 
         TextView tail = UiKit.text(this,
                 "LSPosed 模块仓库已上架，酷安同步更新\n遇到问题欢迎到 QQ 群或酷安主页找作者",
@@ -3043,12 +3187,13 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    /** 冻结直写：ColorOS / 荣耀环境显示（小米不需要此功能，默认关闭） */
+    /** 冻结直写：ColorOS / 荣耀 / vivo 显示（小米不需要此功能，默认关闭） */
     private void updateSdwDisplay() {
         String currentBackend = NotesBackend.detect(this);
         boolean isColorOs = NotesBackend.BACKEND_COLOROS_TODO.equals(currentBackend)
                 || NotesBackend.BACKEND_COLOROS_NOTE.equals(currentBackend);
-        boolean supported = isColorOs || NotesBackend.BACKEND_HONOR_TODO.equals(currentBackend);
+        boolean supported = isColorOs || NotesBackend.BACKEND_HONOR_TODO.equals(currentBackend)
+                || NotesBackend.BACKEND_VIVO_TODO.equals(currentBackend);
         if (!supported) {
             sdwRow.setVisibility(View.GONE);
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_SYS_DIRECT, false).apply();
@@ -3058,8 +3203,12 @@ public class LauncherActivity extends Activity {
         sdwRow.setVisibility(View.VISIBLE);
         android.content.SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         boolean sdwOn;
+        // vivo 是 4.3.1 才接入的后端，兜底要给系统框架授权 root，安全面变大。
+        // 首次见到这一项时【默认关】，由用户自己决定；ColorOS/荣耀保持原来的默认开。
+        boolean vivoFirstTime = NotesBackend.BACKEND_VIVO_TODO.equals(currentBackend)
+                && !sp.contains(KEY_SYS_DIRECT);
         if (!sp.contains(KEY_SYS_DIRECT)) {
-            sdwOn = true;
+            sdwOn = !vivoFirstTime;
             sp.edit().putBoolean(KEY_SYS_DIRECT, true).apply();
             ProcessSync.push(this);
         } else {
@@ -3087,28 +3236,50 @@ public class LauncherActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
-        for (String t : NotesBackend.availableTodoTargets()) {
-            addTargetRow(wrap, todoLabel(t), todoSub(t), t, sel);
-            wrap.addView(UiKit.divider(this, P));
-        }
-
+        // 顺序：本机记录 → 系统待办 → 可选后端（Obsidian 永远最后，紧挨它的配置入口）。
+        // 本机记录放第一，是因为它默认就开、也是用户最容易理解的那一项。
         boolean onDesk = WidgetPresence.has(this);
         addTargetRow(wrap, "软件内部记录",
                 onDesk
                         ? "首页「待取件」和桌面小组件都读它"
                         : "首页显示「待取件」 · 可在桌面添加小组件",
                 NotesBackend.TARGET_LOCAL, sel);
+        wrap.addView(UiKit.divider(this, P));
+
+        for (String t : NotesBackend.availableTodoTargets()) {
+            addTargetRow(wrap, todoLabel(t), todoSub(t), t, sel);
+            wrap.addView(UiKit.divider(this, P));
+        }
+
+        // 新后端是 opt-in：只在「写入目标」弹窗里给配置入口，不新增常驻卡片。
+        TextView obsidianConfig = UiKit.button(this, P, "配置 Obsidian 库…", "ghostLine");
+        obsidianConfig.setOnClickListener(v ->
+                ObsidianNubiaUi.showObsidianSettings(this));
+        // v4.4.0：只有 Obsidian 待办开关打开时才显示配置入口（首次打开时已自动弹配置，
+        // 平时关着不需要一个常驻按钮占位置）
+        obsidianConfigBtn = obsidianConfig;
+        obsidianConfig.setVisibility(sel.contains(NotesBackend.BACKEND_OBSIDIAN)
+                ? View.VISIBLE : View.GONE);
+        wrap.addView(obsidianConfig);
+        wrap.addView(UiKit.divider(this, P));
+
+        // 侦察入口只在 nubia/红魔/中兴系机型露出：别的机器上没有那个库，
+        // 摆一个「侦察」按钮只会让人点进去看到一堆「没找到」。
+        if (NubiaNotesBackend.looksLikeNubia()) {
+            TextView nubiaRecon = UiKit.button(this, P, "侦察 nubia 记事本…", "ghostLine");
+            nubiaRecon.setOnClickListener(v ->
+                    ObsidianNubiaUi.showNubiaRecon(this));
+            wrap.addView(nubiaRecon);
+            wrap.addView(UiKit.divider(this, P));
+        }
 
         UiKit.dialog(this, P, R.drawable.ic_target, "取件码写入目标",
-                "取件码最多可以同时存到两处，默认都开。\n\n"
-                        + "· 系统待办：写进笔记 / 日历，跟着" + NotesBackend.cloudAccountName()
-                        + "云同步——同账号的平板、另一台手机也能收到。\n"
-                        + "· 软件内部记录：只在这台手机上。App 顶部显示「待取件」，"
-                        + "桌面小组件读的也是它。\n\n"
-                        + "想跨设备看就选系统待办，只想本机留一份选内部记录——"
-                        + "所以默认两处都开。\n"
-                        + "两处至少保留一个；关掉内部记录会清空 App 内的记录并移除桌面小组件，"
-                        + "系统待办里的记录不受影响。",
+                "默认两处都开：系统待办（跟着" + NotesBackend.cloudAccountName()
+                        + "云同步，别的设备也能看到）和软件内部记录（只在本机，首页与小组件读它）。\n\n"
+                        + "需要的话还能加一个可选的 Obsidian：把码写进你库里的 .md，"
+                        + "不用账号，也不联网。\n\n"
+                        + "至少留一个目标。关掉内部记录会清空 App 内记录并移除桌面小组件，"
+                        + "系统待办不受影响。",
                 wrap, 0, UiKit.primary("完成", null));
     }
 
@@ -3143,10 +3314,17 @@ public class LauncherActivity extends Activity {
             if (checked) {
                 now.add(target);
                 NotesBackend.saveSelection(this, now);
+                refreshObsidianConfigVisibility(now);
                 if (NotesBackend.TARGET_LOCAL.equals(target)) {
                     // 组件被停用时就一起放回来；桌面上原来那个实例已经被系统摘掉，
                     // 需要用户重新添加——这正是「关掉就没意义，打开再加回来」的路径。
                     LocalRecord.restoreWidget(this);
+                }
+                // 打开 Obsidian 却没配库路径时，写入会失败得无声无息。
+                // 当场把配置弹出来，用户填完就能用；取消也不回滚开关（副标题已写明要配）。
+                if (NotesBackend.BACKEND_OBSIDIAN.equals(target)
+                        && !ObsidianBackend.isConfigured(this)) {
+                    ObsidianNubiaUi.showObsidianSettings(this);
                 }
                 afterTargetChanged();
                 return;
@@ -3179,10 +3357,18 @@ public class LauncherActivity extends Activity {
                 return;
             }
             NotesBackend.saveSelection(this, now);
+            refreshObsidianConfigVisibility(now);
             afterTargetChanged();
         });
         row.addView(sw, new LinearLayout.LayoutParams(dp(52), dp(31)));
         parent.addView(row);
+    }
+
+    /** Obsidian 待办开/关时同步「配置 Obsidian 库…」按钮显隐 */
+    private void refreshObsidianConfigVisibility(java.util.Set<String> sel) {
+        if (obsidianConfigBtn == null) return;
+        obsidianConfigBtn.setVisibility(sel != null && sel.contains(NotesBackend.BACKEND_OBSIDIAN)
+                ? View.VISIBLE : View.GONE);
     }
 
     /** 目标变了之后要一起刷新的一串界面与跨进程状态 */
@@ -3249,6 +3435,9 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "小米笔记 待办";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "荣耀日历 待办";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "ColorOS 便签 笔记";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "Obsidian 待办";
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "nubia 记事本";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "vivo 待办";
         return "ColorOS 日历 待办";
     }
 
@@ -3256,6 +3445,9 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "写进小米笔记的待办列表";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "写进日历的「待办」（MagicOS 默认，无需 root）";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "在便签里建一条置顶笔记";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "写进库里的 Markdown 任务（需先配置路径）";
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "写进 nubia 记事本待办";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "写进 vivo 待办（OriginOS 日历 Todos 表）";
         return "写进日历的「待办」（ColorOS 16 默认）";
     }
 
@@ -3292,6 +3484,9 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_HONOR_TODO.equals(value)) return "荣耀日历";
         if (NotesBackend.BACKEND_COLOROS_TODO.equals(value)) return "ColorOS 日历";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(value)) return "ColorOS 便签";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(value)) return "Obsidian";
+        if (NotesBackend.BACKEND_NUBIA.equals(value)) return "nubia 记事本";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(value)) return "vivo 待办";
         return "";
     }
 
@@ -3333,6 +3528,9 @@ public class LauncherActivity extends Activity {
         if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "小米笔记待办";
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "日历待办";
         if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "便签";
+        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "Obsidian 待办";
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "nubia 记事本";
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "vivo 待办";
         return "日历待办";
     }
 
@@ -3415,7 +3613,7 @@ public class LauncherActivity extends Activity {
                     msg = "规则校验未通过，已拒绝更新（镜像不一致或版本不兼容）";
                 } else {
                     label = "已是最新";
-                    msg = "网络不可用，请检查网络后重试";
+                    msg = "未联网或网络不可用；可去夸克网盘下载最新版";
                 }
                 if (ruleBadgeView != null) ruleBadgeView.setText(label);
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
@@ -3507,7 +3705,7 @@ public class LauncherActivity extends Activity {
             return;
         }
         heroTitle.setText("正在检查…");
-        heroSub.setText(force ? "完整体检需要 root 授权，约需 2-5 秒" : "快速检查，不触发 root 授权");
+        heroSub.setText(force ? "完整体检需要 root 授权，约需 5-10 秒" : "快速检查，不触发 root 授权");
         heroIcon.setImageResource(R.drawable.ic_check);
         heroCard.setBackground(UiKit.bg(P.hero, this, 18));
         heroIcon.setColorFilter(P.heroInk, android.graphics.PorterDuff.Mode.SRC_IN);
@@ -3678,28 +3876,32 @@ public class LauncherActivity extends Activity {
      *
      * 和「体检清单」的区别：清单是「哪里出问题了」，本向导是「接下来该做什么」。
      * 两者并存：清单给已用起来的用户看诊断结果，向导给第一次装的用户照着做。
+     *
+     * <p>v4.3.1：体检里加了通知钩子自检（发一条通知等回执，最长约 4 秒），
+     * 这个方法原来在 UI 线程同步跑完整体检，点一下会白屏好几秒，改成后台线程。
      */
     private void showSetupGuide() {
-        final java.util.List<Diagnostics.Check> checks;
-        try {
-            checks = Diagnostics.healthCheck(this);
-        } catch (Throwable t) {
-            Toast.makeText(this, "读取体检结果失败：" + t, Toast.LENGTH_LONG).show();
-            return;
-        }
+        Toast.makeText(this, "正在检查…（约 5-10 秒）", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final java.util.List<Diagnostics.Check> checks;
+            try {
+                checks = Diagnostics.healthCheck(this);
+            } catch (Throwable t) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "读取体检结果失败：" + t, Toast.LENGTH_LONG).show());
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showSetupGuideDialog(checks);
+            });
+        }, "pickup-setup-guide").start();
+    }
 
+    private void showSetupGuideDialog(java.util.List<Diagnostics.Check> checks) {
         StringBuilder sb = new StringBuilder();
         sb.append("按下面顺序做，每步做完回到这里看是否变成「已通过」。\n")
           .append("全部通过后，收到取件短信就会按你的写入目标自动保存。\n\n");
-
-        String[] howTo = {
-                "在 LSPosed 里启用本模块，并勾选作用域「Android 系统」",
-                "给 Magisk / KernelSU 授权 root（本模块需要读写待办库）",
-                "LSPosed 作用域里勾选：电话、短信、com.android.providers.telephony",
-                "点首页「一键部署 sqlite3」（若已存在则跳过这步）",
-                "确认「取件码写入目标」是你想写入的 App",
-                "点首页「一键链路测试」，验证「识别 → 写入」整条链路",
-        };
 
         int passed = 0;
         for (int i = 0; i < checks.size(); i++) {
@@ -3709,8 +3911,9 @@ public class LauncherActivity extends Activity {
               .append("第 ").append(i + 1).append(" 步：").append(c.title)
               .append(c.ok ? "（已通过）" : "")
               .append("\n");
-            if (!c.ok && i < howTo.length) {
-                sb.append("    → ").append(howTo[i]).append("\n");
+            String hint = setupHint(c.title);
+            if (!c.ok && hint != null) {
+                sb.append("    → ").append(hint).append("\n");
             }
         }
         sb.append("\n当前进度：").append(passed).append(" / ").append(checks.size()).append(" 通过");
@@ -3725,6 +3928,35 @@ public class LauncherActivity extends Activity {
         UiKit.dialog(this, P, R.drawable.ic_rocket, "开始配置", null, sv, 72,
                 UiKit.primary("去排查向导", () -> runTroubleshoot()),
                 UiKit.ghost("关闭", null)).show();
+    }
+
+    /**
+     * 每一步「该怎么做」。
+     *
+     * <p>按<b>检查项标题</b>取，不按数组下标取：体检项会随适配的 ROM 增删
+     * （v4.3.1 就多了一项「通知钩子」），用下标一一对应的话，
+     * 中间插一项，后面所有步骤的说明全部错位——说错话比不说更糟。
+     */
+    private String setupHint(String title) {
+        if (title == null) return null;
+        switch (title) {
+            case "LSPosed 注入":
+                return "在 LSPosed 里启用本模块，并勾选作用域「Android 系统」";
+            case "root 授权":
+                return "给 Magisk / KernelSU 授权 root（本模块需要读写待办库）";
+            case "LSPosed 作用域":
+                return "LSPosed 作用域里勾选：电话、短信、com.android.providers.telephony";
+            case "通知权限":
+                return "系统设置 → 应用 → 取件码助手 → 通知，允许通知";
+            case "通知钩子":
+                return "作用域要勾「系统框架」；装完或改完必须重启手机，这一项才会变绿";
+            case "sqlite3 部署":
+                return "点首页「一键部署 sqlite3」（若已存在则跳过这步）";
+            case "待办库访问":
+                return "确认「取件码写入目标」是你想写入的 App";
+            default:
+                return null;
+        }
     }
 
     // ================================================================
@@ -4105,6 +4337,44 @@ public class LauncherActivity extends Activity {
                 UiKit.ghost("关闭", null));
     }
 
+    /** 夸克网盘分享页（国内用户的更新下载渠道；由作者提供链接，填入此处即可） */
+    private static final String QUARK_URL = "https://pan.quark.cn/s/0f6549448079";
+
+    private void openQuarkDownload() {
+        String url = QUARK_URL == null ? "" : QUARK_URL.trim();
+        if (url.isEmpty()) {
+            Toast.makeText(this, "夸克网盘链接暂未配置", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        openUrl(url);
+    }
+
+    private void copyQuarkLink() {
+        String url = QUARK_URL == null ? "" : QUARK_URL.trim();
+        if (url.isEmpty()) {
+            Toast.makeText(this, "夸克网盘链接暂未配置", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("quark_share", url));
+            Toast.makeText(this, "链接已复制：" + url, Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "复制失败：" + url, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void copyWechatOfficial() {
+        final String name = "欧锴的宝藏屋";
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("wechat_official", name));
+            Toast.makeText(this, "已复制公众号：" + name + "\n微信搜索即可关注", Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "复制失败，公众号：" + name, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void openUrl(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
@@ -4118,7 +4388,7 @@ public class LauncherActivity extends Activity {
     // ================================================================
 
     private void runTroubleshoot() {
-        Toast.makeText(this, "正在排查…（约 2-5 秒）", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "正在排查…（约 5-10 秒）", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             List<Diagnostics.Check> checks;
             try {

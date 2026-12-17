@@ -1,6 +1,12 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id 'com.android.application'
 }
+
 
 // =============================================================================
 //  版本号唯一事实源：<repo>/version.properties
@@ -158,6 +164,43 @@ def digestSha256(String text) {
     return bytes.collect { String.format('%02x', it & 0xff) }.join('')
 }
 
+// =============================================================================
+//  构建信息（APK 内部固定内容）
+// ----------------------------------------------------------------------------
+//  「项目版本信息」要显示「这一份 APK 是什么时候打出来的」。
+//  版本号相同、构建不同时，只有它能区分「手机上跑的是哪一次生成的包」，
+//  所以必须【构建时写死进 APK】，不能读安装时间——同一个包重装一次时间就变了，
+//  而构建时间永远是那一份包自己的事实。
+//
+//  产物是 assets/build_info.properties，运行时从 assets 读；
+//  不走 BuildConfig，是因为离线回归（javac + android.jar）拿不到生成的 BuildConfig，
+//  而 AppVersion 正好在那条编译链里。
+//
+//  注册方式用 addGeneratedSourceDirectory 而不是手写 assets.srcDirs：
+//  后者 Gradle 会报「lint 用了这个任务的产物却没声明依赖」，
+//  前者由 AGP 自己把 mergeAssets / lint 这些消费方接好。
+// =============================================================================
+abstract class GenerateBuildInfoTask extends DefaultTask {
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void generate() {
+        def f = new File(outputDir.get().asFile, 'build_info.properties')
+        f.parentFile.mkdirs()
+        // 每次构建都重新取时间，绝不复用上一次的产物
+        f.setText("builtAt=" + new Date().format('yyyy-MM-dd HH:mm:ss') + "\n", 'UTF-8')
+    }
+}
+
+def buildInfoTask = tasks.register('generateBuildInfo', GenerateBuildInfoTask) {
+    group = 'build'
+    description = 'Write build_info.properties (build time) into assets.'
+    // 没有输入、只有输出，Gradle 默认会认为「产物已存在」就是最新，
+    // 结果第二次构建还带着上一次的时间。这里强制每次都重新取时间。
+    outputs.upToDateWhen { false }
+}
+
 android {
     namespace 'io.github.okaidev.pickupcode'
     compileSdk 37
@@ -285,5 +328,12 @@ tasks.configureEach { task ->
     if (task.name == 'preBuild') {
         task.dependsOn tasks.named('checkVersionConsistency')
         task.dependsOn tasks.named('generateRules')
+    }
+}
+
+// 构建信息作为 assets 的生成源注册进每个变体：AGP 会把依赖关系接好
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(buildInfoTask) { it.outputDir }
     }
 }

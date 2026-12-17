@@ -38,6 +38,21 @@ public class NotiRelay {
         }
     }
 
+    /**
+     * 通知钩子自检回执（不写库，Provider 侧只落一个探针文件）
+     */
+    public static void relaySelfTest(Object svc,
+                                     String pkg, String text) {
+        try {
+            IO.execute(() -> {
+                Bundle result = relayRaw(svc, pkg, text, false, "selftest");
+                ModuleLog.log(TAG + ": NOTI-SELFTEST relay from " + pkg + " acknowledged=" + (result != null));
+            });
+        } catch (Throwable t) {
+            ModuleLog.log(TAG + ": selftest relay thread err: " + t);
+        }
+    }
+
     /** 提取成功：伪短信上报（与短信同链路去重写入） */
     public static void relayHit(Object service,
                                 String pkg, String text, java.util.List<String> codes) {
@@ -69,7 +84,7 @@ public class NotiRelay {
         final Object svc = service;
         try {
             IO.execute(() -> {
-                Bundle result = relay(svc, pkg, text, miss);
+                Bundle result = relayRaw(svc, pkg, text, miss, "onSms");
                 ModuleLog.log(TAG + ": " + logTag + " from " + pkg + " accepted=" + (result != null && result.getInt("rc", -1) == 0));
             });
         } catch (Throwable t) {
@@ -77,7 +92,8 @@ public class NotiRelay {
         }
     }
 
-    private static Bundle relay(Object svc, String pkg, String text, boolean miss) {
+    private static Bundle relayRaw(Object svc, String pkg, String text,
+                                   boolean miss, String method) {
         try {
             Context ctx = nmsContext(svc);
             if (ctx == null) {
@@ -89,7 +105,7 @@ public class NotiRelay {
             extras.putString("body", text);
             extras.putBoolean("miss", miss);
             extras.putLong("ts", System.currentTimeMillis());
-            return ctx.getContentResolver().call(PROVIDER_URI, "onSms", null, extras);
+            return ctx.getContentResolver().call(PROVIDER_URI, method, null, extras);
         } catch (Throwable t) {
             ModuleLog.log("Notification relay failed: " + t.getClass().getSimpleName());
             return null;

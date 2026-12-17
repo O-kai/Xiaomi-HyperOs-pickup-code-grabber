@@ -56,7 +56,11 @@ public class ParcelSurfacesTest {
         android.os.Bundle pictures = notification.extras.getBundle("miui.focus.pics");
         JSONObject big = params.getJSONObject("param_island").getJSONObject("bigIslandArea");
         assertFalse(big.getJSONObject("imageTextInfoLeft").has("picInfo"));
-        assertEquals("12-3-4567", big.getJSONObject("imageTextInfoLeft").getJSONObject("textInfo").getString("title"));
+        JSONObject islandText = big.getJSONObject("imageTextInfoLeft").getJSONObject("textInfo");
+        assertEquals("12-3-4567", islandText.getString("title"));
+        assertTrue(islandText.getBoolean("narrowFont"));
+        assertFalse(islandText.has("frontTitle"));
+        assertFalse(islandText.has("content"));
         assertFalse(params.has("textButton"));
         assertEquals(1, params.getJSONArray("actions").length());
         assertEquals("miui.focus.action_open", params.getJSONArray("actions").getJSONObject(0).getString("action"));

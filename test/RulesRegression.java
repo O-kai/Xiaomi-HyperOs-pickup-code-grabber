@@ -202,17 +202,18 @@ public class RulesRegression {
                 + "    private NotiHook() { }\n"
                 + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
-        // 测试替身：真实 NotiHook 依赖 Xposed API（compileOnly，离线没有 jar）。
-        // ProcessSync 引用了 NotiHook.BUILTIN_PKGS，-sourcepath 自动推导会把它
-        // 拖进依赖链，于是整条链编译失败。这里显式编译一个只保留常量的替身，
-        // 命令行里给的文件优先于 sourcepath 里的同名类。
-        Files.write(tmp.resolve("NotiHook.java"), (
+        // 测试替身（v4.3.1，随 Obsidian/nubia 后端引入）：TodoWriter 在「Obsidian 读失败」
+        // 时会调 Notifier.notifyWriteFailed 提醒用户，而真实 Notifier 里的
+        // new Intent(ctx, LauncherActivity.class) 会把整条 UI 依赖链拖进来
+        // （LauncherActivity → PickupRepository → Room 实体 → androidx），
+        // 离线只有 android.jar，于是编译失败。规则回归只关心提取与 SQL/文本生成，
+        // 不关心通知长什么样，所以给一个同名替身。
+        Files.write(tmp.resolve("Notifier.java"), (
                 "package io.github.okaidev.pickupcode;\n"
-                + "public final class NotiHook {\n"
-                + "    public static final String[] BUILTIN_PKGS = new String[0];\n"
-                + "    public static final java.util.Map<String, String> PKG_LABELS"
-                + " = new java.util.HashMap<>();\n"
-                + "    private NotiHook() { }\n"
+                + "import android.content.Context;\n"
+                + "public final class Notifier {\n"
+                + "    public static void notifyWriteFailed(Context ctx, String reason) { }\n"
+                + "    private Notifier() { }\n"
                 + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         // v4.0：内置默认规则不再是手写常量，而是构建期从 rules/rules.json 生成的
@@ -244,14 +245,19 @@ public class RulesRegression {
         cmd.add(tmp.resolve("GeneratedRules.java").toString());
         // Xposed 依赖的替身（见上面写入 NotiHook.java 的注释）
         cmd.add(tmp.resolve("NotiHook.java").toString());
-        // Xposed 依赖的替身（见上面写入 NotiHook.java 的注释）
-        cmd.add(tmp.resolve("NotiHook.java").toString());
+        // Notifier 替身（见上面写入 Notifier.java 的注释）
+        cmd.add(tmp.resolve("Notifier.java").toString());
 
-        Process c = Runtime.getRuntime().exec(cmd.toArray(new String[0]));
+        // 必须先读走输出再 waitFor：编译报错时 javac 会往 stderr 写很多内容，
+        // 管道缓冲区（约 64KB）满了进程就阻塞，而调用方在 waitFor 上等它结束 ——
+        // 两边互等，整个回归会静默挂死（源码多引用一条 UI 依赖链就能触发）。
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        Process c = pb.start();
+        String compileOut = new String(c.getInputStream().readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
         if (c.waitFor() != 0) {
             System.out.println("COMPILE FAIL:");
-            byte[] err = c.getErrorStream().readAllBytes();
-            System.out.println(new String(err, java.nio.charset.StandardCharsets.UTF_8));
+            System.out.println(compileOut);
             System.exit(2);
         }
 

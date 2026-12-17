@@ -73,11 +73,13 @@ final class TodoLinks {
     }
 
     static String table(String backend) {
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "Todos";
         return NotesBackend.BACKEND_COLOROS_NOTE.equals(backend) ? "rich_notes"
                 : NotesBackend.BACKEND_COLOROS_TODO.equals(backend) ? "Tasks" : "todo";
     }
 
     static String column(String backend) {
+        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "title";
         return NotesBackend.BACKEND_COLOROS_NOTE.equals(backend) ? "text" : "content";
     }
 

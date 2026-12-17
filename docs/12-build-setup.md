@@ -13,21 +13,25 @@
 
 ## 一、PC Gradle 构建（正式发布路线）
 
-环境（全部在 `D:\project\_build-tools\`，已就位）：
+环境：
 
-| 组件 | 路径 |
+| 组件 | 路径 / 版本 |
 |---|---|
-| JDK 17 | `_build-tools\jdk\jdk-17.0.20.1+1` |
-| Gradle 8.6 | 项目 gradle wrapper 自动拉取（CI 同款；`_build-tools\gradle-8.9` 为备用） |
-| Android SDK | `_build-tools\sdk\`（build-tools 34.0.0 + platform android-34 + licenses 已接受） |
+| JDK 21 | `D:\develop\Java\jdk-21.0.13.1+2`（Temurin 21.0.13.1，系统 JAVA_HOME 已指向它） |
+| Gradle 8.6 | 项目 gradle wrapper 自动拉取（CI 同款）；备用：`D:\develop\gradle-8.9` |
+| Android SDK | `D:\develop\android-sdk\`（build-tools 34.0.0 + platform android-34 + licenses 已接受） |
 | 镜像 | `settings.gradle` 内已配 aliyun（maven.aliyun.com，国内可达） |
+
+> **JDK 版本区间是 17–21，推荐 21。** Gradle 8.6 最高只能跑在 JDK 21 上，
+> 用 JDK 22+ 会在编译 `build.gradle` 时报 `Unsupported class file major version`，
+> 且与项目代码无关。详见 `docs/TOOLCHAIN.md`。
 
 构建（在公开仓库 `D:\project\Xiaomi-HyperOs-pickup-code-grabber`）：
 
 ```powershell
-$env:JAVA_HOME = "D:\project\_build-tools\jdk\jdk-17.0.20.1+1"
-$env:ANDROID_HOME = "D:\project\_build-tools\sdk"
-$env:GRADLE_USER_HOME = "D:\project\_build-tools\gradle-home"   # 若首次未设，见下方说明
+$env:JAVA_HOME = "D:\develop\Java\jdk-21.0.13.1+2"
+$env:ANDROID_HOME = "D:\develop\android-sdk"
+$env:GRADLE_USER_HOME = "D:\develop\apache-maven-3.6.3\repository"   # 若首次未设，见下方说明
 .\gradlew.bat assembleRelease "-PPICKUP_KEYSTORE=D:\project\sms-pickup-module\release\pickup-release.keystore" "-PPICKUP_KEYSTORE_PASS=<密码见 release/keystore-pass.txt>" "-PPICKUP_KEY_ALIAS=pickupcode"
 # 产物：app\build\outputs\apk\release\app-release.apk → 改名 artifact\pickup-code-grabber-vX.Y.Z-release.apk
 ```
@@ -36,9 +40,9 @@ $env:GRADLE_USER_HOME = "D:\project\_build-tools\gradle-home"   # 若首次未�
 
 ```powershell
 # 1) 签名（V3 + 生产证书 CN=PickupCodeGrabber）
-D:\project\_build-tools\sdk\build-tools\34.0.0\apksigner.bat verify --print-certs <apk>
+D:\develop\android-sdk\build-tools\34.0.0\apksigner.bat verify --print-certs <apk>
 # 2) 版本/包名（versionCode 270 / 2.7.0 / io.github.okaidev.pickupcode）
-D:\project\_build-tools\sdk\build-tools\34.0.0\aapt2.exe dump badging <apk>
+D:\develop\android-sdk\build-tools\34.0.0\aapt2.exe dump badging <apk>
 # 3) 大小直觉检查：v2.7.0 完整包应 ≈3.5MB；若 <100KB = assets 缺失，禁止发布
 ```
 
@@ -69,7 +73,7 @@ adb install -r → LSPosed 激活/重启 → 验证（uiautomator dump / PICKUPD
 | arsc 压缩 | 安装失败 `resources.arsc stored uncompressed and aligned` | 增量打包（不重新压缩整包） |
 | 签名冲突 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 卸载旧版（原版旧签名）后安装 |
 | 中文源码乱码 | （预防性） | javac 加 `-encoding UTF-8` |
-| **PC d8 8.2.2 + JDK25 javac** | `NullPointerException` in d8 | 用 `_build-tools\jdk\17` 的 javac（别用系统 JDK 25） |
+| **PC d8 8.2.2 + JDK25 javac** | `NullPointerException` in d8 | 用 JDK 17–21 的 javac（别用系统 JDK 25） |
 | **git 协议不通** | `git push` 超时 | 走 GitHub Contents API 逐文件推送（token 在 `_credentials\gh-token.txt`） |
 | **GitHub Release 资产域不通** | 上传 asset 超时 | uploads.github.com 走 API 正常（实测可用） |
 

@@ -37,7 +37,11 @@ public class Repair {
      *  - 小米笔记不再是必需项（v4.1.0）：写入走 root 直写，不经过 Hook；
      *  - com.android.providers.telephony 为可选（S8 主通道所在；实测 HyperOS 将其合并进
      *    phone 进程，勾上更稳，未勾也不报缺）。
-     *  写入目标 App（笔记/日历）不是 Hook 目标（模块靠 su 直写其库），无需勾选。
+     *  写入目标 App（笔记/日历）一般不是 Hook 目标（模块靠 su 直写其库），无需勾选。
+     *  **例外（v4.4.0）**：勾选了「小米系统待办（小米笔记）」为写入目标时，需要勾上
+     *  com.miui.notes——XiaomiTodoSortHook 注入其进程修正「手动新增待办排序计数器」
+     *  缓存滞后；不启用这个写入目标就不要求（钩子与它无关）。
+     *  其他系统的笔记/日历没有这类计数器，不需要额外勾选。
      */
     public static String[] scopeRequired(Context ctx) {
         java.util.List<String> need = new java.util.ArrayList<>();
@@ -48,6 +52,16 @@ public class Repair {
         // 少勾时短信仍可能抓到（走电话进程），但会少一层兜底，行为不稳定。
         // 只在本机确实装了这个包时才要求，避免某些 ROM 上永远「缺一项」。
         if (isInstalled(ctx, SCOPE_OPTIONAL)) need.add(SCOPE_OPTIONAL);
+        // v4.4.0：只有启用了「小米系统待办（小米笔记）」这个写入目标时，才要求勾它的作用域。
+        // 钩子只修小米笔记「手动新增待办」的排序计数器；不往它的库写就不要勾，
+        // 用户没勾这个写入目标时提「缺 com.miui.notes」反而是噪音。
+        boolean usesXiaomiTodo = false;
+        try {
+            usesXiaomiTodo = NotesBackend.todoTargets(ctx).contains(NotesBackend.BACKEND_XIAOMI);
+        } catch (Throwable ignored) { }
+        if (usesXiaomiTodo && isInstalled(ctx, NotesBackend.PKG_XIAOMI)) {
+            need.add(NotesBackend.PKG_XIAOMI);
+        }
         // 桌面作用域是「增强项」，不进必需清单：
         // 有它 → 读桌面 View 的真实像素矩形，预览 1:1；
         // 没有 / LSPosed 没注入桌面 → 退回「格子 = 屏幕宽 ÷ 列数」，误差 1~2px。
@@ -60,11 +74,25 @@ public class Repair {
         return need.toArray(new String[0]);
     }
 
-    /** 各 ROM 的短信 App 包名，按优先级；返回本机真正装着的那个 */
-    private static String smsAppPackage(Context ctx) {
+    /**
+     * 各 ROM 的短信 App 包名。
+     *
+     * <p>v4.3.2：**先问系统「默认短信 App 是谁」**。原来只在一串硬编码候选里找，
+     * 努比亚 MyOS 用的是 AOSP Messages（{@code com.android.messaging}），不在候选里，
+     * 于是体检永远报「缺 com.android.mms」——而那个包在这台机器上根本不存在，
+     * 用户照着提示也勾不上。
+     */
+    static String smsAppPackage(Context ctx) {
+        try {
+            String def = android.provider.Telephony.Sms.getDefaultSmsPackage(ctx);
+            if (def != null && !def.isEmpty() && isInstalled(ctx, def)) return def;
+        } catch (Throwable ignored) { }
         String[] cands = Honor.isHonor()
-                ? new String[]{Honor.PKG_MMS, "com.android.mms", "com.coloros.mms", "com.oplus.mms"}
-                : new String[]{"com.android.mms", "com.coloros.mms", "com.oplus.mms", Honor.PKG_MMS};
+                ? new String[]{Honor.PKG_MMS, "com.android.messaging", "com.android.mms",
+                               "com.coloros.mms", "com.oplus.mms"}
+                : new String[]{"com.android.mms", "com.android.messaging",
+                               "com.google.android.apps.messaging",
+                               "com.coloros.mms", "com.oplus.mms", Honor.PKG_MMS};
         for (String p : cands) {
             if (isInstalled(ctx, p)) return p;
         }
@@ -421,6 +449,41 @@ public class Repair {
                 "cp -f " + backup + " " + SQLITE + " 2>/dev/null; echo " + Diagnostics.PROBE_MARK, 15);
         return "修复失败，已回滚到原文件。\n部署输出：" + clip(deploy, 90)
                 + "\n自检原因：" + clip(after.detail, 90);
+    }
+
+    /**
+     * 清理旧版本留下的空待办库（v4.3.2）。
+     *
+     * <p><b>它是怎么来的</b>：4.3.1 之前，认不出的 ROM 一律按 ColorOS 处理，
+     * 写 {@code com.android.providers.calendar/tasks.db} 时 sqlite3 会先把文件创建出来，
+     * 即使随后的 CREATE TABLE 失败，也会留下一个「0 张表 + root 属主 + 644」的空库。
+     * vivo V2606A 的真机报告里就是 {@code LS=-rw-r--r-- root root}、{@code TABLES=} 为空。
+     *
+     * <p><b>为什么要清</b>：它躺在日历 App 的数据目录里，属主是 root。
+     * 日历以后若想自己创建同名库，会因为文件已存在且不可写而失败。
+     *
+     * <p><b>为什么敢删</b>：三个条件同时成立才动手——文件存在、一张表都没有、属主是 root。
+     * 有表的库绝不碰（那是真数据）；属主不是 root 的说明不是我们建的，也不碰。
+     * 而且只在「本机没有系统待办后端」时调用——那种机器上我们永远不写这个库。
+     *
+     * @return {@code CLEANED} / {@code NOFILE} / {@code KEPT tables=N owner=U} / {@code skip}
+     */
+    public static String cleanupOrphanTodoDb() {
+        String db = "/data/user/0/com.android.providers.calendar/databases/tasks.db";
+        // ⚠️ suExec 会把双引号换成单引号，这里一律不加引号：路径不含空格，
+        // 计数用 wc -w，属主用 stat -c %u，都不需要引号。
+        String cmd = "db=" + db + "; "
+                + "if [ -f $db ]; then "
+                + "C=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " $db .tables 2>/dev/null | wc -w); "
+                + "O=$(stat -c %u $db 2>/dev/null); "
+                + "if [ ${C:-9} -eq 0 ] && [ ${O:-9} -eq 0 ]; then rm -f $db; echo CLEANED; "
+                + "else echo KEPT tables=$C owner=$O; fi; "
+                + "else echo NOFILE; fi; "
+                + "echo " + Diagnostics.PROBE_MARK;
+        String[] r = Diagnostics.suExecPublic(cmd, 15);
+        if (!Diagnostics.suRan(r)) return "skip";
+        String out = Diagnostics.suStdout(r).trim();
+        return out.isEmpty() ? "unknown" : out;
     }
 
     /** 写文本文件（UTF-8），供自检 SQL 用 */

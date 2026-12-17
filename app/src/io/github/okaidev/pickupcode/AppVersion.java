@@ -80,6 +80,56 @@ public final class AppVersion {
     }
 
     /**
+     * 当前装的是不是 debug 版（可调试包）。
+     *
+     * <p>判断依据是 ApplicationInfo.FLAG_DEBUGGABLE，也就是构建类型本身，
+     * 不看包名后缀、不看签名——那两个都能在发布包里被改成和 debug 一样。
+     * 同一版本号可能既有正式包又有自测包，装机后必须一眼能分清。
+     */
+    public static boolean isDebug(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            return (ctx.getApplicationInfo().flags
+                    & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 构建类型标签：{@code 正式版} / {@code debug 版} */
+    public static String buildLabel(Context ctx) {
+        return isDebug(ctx) ? "debug 版" : "正式版";
+    }
+
+    /**
+     * 这一份 APK 的构建时刻，格式 {@code yyyy-MM-dd HH:mm:ss}。
+     *
+     * <p>由构建脚本写进 {@code assets/build_info.properties}（见 app/build.gradle 的
+     * {@code generateBuildInfo}）。<b>不能用安装时间代替</b>：同一个包重装一次，
+     * 安装时间就变了；而版本号相同、构建不同时，只有构建时间能说清
+     * 「手机上跑的到底是哪一次打出来的包」。
+     *
+     * <p>读不到（老版本 APK 没有这个文件）返回 {@code —}，不编造。
+     */
+    public static String builtAt(Context ctx) {
+        if (ctx == null) return "—";
+        java.io.InputStream in = null;
+        try {
+            in = ctx.getAssets().open("build_info.properties");
+            java.util.Properties p = new java.util.Properties();
+            p.load(in);
+            String v = p.getProperty("builtAt");
+            return (v == null || v.trim().isEmpty()) ? "—" : v.trim();
+        } catch (Throwable t) {
+            return "—";
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    /**
      * 比较两个点分版本号。
      *
      * <p>返回 &gt;0 表示 a 更新，&lt;0 表示 a 更旧，0 表示相同。

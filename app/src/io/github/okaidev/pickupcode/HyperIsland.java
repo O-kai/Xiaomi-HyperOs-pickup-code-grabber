@@ -63,8 +63,10 @@ final class HyperIsland {
     static JSONObject payload(String code, String place, int count, boolean alert) throws JSONException {
         String summary = count + " 件待取";
         JSONObject picture = new JSONObject().put("type", 1).put("pic", PIC);
-        JSONObject text = new JSONObject().put("frontTitle", "取件码")
-                .put("title", code).put("content", summary).put("useHighLight", false);
+        // 大岛只保留完整取件码。去掉“取件码”前缀和件数，减少固定模板占用的宽度。
+        // 窄字体适用于数字与字母，系统仍负责最终容器布局，不截断取件码。
+        JSONObject text = new JSONObject().put("title", code)
+                .put("narrowFont", true).put("useHighLight", false);
         JSONObject island = new JSONObject().put("islandProperty", 1)
                 .put("islandTimeout", 3600)
                 .put("bigIslandArea", new JSONObject()
