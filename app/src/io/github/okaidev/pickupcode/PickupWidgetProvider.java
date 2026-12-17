@@ -85,12 +85,6 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             R.id.widget_row_7, R.id.widget_row_8, R.id.widget_row_9,
             R.id.widget_row_10, R.id.widget_row_11, R.id.widget_row_12
     };
-    private static final int[] ACCENT_IDS = {
-            R.id.widget_accent_1, R.id.widget_accent_2, R.id.widget_accent_3,
-            R.id.widget_accent_4, R.id.widget_accent_5, R.id.widget_accent_6,
-            R.id.widget_accent_7, R.id.widget_accent_8, R.id.widget_accent_9,
-            R.id.widget_accent_10, R.id.widget_accent_11, R.id.widget_accent_12
-    };
     private static final int[] CODE_IDS = {
             R.id.widget_code_1, R.id.widget_code_2, R.id.widget_code_3,
             R.id.widget_code_4, R.id.widget_code_5, R.id.widget_code_6,
@@ -368,11 +362,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
 
     /** 取件码唯一强调色，避免每行换色造成视觉噪音。 */
     static int accentColor(Context ctx, int alpha) {
-        int rgb = isLightTheme(ctx) ? 0xB64C35 : 0xD96B4E;
-        // 兼容旧版配色设置，但每套配色只取一个强调色，保持信息层级稳定。
-        int[] palette = paletteOf(ctx);
-        if (palette != null && palette.length > 0) rgb = palette[0] & 0xFFFFFF;
-        return (alpha << 24) | rgb;
+        // 品牌强调色固定，避免旧版配色偏好把组件变成紫色或彩虹色。
+        return (alpha << 24) | (isLightTheme(ctx) ? 0xB64C35 : 0xD96B4E);
     }
 
     // ==================== 彩色主题（v4.2） ====================
@@ -480,7 +471,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         // 背景按「主题 × 透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
         rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
-        rv.setTextColor(R.id.widget_count, fg(context, 0xB3));
+        rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
         rv.setTextViewText(R.id.widget_title, "取件记录已关闭");
         rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
         rv.setTextViewText(R.id.widget_count, "");
@@ -548,9 +539,9 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
-        // 标题和件数使用中性文字色，只有取件码使用强调色
+        // 标题使用中性文字色，右侧件数使用品牌强调色
         rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
-        rv.setTextColor(R.id.widget_count, fg(context, 0xB3));
+        rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
 
         // v4.0.2 第三轮：一次算好行数与实际行高（补位动画的位移量要用真实行高）
         int[] metrics = widgetMetrics(context, widgetId);
@@ -565,8 +556,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         List<PickupRecord> items = snap == null ? null : snap.items;
 
         // 标题与件数：
-        //  - 只显示待取件：标题「待取件」，件数是待取总数
-        //  - 显示全部信息：标题「取件记录」，件数是「N 待取 · M 已取」
+        //  - 只显示待取件：标题「取件码」，件数是待取总数
+        //  - 显示全部信息：标题「取件记录」，件数是「N 件待取 · M 件已取」
         // v4.0.2 第四轮：件数文案改成直白表述（「N 个待取」而不是「N 个」），
         // 用户原话：「直接在展示区展示取件码的位置直白显示有几个待取、几个已取」。
         int totalCount = snap == null ? 0 : snap.total;
@@ -575,10 +566,10 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             rv.setTextViewText(R.id.widget_title, "取件记录");
             int shownPending = pendingShown(items, items == null ? 0 : items.size());
             int shownPicked = (items == null ? 0 : items.size()) - shownPending;
-            rv.setTextViewText(R.id.widget_count, pendingTotal + " 待取 · " + shownPicked + " 已取");
+            rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取 · " + shownPicked + " 件已取");
         } else {
-            rv.setTextViewText(R.id.widget_title, "待取件");
-            rv.setTextViewText(R.id.widget_count, pendingTotal + " 个待取");
+            rv.setTextViewText(R.id.widget_title, "取件码");
+            rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取");
         }
         rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
         rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 12f);
@@ -601,8 +592,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
                 rv.setViewVisibility(ROW_IDS[i], View.GONE);
             }
             String summary = showAll
-                    ? (pendingTotal + " 个待取 · " + pickedTotal + " 个已取")
-                    : (pendingTotal + " 个待取");
+                    ? (pendingTotal + " 件待取 · " + pickedTotal + " 件已取")
+                    : (pendingTotal + " 件待取");
             rv.setViewVisibility(R.id.widget_empty, View.VISIBLE);
             rv.setTextViewText(R.id.widget_empty, summary);
             rv.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 16f);
@@ -660,12 +651,10 @@ public class PickupWidgetProvider extends AppWidgetProvider {
                 rv.setTextViewText(CODE_IDS[i], record.code);
             }
             rv.setTextViewTextSize(CODE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 17f * scale);
-            int accent = accentColor(context, 0xFF);
-            rv.setInt(ACCENT_IDS[i], "setBackgroundColor", accent);
             if (showAll && !pending) {
                 rv.setTextColor(CODE_IDS[i], fg(context, 0x66));
             } else {
-                rv.setTextColor(CODE_IDS[i], accent);
+                rv.setTextColor(CODE_IDS[i], fg(context, 0xFF));
             }
 
             // 关闭地点时不能 GONE：这一列是带 weight 的占位视图，

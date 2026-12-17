@@ -715,18 +715,7 @@ public class WidgetSettingsActivity extends Activity {
         card.setPadding(dp(16), dp(12), dp(16), dp(14));
         settingsCard = card;
 
-        // ---- 配色：点一下就地展开，不弹窗 ----
-        LinearLayout paletteHead = UiKit.row(this, P, R.drawable.ic_palette, "配色",
-                paletteSubText(), UiKit.chevron(this, P));
-        paletteValueText = findRowSubText(paletteHead);
-        paletteHead.setOnClickListener(v -> togglePalette());
-        card.addView(paletteHead);
-
-        paletteBox = new LinearLayout(this);
-        paletteBox.setOrientation(LinearLayout.VERTICAL);
-        paletteBox.setVisibility(View.GONE);
-        paletteBox.addView(buildPaletteChips());
-        card.addView(paletteBox);
+        // 视觉系统使用固定品牌色，避免组件在负一屏出现逐行跳色。
 
         // ---- 组件背景色（原来是「主题」，放在透明度上面）----
         card.addView(UiKit.divider(this, P));
@@ -1027,9 +1016,7 @@ public class WidgetSettingsActivity extends Activity {
      * <p>和 {@code PickupWidgetProvider.rowColor} 同一套规则，区别只在于数据源。
      */
     private int previewRowColor(int index, int alpha) {
-        // The live preview follows the widget's single-accent hierarchy.
-        // Legacy palette choices still change the accent, but rows no longer cycle colors.
-        if (alpha >= 0xF0) return PickupWidgetProvider.accentColor(this, alpha);
+        // The widget uses neutral codes. Accent is reserved for the summary and action.
         return PickupWidgetProvider.fg(this, alpha);
     }
 
@@ -1186,7 +1173,7 @@ public class WidgetSettingsActivity extends Activity {
         row.addView(previewTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         previewCount = UiKit.text(this, "", 11f * k,
-                PickupWidgetProvider.fg(this, 0xB3));
+                PickupWidgetProvider.accentColor(this, 0xFF));
         row.addView(previewCount);
         content.addView(row);
 
@@ -1423,21 +1410,13 @@ public class WidgetSettingsActivity extends Activity {
         // 已取的用与组件同一套「双横线」实现，避免预览和实际长得不一样
         CharSequence codeLabel = picked
                 ? PickupWidgetProvider.strikeText(codeText) : codeText;
-        View accent = new View(this);
-        accent.setBackgroundColor(PickupWidgetProvider.accentColor(this, 0xFF));
-        row.addView(accent, new LinearLayout.LayoutParams(
-                Math.max(dp(2), (int) (dp(3) * k)), Math.max(dp(12), (int) (dp(20) * k))));
-
         TextView code = UiKit.text(this, "", 17f * k,
                 previewRowColor(index, picked ? 0x99 : 0xFF));
         code.setIncludeFontPadding(false);
         code.setText(codeLabel);   // 保留 Html 的删除线 span
         code.setTypeface(Typeface.create("monospace", Typeface.BOLD));
         if (!showCode) code.setText("");
-        LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        codeLp.setMargins((int) (dp(8) * k), 0, 0, 0);
-        row.addView(code, codeLp);
+        row.addView(code);
 
         // 以前这里写死白色：浅色主题下地点直接看不见（真机上发现）
         // v4.2.1：已取件的地点也要划掉——真实组件里就是「码 + 地址」整段划掉
@@ -1452,14 +1431,15 @@ public class WidgetSettingsActivity extends Activity {
         plp2.setMargins((int) (dp(10) * k), 0, (int) (dp(8) * k), 0);
         row.addView(place, plp2);
 
-        TextView check = UiKit.text(this, "✓", 16f * k, 0xFFFFFFFF);
+        TextView check = UiKit.text(this, "✓", 16f * k,
+                PickupWidgetProvider.accentColor(this, 0xFF));
         check.setGravity(Gravity.CENTER);
         check.setBackgroundResource(R.drawable.widget_done_bg);
         if (picked) {
             // 已取的不再显示 ✓（小组件里也是这样）
             check.setVisibility(View.INVISIBLE);
         }
-        int box = Math.max(dp(16), (int) (dp(28) * k));
+        int box = Math.max(dp(16), (int) (dp(26) * k));
         row.addView(check, new LinearLayout.LayoutParams(box, box));
 
         // 「显示取件地点」关掉时：地点列【保留占位】只清空文字——
@@ -1567,8 +1547,8 @@ public class WidgetSettingsActivity extends Activity {
         // v4.1.0：背景是「抓下来的实景图」，不再由这里画底色，
         // 否则会把图片盖掉。文字色仍然按深浅主题走。
         previewTitle.setTextColor(PickupWidgetProvider.fg(this, 0xFF));
-        previewCount.setTextColor(PickupWidgetProvider.fg(this, 0xB3));
-        previewTitle.setText(showAll ? "取件记录" : "待取件");
+        previewCount.setTextColor(PickupWidgetProvider.accentColor(this, 0xFF));
+        previewTitle.setText(showAll ? "取件记录" : "取件码");
 
         previewRows.removeAllViews();
         // v4.0.2 第四轮：隐私模式（关掉「显示取件码」）与真实组件保持一致——
@@ -1576,7 +1556,7 @@ public class WidgetSettingsActivity extends Activity {
         if (!showCode) {
             previewCount.setText("");
             TextView sum = UiKit.text(this,
-                    showAll ? "2 个待取 · 1 个已取" : "2 个待取",
+                    showAll ? "2 件待取 · 1 件已取" : "2 件待取",
                     16f * previewScale, PickupWidgetProvider.fg(this, 0xFF));
             sum.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -1596,14 +1576,14 @@ public class WidgetSettingsActivity extends Activity {
             // 全部信息模式：已取的也画出来（划掉 + 变灰 + 无 ✓）
             addPreviewRow(shown++, true, "09-8-7654", "中通快递 · 已取");
         }
-        previewCount.setText(showAll ? "2 待取 · 1 已取" : "2 个待取");
+        previewCount.setText(showAll ? "2 件待取 · 1 件已取" : "2 件待取");
         // 字号缩放（预览里的行是新建的，所以要在这里统一设）
         for (int i = 0; i < previewRows.getChildCount(); i++) {
             View row = previewRows.getChildAt(i);
             if (!(row instanceof LinearLayout)) continue;
             LinearLayout r = (LinearLayout) row;
-            TextView c = (TextView) r.getChildAt(1);
-            TextView p = (TextView) r.getChildAt(2);
+            TextView c = (TextView) r.getChildAt(0);
+            TextView p = (TextView) r.getChildAt(1);
             c.setTextSize(17f * scale * previewRowScale);
             p.setTextSize(11f * scale * previewRowScale);
         }

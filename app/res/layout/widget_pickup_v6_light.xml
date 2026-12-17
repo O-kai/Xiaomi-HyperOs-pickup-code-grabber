@@ -24,7 +24,7 @@
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="待取件"
+            android:text="取件码"
             android:textColor="#252724"
             android:textSize="15sp" />
         <TextView
@@ -36,6 +36,11 @@
             android:textColor="#70756F"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1A252724" />
 
     <LinearLayout
         android:id="@+id/widget_list"
@@ -64,11 +69,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_1"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_1"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -77,7 +77,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -93,16 +93,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_1"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -114,11 +114,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_2"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_2"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -127,7 +122,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -143,16 +138,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_2"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -164,11 +159,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_3"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -177,7 +167,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -193,16 +183,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_3"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -214,11 +204,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_4"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_4"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -227,7 +212,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -243,16 +228,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_4"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -264,11 +249,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_5"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_5"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -277,7 +257,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -293,16 +273,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_5"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -314,11 +294,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_6"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_6"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -327,7 +302,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -343,16 +318,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_6"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -364,11 +339,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_7"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_7"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -377,7 +347,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -393,16 +363,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_7"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -414,11 +384,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_8"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_8"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -427,7 +392,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -443,16 +408,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_8"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -464,11 +429,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_9"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_9"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -477,7 +437,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -493,16 +453,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_9"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -514,11 +474,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_10"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_10"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -527,7 +482,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -543,16 +498,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_10"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -564,11 +519,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_11"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_11"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -577,7 +527,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -593,16 +543,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_11"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -614,11 +564,6 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp">
             <TextView
-                android:id="@+id/widget_accent_12"
-                android:layout_width="3dp"
-                android:layout_height="20dp"
-                android:background="@drawable/widget_accent_bar" />
-            <TextView
                 android:id="@+id/widget_code_12"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -627,7 +572,7 @@
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#B64C35"
+                android:textColor="#252724"
                 android:textSize="17sp"
                 android:textStyle="bold" />
             <TextView
@@ -643,16 +588,16 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_12"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/widget_done_bg"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:textColor="#C76A50"
+                android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
