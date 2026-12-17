@@ -140,7 +140,7 @@ public final class WidgetPrefs {
      * 打开配色面板会看到一块空白（真机上出现过）。
      */
     public static int customColor(Context ctx) {
-        return prefs(ctx).getInt("widget_custom_color", 0xFFB64C35);
+        return prefs(ctx).getInt("widget_custom_color", 0xFF536F9F);
     }
 
     public static void setCustomColor(Context ctx, int color) {

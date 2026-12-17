@@ -362,8 +362,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
 
     /** 取件码唯一强调色，避免每行换色造成视觉噪音。 */
     static int accentColor(Context ctx, int alpha) {
-        // 品牌强调色固定，避免旧版配色偏好把组件变成紫色或彩虹色。
-        return (alpha << 24) | (isLightTheme(ctx) ? 0xB64C35 : 0xD96B4E);
+        // 低饱和雾蓝与 HyperOS 的浅色半透明背景相容，深色主题使用同色系亮阶。
+        return (alpha << 24) | (isLightTheme(ctx) ? 0x536F9F : 0xAFC4E8);
     }
 
     // ==================== 彩色主题（v4.2） ====================
@@ -688,6 +688,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             // 已取的记录不再显示 ✓（没什么可点的了）。
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
+                rv.setTextColor(DONE_IDS[i], accentColor(context, 0xFF));
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
                 rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);

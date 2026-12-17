@@ -1434,7 +1434,8 @@ public class WidgetSettingsActivity extends Activity {
         TextView check = UiKit.text(this, "✓", 16f * k,
                 PickupWidgetProvider.accentColor(this, 0xFF));
         check.setGravity(Gravity.CENTER);
-        check.setBackgroundResource(R.drawable.widget_done_bg);
+        check.setBackgroundResource(PickupWidgetProvider.isLightTheme(this)
+                ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark);
         if (picked) {
             // 已取的不再显示 ✓（小组件里也是这样）
             check.setVisibility(View.INVISIBLE);
