@@ -378,7 +378,7 @@ public class TodoWriter {
                     if (xml == null) continue;
                     String merged = NubiaNotesBackend.fillBlankInXml(xml, code, source, place);
                     if (merged == null || merged.equals(xml)) continue;
-                    ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, merged);
+                    ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, merged);
                     if (w.ok) Log.i(TAG, "FILL BLANK: nubia code=" + code);
                     else Log.w(TAG, "FILL BLANK(nubia) 写回失败：" + w.detail);
                     return;
@@ -410,8 +410,7 @@ public class TodoWriter {
             for (String f : NubiaNotesBackend.parseCandidateRows(out)) {
                 String xml = ObsidianStore.readText(filesDir + "/" + f);
                 if (xml == null) continue;
-                if (NubiaNotesBackend.xmlHasItemLike(xml, code)
-                        && NubiaNotesBackend.hasUncheckedItem(xml)) {
+                if (NubiaNotesBackend.hasOpenItemForCode(xml, code)) {
                     return true;
                 }
             }
@@ -842,7 +841,9 @@ public class TodoWriter {
             }
             String locker = ObsidianBackend.extractLockerLabel(place);
             if (!locker.isEmpty()) {
-                ObsidianBackend.GroupResult g = ObsidianBackend.groupTask(existing, locker, line);
+                String subtaskBody = line.startsWith(ObsidianBackend.TODO)
+                        ? line.substring(ObsidianBackend.TODO.length()) : line;
+                ObsidianBackend.GroupResult g = ObsidianBackend.groupTask(existing, locker, subtaskBody);
                 if (g.alreadyExisted) {
                     lastWriteDiag = "OK（Obsidian → " + locker + " 下已有该取件码）";
                     return true;
@@ -891,8 +892,8 @@ public class TodoWriter {
             Log.e(TAG, "nubia not ready: " + lastWriteDiag);
             return false;
         }
-        // 还没有用户确认过的 profile：用内置已确认 profile 并落盘一次，之后不再运行时探测。
-        if (d.dbPath == null || !d.dbPath.equals(NubiaNotesBackend.primaryDbPath())) {
+        // 还没有用户确认过的 profile：用内置已确认 profile 并落盘一次；不覆盖已有自定义 dbPath。
+        if (d.dbPath == null || d.dbPath.isEmpty()) {
             NubiaNotesBackend.Discovery known = NubiaNotesBackend.knownProfile(ctx);
             if (known == null || !known.usable()) {
                 lastWriteDiag = "nubia 内置 profile 不可用";
@@ -968,7 +969,7 @@ public class TodoWriter {
                     }
                     String merged = NubiaNotesBackend.addItemToXml(xml, itemText);
                     if (merged == null) continue;
-                    ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, merged);
+                    ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, merged);
                     if (!w.ok) {
                         Log.w(TAG, "nubia group: 写回失败，改为新建。" + w.detail);
                         return false;
@@ -1013,7 +1014,11 @@ public class TodoWriter {
             String filesDir = NubiaNotesBackend.filesDirOf(db);
             java.util.List<String> ids = new ArrayList<String>();
             for (String[] row : rows) {
-                String xml = ObsidianStore.readText(filesDir + "/" + row[1]);
+                String xmlPath = filesDir + "/" + row[1];
+                String xml;
+                synchronized (ObsidianStore.writeLockFor(xmlPath)) {
+                    xml = ObsidianStore.readText(xmlPath);
+                }
                 if (xml != null && NubiaNotesBackend.allItemsChecked(xml)) {
                     ids.add(row[0]);
                 }
@@ -1064,7 +1069,7 @@ public class TodoWriter {
                     lastWriteDiag = "OK（nubia：该包裹已是已完成状态）";
                     return true;
                 }
-                ObsidianStore.Result w = ObsidianStore.writeText(xmlPath, done);
+                ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, done);
                 lastWriteDiag = w.ok ? "OK（nubia 已取件：只勾选该包裹，其余不动）"
                         : "nubia 已取件写入失败：" + w.detail;
                 return w.ok;

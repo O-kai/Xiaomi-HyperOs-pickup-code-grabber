@@ -822,6 +822,8 @@ public class LauncherActivity extends Activity {
         if ("android".equals(pkg)) return "系统框架（置顶、带推荐标记；旧版显示为「Android 系统」）";
         if ("com.android.phone".equals(pkg)) return "电话";
         if ("com.android.mms".equals(pkg)) return "短信";
+        if ("com.android.messaging".equals(pkg)
+                || "com.google.android.apps.messaging".equals(pkg)) return "短信";
         if (Honor.PKG_MMS.equals(pkg)) return "信息（荣耀）";
         if ("com.android.providers.telephony".equals(pkg)) return "电话和短信存储";
         // v4.1.0：桌面进程 —— 用来读小组件在桌面上的真实像素位置
@@ -3343,8 +3345,8 @@ public class LauncherActivity extends Activity {
                 ? View.VISIBLE : View.GONE);
     }
 
-    /** 目标变了之后要一起刷新的一串界面与跨进程状态 */
-    private void afterTargetChanged() {
+    /** 目标变了之后要一起刷新的一串界面与跨进程状态（包级可见：ObsidianNubiaUi 保存配置后也需触发） */
+    void afterTargetChanged() {
         ProcessSync.push(this);
         refreshBackendValue();
         applyBackendDependentUi();

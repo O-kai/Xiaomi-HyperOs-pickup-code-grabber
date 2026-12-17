@@ -517,10 +517,8 @@ public class NubiaNotesBackend {
         int dir = absPath.lastIndexOf('/');
         String parent = dir > 0 ? absPath.substring(0, dir) : "/";
         String tmp = parent + "/.pickup_xml_$$.tmp";
-        // 成败判据：**整条必须是一条 && 链**，末步才回显哨兵。
-        // 早先这里用 `;` 连接，base64/重定向失败也会走到 echo 哨兵，
-        // 上层只看哨兵 → 判定成功 → 继续插入 db 行 → 记事本里出现一条点进去空白的待办。
-        // 另外先写临时文件再 mv，避免失败时把已有正文截成半截（那份 XML 是用户数据）。
+        // 成败判据：整条走 && 链 + 原子 tmp/mv，只有写入与 mv 均成功才回显 OBS_MARK；
+        // 末尾故意不加分号，以免上层拼 `; echo ...` 时形成 `;;` 触发 sh 语法错误。
         return "mkdir -p " + parent
                 + " && printf '%s' '" + b64 + "' | base64 -d > " + tmp
                 // 应用数据目录的属主 uid/gid 用父目录的 stat 结果，避免 root 拥有的文件让应用读不到
@@ -529,7 +527,7 @@ public class NubiaNotesBackend {
                 + " && { chmod 600 " + tmp + " 2>/dev/null || true; }"
                 + " && mv " + tmp + " " + absPath
                 + " && echo " + OBS_MARK
-                + " || { rm -f " + tmp + "; echo " + OBS_FAIL_MARK + "; };";
+                + " || { rm -f " + tmp + "; echo " + OBS_FAIL_MARK + "; }";
     }
 
     /**
@@ -935,6 +933,7 @@ public class NubiaNotesBackend {
             String content = attrOf(tag, "content");
             String text = content == null ? "" : xmlUnescape(content);
             if (text.isEmpty() || !ObsidianBackend.containsCode(text, code)) continue;
+            if ("1".equals(attrOf(tag, "checked"))) continue;   // 已勾选的条目不再补空缺
             TodoContentMerge.Result r = TodoContentMerge.fill(text, code, newSource, newPlace);
             if (!r.changed) return null;               // 找到这条了，但没有新信息
             return xml.substring(0, m.start())
@@ -942,6 +941,19 @@ public class NubiaNotesBackend {
                     + xml.substring(m.end());
         }
         return null;                                    // 没有该码的 item
+    }
+
+    /** 是否存在「含该取件码且仍未勾选」的 item（按单个 item 判断，不用整份 XML contains） */
+    public static boolean hasOpenItemForCode(String xml, String code) {
+        if (xml == null || code == null || code.trim().isEmpty()) return false;
+        java.util.regex.Matcher m = ITEM_TAG.matcher(xml);
+        while (m.find()) {
+            String tag = m.group();
+            if ("1".equals(attrOf(tag, "checked"))) continue;
+            String c = attrOf(tag, "content");
+            if (c != null && ObsidianBackend.containsCode(xmlUnescape(c), code)) return true;
+        }
+        return false;
     }
 
     /** 取标签上某个属性的值（不带引号）；没有该属性返回 null */
@@ -957,7 +969,8 @@ public class NubiaNotesBackend {
         String q = java.util.regex.Pattern.quote(name);
         java.util.regex.Pattern p = java.util.regex.Pattern.compile("\\b" + q + "=\"[^\"]*\"");
         if (p.matcher(tag).find()) {
-            return p.matcher(tag).replaceFirst(name + "=\"" + value + "\"");
+            return p.matcher(tag).replaceFirst(
+                    java.util.regex.Matcher.quoteReplacement(name + "=\"" + value + "\""));
         }
         int slash = tag.lastIndexOf("/>");
         if (slash >= 0) return tag.substring(0, slash) + " " + name + "=\"" + value + "\"" + tag.substring(slash);
