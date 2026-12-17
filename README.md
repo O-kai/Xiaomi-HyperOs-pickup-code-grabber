@@ -264,6 +264,7 @@ CI 只产出 debug 包。改完规则可以跑 `bash tools/run_all_tests.sh`（1
 | [`docs/ARCHITECTURE-4.0.md`](docs/ARCHITECTURE-4.0.md) | 4.0 架构：进程拓扑、链路、数据模型（接手开发先读这份） |
 | [`docs/14-hooks.md`](docs/14-hooks.md) | Hook 点清单与捕获链路 |
 | [`docs/WIDGET-HYPEROS-2026-10-30.md`](docs/WIDGET-HYPEROS-2026-10-30.md) | 桌面小组件的坑（资源 ID / dp 缩放 / RemoteViews 白名单） |
+| [`docs/WIDGET-NEGATIVE-SCREEN-2026-12-17.md`](docs/WIDGET-NEGATIVE-SCREEN-2026-12-17.md) | HyperOS 负一屏的验证步骤与限制 |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | 决策记录：为什么这么选，以及哪些决定被推翻了 |
 | [`docs/HISTORY.md`](docs/HISTORY.md) | 完整演进史 |
 | [`docs/legacy/`](docs/legacy/README.md) | 4.0 之前的分析文档（不维护，可能误导，慎入） |
