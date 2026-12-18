@@ -54,6 +54,16 @@ public class SmsBridge {
         int parts;
     }
 
+    private static final class PendingDispatch {
+        final String sender;
+        final PendingPart part;
+
+        PendingDispatch(String sender, PendingPart part) {
+            this.sender = sender;
+            this.part = part;
+        }
+    }
+
     /**
      * 获取 Context：优先用 onReceive 参数记住的；否则反射 ActivityThread.currentApplication()
      * （Provider 进程没有 Context 参数，但反射在 framework 进程可用）
@@ -229,8 +239,9 @@ public class SmsBridge {
         // 只锁「读+改」这一小段，真正的网络/跨进程派发（flush 内部）放在锁外，
         // 避免长时间持锁——这也是为什么 flush 只做 remove 而不做派发。
         boolean needFlush;
+        java.util.List<PendingDispatch> expired;
         synchronized (PENDING_LOCK) {
-            cleanupPendingLocked(now);
+            expired = cleanupPendingLocked(now);
 
             PendingPart part = PENDING.get(sender);
             if (part == null || now - part.firstSeen > PART_WINDOW_MS) {
@@ -256,6 +267,12 @@ public class SmsBridge {
             //  广播里被完整拼好（见 handleIntent），不需要再等第二个 Hook 点来凑段数。
             needFlush = flushNow || inBroadcast >= 1 || part.parts >= MAX_PARTS
                     || now - part.firstSeen > PART_WINDOW_MS;
+        }
+        // 清理出的短信在释放 PENDING_LOCK 后再跨进程派发，避免阻塞 telephony 线程。
+        if (expired != null) {
+            for (PendingDispatch pending : expired) {
+                dispatch(pending.part, pending.sender);
+            }
         }
         // 派发放锁外：flush 只从 map 里取走数据，真正的跨进程调用可能耗时
         if (needFlush) flush(sender);
@@ -338,27 +355,31 @@ public class SmsBridge {
      *
      * 现在：先在锁内摘出「到期的 sender 列表」，再在锁外逐个 flush。
      */
-    private static void cleanupPendingLocked(long now) {
-        java.util.List<String> expired = null;
-        for (Map.Entry<String, PendingPart> e : PENDING.entrySet()) {
+    private static java.util.List<PendingDispatch> cleanupPendingLocked(long now) {
+        java.util.List<PendingDispatch> expired = null;
+        java.util.Iterator<Map.Entry<String, PendingPart>> iterator = PENDING.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, PendingPart> e = iterator.next();
             if (now - e.getValue().firstSeen > PART_WINDOW_MS) {
                 if (expired == null) expired = new java.util.ArrayList<>();
-                expired.add(e.getKey());
+                PendingPart part = e.getValue();
+                iterator.remove();
+                if (part.body != null && !part.body.trim().isEmpty()) {
+                    expired.add(new PendingDispatch(e.getKey(), part));
+                }
             }
         }
-        if (expired == null) return;
-        for (String s : expired) {
-            PendingPart p;
-            synchronized (PENDING_LOCK) {
-                p = PENDING.remove(s);
-            }
-            if (p == null || p.body == null || p.body.trim().isEmpty()) continue;
-            dispatch(p, s);
-        }
+        return expired;
     }
 
     /** 过期清理的兜底入口（若被锁外调用则自行加锁） */
     private static void cleanupPending(long now) {
-        cleanupPendingLocked(now);
+        java.util.List<PendingDispatch> expired;
+        synchronized (PENDING_LOCK) {
+            expired = cleanupPendingLocked(now);
+        }
+        if (expired != null) {
+            for (PendingDispatch pending : expired) dispatch(pending.part, pending.sender);
+        }
     }
 }

@@ -119,7 +119,11 @@ public final class PickupRepository {
     }
 
     private void notifyChanged() {
-        Notifier.refreshExisting(appContext);
+        notifyChanged(true);
+    }
+
+    private void notifyChanged(boolean refreshNotifications) {
+        if (refreshNotifications) Notifier.refreshExisting(appContext);
         if (LISTENERS.isEmpty()) return;
         main.post(() -> {
             for (ChangeListener listener : LISTENERS) {
@@ -161,9 +165,15 @@ public final class PickupRepository {
         if (result.inserted > 0 || result.placeChanged) {
             Log.i(TAG, "LOCAL DB: inserted=" + result.inserted + " touched=" + result.touched);
             PickupWidgetProvider.refreshAsync(appContext);
-            notifyChanged();
-            if (!result.newPendingIds.isEmpty()) Notifier.pendingAvailable(appContext, result.newPendingIds);
-            autoPurgeIfNeeded(appContext);
+            // 新增待取件会由 pendingAvailable 统一刷新通知。避免先 refreshExisting
+            // 再 pendingAvailable，连续短信只做一次快照和通知重建。
+            notifyChanged(result.newPendingIds.isEmpty());
+            if (!result.newPendingIds.isEmpty()) {
+                Notifier.pendingAvailable(appContext, result.newPendingIds);
+            }
+            // 清理过期记录不影响本次写入结果，放到仓储线程执行，避免阻塞
+            // 短信/通知 Provider 的 Binder 回调。
+            autoPurgeAsync(appContext);
         }
         return result;
     }
@@ -446,7 +456,10 @@ public final class PickupRepository {
                 // Every completion entry must update the desktop, including notification
                 // actions that complete by code. Do not wait for optional system-todo I/O.
                 PickupWidgetProvider.refresh(appContext, animateWidget);
-                notifyChanged();
+                // 完成动作需要立刻撤掉通知，避免用户点完后仍看到旧的待取件数。
+                // 普通新增/删除仍走短去抖，避免连续事件重复查库。
+                notifyChanged(false);
+                Notifier.refreshExisting(appContext, () -> { });
             }
             return changed;
         } catch (Throwable t) {
@@ -487,10 +500,12 @@ public final class PickupRepository {
                 changed = dao.markPending(id);
                 if (changed > 0) {
                     PickupWidgetProvider.refreshAsync(appContext);
-                    notifyChanged();
                     PickupRecord restored = dao.byId(id);
                     if (restored != null && restored.isTest == 0) {
+                        notifyChanged(false);
                         Notifier.pendingAvailable(appContext, Collections.singletonList(id));
+                    } else {
+                        notifyChanged();
                     }
                 }
             } catch (Throwable t) {

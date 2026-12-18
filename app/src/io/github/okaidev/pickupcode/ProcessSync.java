@@ -53,12 +53,16 @@ public class ProcessSync {
         public boolean appParcelEnabled;
     }
 
-    private static final java.util.concurrent.ExecutorService SYNC =
-            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+    private static final java.util.concurrent.ScheduledExecutorService SYNC =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "pickup-config");
                 t.setDaemon(true);
                 return t;
             });
+    private static final java.util.concurrent.atomic.AtomicBoolean SYNC_SCHEDULED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile Context pendingContext;
+    private static final long SYNC_DEBOUNCE_MS = 180L;
 
     public static void pushThrottled(Context ctx) { push(ctx); }
     public static void markPending(Context ctx) { }
@@ -67,15 +71,27 @@ public class ProcessSync {
     /** Serial writes ensure an older snapshot cannot overwrite a newer setting. */
     public static void push(Context ctx) {
         if (ctx == null) return;
-        SYNC.execute(() -> {
-            try {
+        pendingContext = ctx.getApplicationContext();
+        if (!SYNC_SCHEDULED.compareAndSet(false, true)) return;
+        SYNC.schedule(ProcessSync::flushPending, SYNC_DEBOUNCE_MS,
+                java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private static void flushPending() {
+        Context ctx = pendingContext;
+        pendingContext = null;
+        try {
+            if (ctx != null) {
                 String json = buildJson(ctx);
                 if (json != null && !HookConfig.publish(json))
                     Log.i(TAG, "Configuration awaiting framework service");
-            } catch (RuntimeException e) {
-                Log.w(TAG, "Framework configuration sync failed: " + e.getClass().getSimpleName());
             }
-        });
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Framework configuration sync failed: " + e.getClass().getSimpleName());
+        } finally {
+            SYNC_SCHEDULED.set(false);
+            if (pendingContext != null) push(pendingContext);
+        }
     }
 
     private static String buildJson(Context ctx) {

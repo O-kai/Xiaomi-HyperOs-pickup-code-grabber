@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.util.List;
@@ -28,6 +30,11 @@ public class Notifier {
     static final int LEGACY_REAR_ID = 1003;
     private static final AtomicLong REVISION = new AtomicLong();
     private static final AtomicLong ALERT_REVISION = new AtomicLong();
+    private static final Handler REFRESH_HANDLER = new Handler(Looper.getMainLooper());
+    private static final Object REFRESH_LOCK = new Object();
+    private static final long REFRESH_DEBOUNCE_MS = 160L;
+    private static Context pendingRefreshContext;
+    private static boolean refreshScheduled;
 
     private static final String CHANNEL_QUIET = "pickup_quiet";
 
@@ -147,10 +154,29 @@ public class Notifier {
 
     /** Keep an existing reminder consistent after completion/deletion, without resurrecting a swipe. */
     static void refreshExisting(Context ctx) {
-        refreshExisting(ctx, () -> { });
+        if (ctx == null) return;
+        synchronized (REFRESH_LOCK) {
+            pendingRefreshContext = ctx.getApplicationContext();
+            if (refreshScheduled) return;
+            refreshScheduled = true;
+        }
+        REFRESH_HANDLER.postDelayed(() -> {
+            Context app;
+            synchronized (REFRESH_LOCK) {
+                app = pendingRefreshContext;
+                pendingRefreshContext = null;
+                refreshScheduled = false;
+            }
+            if (app != null) refresh(app, false, () -> { });
+        }, REFRESH_DEBOUNCE_MS);
     }
 
     static void refreshExisting(Context ctx, Runnable finished) {
+        REFRESH_HANDLER.removeCallbacksAndMessages(null);
+        synchronized (REFRESH_LOCK) {
+            pendingRefreshContext = null;
+            refreshScheduled = false;
+        }
         refresh(ctx, false, finished);
     }
 

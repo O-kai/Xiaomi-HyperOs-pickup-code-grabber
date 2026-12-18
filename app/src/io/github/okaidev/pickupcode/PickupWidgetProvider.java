@@ -54,7 +54,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static final String TAG = "PICKUPDEBUG";
     private static final String ACTION_MIUI_WIDGET_UPDATE =
             "miui.appwidget.action.APPWIDGET_UPDATE";
-    private static final long SECOND_PASS_DELAY = 600L;
+    /** 合并短时间内的多次库变更，避免重复查询和重建 RemoteViews。 */
+    private static final long SECOND_PASS_DELAY = 120L;
     /** 补位动画的时长（ms）：先落在「下移 + 半透明」，再落回原位。 */
     private static final long SHIFT_SETTLE_DELAY = 90L;
 
@@ -66,6 +67,10 @@ public class PickupWidgetProvider extends AppWidgetProvider {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile Context appContext;
+    private static final Object REFRESH_LOCK = new Object();
+    private static volatile Context pendingRefreshContext;
+    private static boolean pendingAnimate;
+    private static volatile long refreshGeneration;
 
     /** 最近一次渲染的快照：补位动画的「第二次更新」要用它重建同样的内容。 */
     private static volatile PickupRepository.PendingSnapshot lastSnapshot;
@@ -73,10 +78,17 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static volatile List<Long> lastShownIds = Collections.emptyList();
 
     private static final Runnable SECOND_PASS = () -> {
-        Context ctx = appContext;
-        if (ctx != null) {
-            doRefresh(ctx, false);
+        Context ctx;
+        boolean animate;
+        long generation;
+        synchronized (REFRESH_LOCK) {
+            ctx = pendingRefreshContext;
+            pendingRefreshContext = null;
+            animate = pendingAnimate;
+            pendingAnimate = false;
+            generation = refreshGeneration;
         }
+        if (ctx != null) doRefresh(ctx, animate, generation);
     };
 
     private static final int[] ROW_IDS = {
@@ -171,32 +183,29 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         if (context == null) return;
         final Context app = context.getApplicationContext();
         appContext = app;
-        doRefresh(app, animate);
-        // 二次补刷：系统在添加/改尺寸后可能先渲染旧 RemoteViews，再补一次保证最终一致。
-        // 动画那次不参与二次补刷——否则会覆盖掉动画中间态。
-        if (!animate) {
-            MAIN.removeCallbacks(SECOND_PASS);
-            MAIN.postDelayed(SECOND_PASS, SECOND_PASS_DELAY);
+        synchronized (REFRESH_LOCK) {
+            pendingRefreshContext = app;
+            pendingAnimate |= animate;
+            refreshGeneration++;
         }
+        // 添加、改尺寸、短信和取件操作可能在短时间内连续触发，合并为最后一次渲染。
+        MAIN.removeCallbacks(SECOND_PASS);
+        MAIN.postDelayed(SECOND_PASS, SECOND_PASS_DELAY);
     }
 
-    private static void doRefresh(final Context app, final boolean animate) {
+    private static void doRefresh(final Context app, final boolean animate, final long generation) {
         try {
+            AppWidgetManager manager = AppWidgetManager.getInstance(app);
+            ComponentName component = new ComponentName(app, PickupWidgetProvider.class);
+            int[] ids = manager.getAppWidgetIds(component);
+            if (ids == null || ids.length == 0) return;
             final boolean showAll = WidgetPrefs.showAll(app);
             // 行数上限不再由设置决定，取布局允许的最大值；
             // 实际显示几行由组件高度算出来（见 rowsFor）。
             PickupRepository.get(app).pendingSnapshotAsync(MAX_ROWS, showAll, snap -> {
+                // 查询期间可能又收到一条短信或完成动作，旧快照不再参与渲染。
+                if (refreshGeneration != generation) return;
                 lastSnapshot = snap;
-                AppWidgetManager manager = AppWidgetManager.getInstance(app);
-                ComponentName component = new ComponentName(app, PickupWidgetProvider.class);
-                int[] ids;
-                try {
-                    ids = manager.getAppWidgetIds(component);
-                } catch (Throwable t) {
-                    Log.w(TAG, "widget ids failed: " + t);
-                    return;
-                }
-
                 // 找出「顶上来的行」：某条记录上一轮显示在更靠下的位置，这一轮往上挪了。
                 List<Integer> shifted = animate ? detectShiftedRows(snap) : Collections.emptyList();
 
@@ -213,7 +222,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
                     // 动画的「第二次更新」：用同一份快照重建内容，只是把动画参数归位。
                     // 注意必须是完整重建——updateAppWidget 是整体替换，
                     // 传一个空的 RemoteViews 会把小组件内容清空。
-                    MAIN.postDelayed(() -> settle(app, ids, snap), SHIFT_SETTLE_DELAY);
+                    MAIN.postDelayed(() -> settle(app, ids, snap, generation), SHIFT_SETTLE_DELAY);
                 }
 
                 Log.i(TAG, "WIDGET refresh: n=" + ids.length
@@ -227,7 +236,9 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     }
 
     /** 归位：把动画中的行恢复成正常透明度与位置。 */
-    private static void settle(Context app, int[] ids, PickupRepository.PendingSnapshot snap) {
+    private static void settle(Context app, int[] ids, PickupRepository.PendingSnapshot snap,
+                               long generation) {
+        if (refreshGeneration != generation) return;
         try {
             AppWidgetManager manager = AppWidgetManager.getInstance(app);
             for (int id : ids) {
@@ -773,27 +784,16 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         }
         int rows = WidgetPrefs.rowsForHeight(heightDp, widthDp, MAX_ROWS);
         int rowDp = WidgetPrefs.ROW_DP;
-        Log.i(TAG, "WIDGET size: h=" + heightDp + "dp w=" + widthDp
-                + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "WIDGET size: h=" + heightDp + "dp w=" + widthDp
+                    + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
+        }
         // v4.0.2：把启动器给的完整 options 打进日志。
         //
         // Android 12+ 的「可缩放小组件」会同时给出尺寸【区间】：
         //   MIN_* = 当前占位，MAX_* = 内容应当按多大来渲染（启动器再缩放到 MIN）。
         // 只读 MIN 会把内容渲染得太挤——行数算少，桌面上就空一大截。
         // 这个日志能直接看出启动器到底给了什么。
-        try {
-            Bundle opt = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId);
-            if (opt != null) {
-                StringBuilder sb = new StringBuilder("WIDGET opts: ");
-                for (String k : opt.keySet()) {
-                    Object v = opt.get(k);
-                    sb.append(k).append("=").append(v).append("  ");
-                }
-                Log.i(TAG, sb.toString());
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "widget options dump failed: " + t);
-        }
         return new int[]{rows, heightDp, rowDp};
     }
 

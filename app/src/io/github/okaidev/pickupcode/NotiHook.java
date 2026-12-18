@@ -138,9 +138,12 @@ public class NotiHook {
                 }
             }
 
-            refreshConfig();
             String pkg = probePkg;
-            if (pkg == null || !isWhitelisted(pkg)) return;
+            if (pkg == null) return;
+            // 先用内存白名单挡掉绝大多数系统通知。只有命中旧白名单，或到了
+            // 配置刷新窗口时，才读取一次框架快照。用户新增的包名最多延迟 2 秒生效。
+            refreshConfigIfDue();
+            if (!isWhitelisted(pkg)) return;
             if (!isFlagOn()) return;
 
             // 取 Notification 对象（倒数第 2/3 个参数位置因版本而异，稳妥做法：全参数扫）
@@ -198,6 +201,8 @@ public class NotiHook {
 
     private static String configSnapshot;
     private static volatile boolean flagOn;
+    private static volatile long lastConfigRefreshElapsed;
+    private static final long CONFIG_REFRESH_INTERVAL_MS = 2000L;
 
     /** Remote preferences update through framework IPC; no root file polling. */
     private static synchronized void refreshConfig() {
@@ -215,6 +220,22 @@ public class NotiHook {
         }
         flagOn = st.notiHook;
         configSnapshot = snapshot;
+    }
+
+    private static void refreshConfigIfDue() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (configSnapshot != null && now - lastConfigRefreshElapsed < CONFIG_REFRESH_INTERVAL_MS) {
+            return;
+        }
+        synchronized (NotiHook.class) {
+            now = android.os.SystemClock.elapsedRealtime();
+            if (configSnapshot != null
+                    && now - lastConfigRefreshElapsed < CONFIG_REFRESH_INTERVAL_MS) {
+                return;
+            }
+            lastConfigRefreshElapsed = now;
+            refreshConfig();
+        }
     }
     private static boolean isFlagOn() { return flagOn; }
 

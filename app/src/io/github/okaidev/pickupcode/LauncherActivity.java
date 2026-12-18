@@ -73,6 +73,8 @@ public class LauncherActivity extends Activity {
             + "（置顶、带推荐标记那一项；旧版叫「Android 系统」），再重启手机。";
     /** 作用域校验节流窗口：同一次打开里 onResume 可能连着触发多次，不必每次都 su+sqlite3 */
     private static final long NOTI_SCOPE_CHECK_INTERVAL = 60_000L;
+    /** 前台恢复节流：避免每次从弹窗/设置返回都同时查库、刷组件、跑诊断和查更新。 */
+    private static final long RESUME_MAINTENANCE_INTERVAL = 4_000L;
 
     // ==================== 界面骨架 ====================
     private UiKit.Palette P;
@@ -156,6 +158,7 @@ public class LauncherActivity extends Activity {
      * <p>用来区分措辞——轻量体检只覆盖 2 项，不能说成「N 项全部通过」。
      */
     private volatile boolean lastHealthFull;
+    private long lastResumeMaintenanceAt;
 
     // ==================== 应用 ====================
     private TextView backendValue, envValue, extraSummary;
@@ -4030,21 +4033,24 @@ public class LauncherActivity extends Activity {
         FrameworkClient.addListener(frameworkChanged);
         // 首启模式选择 / 简洁模式跳转时没有建界面，此时不能碰任何视图
         if (!uiReady) return;
+        long now = System.currentTimeMillis();
+        boolean runMaintenance = now - lastResumeMaintenanceAt >= RESUME_MAINTENANCE_INTERVAL;
+        if (runMaintenance) lastResumeMaintenanceAt = now;
         // v4.0.2：启动时自动清理过期记录。
         // 用户原话：「如果设置的过期时间是 90 天，那么过了日期应该立马就被清理掉，
         // 不需要我再点击管理并选择『立刻清理已过期的记录』」。
         // 所以保留期必须真的自动生效——用户不点按钮，记录也会按期消失。
-        PickupRepository.get(this).autoPurgeAsync(this);
+        if (runMaintenance) PickupRepository.get(this).autoPurgeAsync(this);
         // v4.0.6：进 App 顺手刷一次桌面组件。
         // 组件原先只在「数据经 Room 写入成功后」刷新；库被别的途径改过、
         // 或某次刷新回调丢了，组件就会停在旧快照上（真机上出现过：库里已删的码
         // 还挂在组件第一行）。这条刷新很便宜，相当于给组件一个自愈机会。
-        PickupWidgetProvider.refreshAsync(this);
+        if (runMaintenance) PickupWidgetProvider.refreshAsync(this);
         maybeGuideMissingScope();
         refreshPickupCard();
         refreshHealth();
         notiSwitchOn = isNotiHookFlagOn();
-        syncNotiConfiguration();
+        if (runMaintenance) syncNotiConfiguration();
         if (notiSw != null) notiSw.setChecked(notiSwitchOn, false);
         renderNotiSwitchUi();
         // v4.0.1：不再在这里自动查 LSPosed 作用域——那一步要走 su，
@@ -4053,8 +4059,10 @@ public class LauncherActivity extends Activity {
         if (currentTab == 1) {
             checkNotiHookScopeAsync(false);
         }
-        UpdateCenter.maybeCheck(this);
-        refreshUserRuleCard();
+        if (runMaintenance) {
+            UpdateCenter.maybeCheck(this);
+            refreshUserRuleCard();
+        }
     }
 
     /** v2.8.0：疑似漏抓错题本（菜单入口 → 现在挂在「规则 → 工具」） */
