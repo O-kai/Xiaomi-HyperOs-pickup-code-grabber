@@ -22,9 +22,13 @@ public final class WidgetPresence {
 
     private WidgetPresence() { }
 
-    /** 本模块小组件 Provider 的全限定类名（与 AndroidManifest 一致） */
+    /** 桌面小组件 Provider 的全限定类名（与 AndroidManifest 一致） */
     public static final String PROVIDER_CLASS =
             "io.github.okaidev.pickupcode.PickupWidgetProvider";
+
+    /** 负一屏 MIUI 小组件 Provider 的全限定类名 */
+    public static final String MIUI_PROVIDER_CLASS =
+            "io.github.okaidev.pickupcode.MiuiPickupWidgetProvider";
 
     /**
      * 桌面上还有没有本模块的小组件。
@@ -33,11 +37,14 @@ public final class WidgetPresence {
      * 拿不到 AppWidgetManager 时按「没有」处理，不能因此影响写入逻辑。
      */
     public static boolean has(Context context) {
+        return hasProvider(context, PROVIDER_CLASS) || hasProvider(context, MIUI_PROVIDER_CLASS);
+    }
+
+    private static boolean hasProvider(Context context, String cls) {
         if (context == null) return false;
         try {
             AppWidgetManager mgr = AppWidgetManager.getInstance(context);
-            int[] ids = mgr.getAppWidgetIds(
-                    new ComponentName(context.getPackageName(), PROVIDER_CLASS));
+            int[] ids = mgr.getAppWidgetIds(new ComponentName(context.getPackageName(), cls));
             return ids != null && ids.length > 0;
         } catch (Throwable t) {
             return false;
@@ -58,11 +65,14 @@ public final class WidgetPresence {
     public static boolean setEnabled(Context context, boolean enabled) {
         if (context == null) return false;
         try {
-            ComponentName cn = new ComponentName(context.getPackageName(), PROVIDER_CLASS);
-            context.getPackageManager().setComponentEnabledSetting(cn,
-                    enabled ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                            : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    android.content.pm.PackageManager.DONT_KILL_APP);
+            int state = enabled
+                    ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            for (String cls : new String[]{PROVIDER_CLASS, MIUI_PROVIDER_CLASS}) {
+                ComponentName cn = new ComponentName(context.getPackageName(), cls);
+                context.getPackageManager().setComponentEnabledSetting(cn, state,
+                        android.content.pm.PackageManager.DONT_KILL_APP);
+            }
             return true;
         } catch (Throwable t) {
             return false;

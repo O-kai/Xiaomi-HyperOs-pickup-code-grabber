@@ -29,4 +29,17 @@
             android:targetClass="io.github.okaidev.pickupcode.WidgetAddActivity" />
     </shortcut>
 
+    <shortcut
+        android:shortcutId="add_miui_widget"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_miui_widget"
+        android:shortcutShortLabel="@string/shortcut_add_miui_short"
+        android:shortcutLongLabel="@string/shortcut_add_miui_long"
+        android:shortcutDisabledMessage="@string/shortcut_add_widget_disabled">
+        <intent
+            android:action="io.github.okaidev.pickupcode.action.ADD_MIUI_WIDGET"
+            android:targetPackage="io.github.okaidev.pickupcode"
+            android:targetClass="io.github.okaidev.pickupcode.WidgetAddActivity" />
+    </shortcut>
+
 </shortcuts>

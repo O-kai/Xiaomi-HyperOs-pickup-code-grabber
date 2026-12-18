@@ -135,7 +135,7 @@ public class Notifier {
     public static void notifyCodes(Context ctx, List<String> codes, String titleExtra) {
         if (ctx == null || codes == null || codes.isEmpty() || !isEnabled(ctx)) return;
         Context app = ctx.getApplicationContext();
-        if (HyperIsland.protocol(app) < 2 && !(NotesBackend.localSelected(app) && RearScreen.available(app))) {
+        if (!XiaomiSurfaces.active(app)) {
             notifyPerCode(app, codes, titleExtra);
             return;
         }
@@ -154,7 +154,7 @@ public class Notifier {
 
     /** Keep an existing reminder consistent after completion/deletion, without resurrecting a swipe. */
     static void refreshExisting(Context ctx) {
-        if (ctx == null) return;
+        if (ctx == null || !XiaomiSurfaces.active(ctx)) return;
         synchronized (REFRESH_LOCK) {
             pendingRefreshContext = ctx.getApplicationContext();
             if (refreshScheduled) return;
@@ -182,6 +182,10 @@ public class Notifier {
 
     static void refresh(Context ctx, boolean restore, Runnable finished) {
         try {
+            if (!XiaomiSurfaces.active(ctx)) {
+                finished.run();
+                return;
+            }
             NotificationManager manager = ctx.getSystemService(NotificationManager.class);
             long revision = REVISION.incrementAndGet();
             if (!isEnabled(ctx)) {
@@ -229,6 +233,7 @@ public class Notifier {
 
     /** Explicit selection may restore a dismissed notification. Rear screen always uses all pending. */
     static void pushSelected(Context context) {
+        if (!XiaomiSurfaces.active(context)) return;
         Context app = context.getApplicationContext();
         long revision = REVISION.incrementAndGet();
         ALERT_REVISION.accumulateAndGet(revision, Math::max);
@@ -238,6 +243,7 @@ public class Notifier {
     }
 
     static void pendingAvailable(Context context, java.util.Collection<Long> ids) {
+        if (!XiaomiSurfaces.active(context)) return;
         NotificationSelection.includeNew(context, ids);
         pushSelected(context);
     }
@@ -308,7 +314,7 @@ public class Notifier {
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
                 .setOnlyAlertOnce(!alert).setAutoCancel(false)
                 .addAction(doneAction).addAction(openAction);
-        if (HyperIsland.protocol(ctx) >= 2) {
+        if (XiaomiSurfaces.isEnabled(ctx) && HyperIsland.protocol(ctx) >= 2) {
             try {
                 builder.addExtras(HyperIsland.extras(ctx, first,
                         place == null || place.isEmpty() ? "点击查看取件记录" : place,
@@ -317,7 +323,8 @@ public class Notifier {
                 Log.w(TAG, "island parameters unavailable");
             }
         }
-        if (pending != null && !pending.items.isEmpty() && RearScreen.available(ctx)) {
+        if (XiaomiSurfaces.isEnabled(ctx) && pending != null && !pending.items.isEmpty()
+                && RearScreen.available(ctx)) {
             // The rear card counts every parcel. Its first code may differ from the island selection.
             PickupRecord rear = pending.items.get(0);
             try {

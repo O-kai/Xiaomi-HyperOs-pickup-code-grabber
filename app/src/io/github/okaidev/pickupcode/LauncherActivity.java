@@ -152,6 +152,9 @@ public class LauncherActivity extends Activity {
     private volatile boolean lastHealthDeploy;
     private volatile String lastHealthErr;
     private volatile long lastHealthAt;
+    /** 体检并发控制：只允许最新一次请求写入结果，自动轻量不抢占进行中的完整体检 */
+    private long healthReqSeq;
+    private boolean healthFullRunning;
     /**
      * v4.0.1：上一次体检是不是「完整体检」。
      *
@@ -180,6 +183,9 @@ public class LauncherActivity extends Activity {
     private LinearLayout pickupNotifyRow;
     /** 「外观」行（主题/配色变化后要刷新副标题） */
     private LinearLayout appearanceRow;
+    /** 「超级岛与背屏」行：默认关闭的独立开关 */
+    private LinearLayout xiaomiSurfacesRow;
+    private String xiaomiSurfacesSub;
     /** 「允许联网检查」行（开关变化后要刷新副标题） */
     private LinearLayout updateRow;
     /** 「官方规则集」行（联网开关变化后要刷新副标题/徽标） */
@@ -2017,6 +2023,12 @@ public class LauncherActivity extends Activity {
             perCard.addView(toolRow(R.drawable.ic_home, "桌面小组件",
                     "字号、显示内容与隐私",
                     v -> startActivity(new Intent(this, WidgetSettingsActivity.class))));
+            if (isXiaomiWidgetDevice()) {
+                perCard.addView(UiKit.divider(this, P));
+                perCard.addView(toolRow(R.drawable.ic_pickup_card, "负一屏组件",
+                        "独立外观设置 · 添加步骤",
+                        v -> startActivity(new Intent(this, MiuiWidgetSettingsActivity.class))));
+            }
         }
 
         // 4.0：外观（主题 + 配色合并成一个入口）
@@ -2340,6 +2352,16 @@ public class LauncherActivity extends Activity {
         t.setBackground(UiKit.bg(P.accent, this, 8));
         t.setOnClickListener(v -> action.run());
         return t;
+    }
+
+    /** 仅小米系系统提供负一屏 MIUI 组件入口 */
+    private boolean isXiaomiWidgetDevice() {
+        try {
+            String os = Diagnostics.osLabel();
+            return os != null && (os.startsWith("小米") || os.startsWith("MIUI"));
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** 「外观」行的副标题：主题 + 底栏效果 */
@@ -2728,7 +2750,7 @@ public class LauncherActivity extends Activity {
                 .replace("{place}", place).replace("{time}", time);
     }
 
-    /** 外观面板：主题与底栏效果。 */
+    /** 外观面板：主题、配色与底栏效果。 */
     private void showAppearanceDialog() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -2738,6 +2760,20 @@ public class LauncherActivity extends Activity {
         int themeChecked = UiKit.themeMode(this);
         wrap.addView(segmentRow(themes, themeChecked, w -> {
             UiKit.setThemeMode(this, w);
+            rebuildUi();
+        }));
+
+        wrap.addView(UiKit.spacer(this, 16));
+        wrap.addView(UiKit.text(this, "配色", 12.5f, UiKit.INK3));
+        String[] palettes = new String[UiKit.ALL.length];
+        int paletteChecked = 0;
+        for (int i = 0; i < UiKit.ALL.length; i++) {
+            palettes[i] = UiKit.ALL[i].name;
+            if (UiKit.ALL[i].id.equals(P.id)) paletteChecked = i;
+        }
+        final int pc = paletteChecked;
+        wrap.addView(segmentRow(palettes, pc, w -> {
+            UiKit.setPalette(this, UiKit.ALL[w]);
             rebuildUi();
         }));
 
@@ -2904,8 +2940,35 @@ public class LauncherActivity extends Activity {
     }
 
     private View buildXiaomiSurfacesRow() {
-        return toolRow(R.drawable.ic_bell, "超级岛与背屏",
-                "通知设置、HyperCeiler 解锁与背屏显示说明", v -> XiaomiSurfaces.prompt(this));
+        UiKit.Switch sw = new UiKit.Switch(this, P, XiaomiSurfaces.isEnabled(this));
+        sw.setOnToggle(on -> {
+            XiaomiSurfaces.setEnabled(this, on);
+            refreshXiaomiSurfacesSub();
+            Toast.makeText(this, on
+                    ? "已开启超级岛与背屏（测试功能）\n通知改为聚合形式，开启后下一条取件码生效"
+                    : "已关闭超级岛与背屏\n已恢复按取件码分条通知", Toast.LENGTH_LONG).show();
+        });
+        xiaomiSurfacesSub = "默认关闭：按取件码分条通知";
+        xiaomiSurfacesRow = UiKit.row(this, P, R.drawable.ic_bell, "超级岛与背屏",
+                xiaomiSurfacesSub, sw);
+        xiaomiSurfacesRow.setOnClickListener(v -> XiaomiSurfaces.prompt(this));
+        refreshXiaomiSurfacesSub();
+        return xiaomiSurfacesRow;
+    }
+
+    private void refreshXiaomiSurfacesSub() {
+        if (xiaomiSurfacesRow == null) return;
+        try {
+            LinearLayout col = (LinearLayout) xiaomiSurfacesRow.getChildAt(1);
+            if (col != null && col.getChildCount() > 1) {
+                View sub = col.getChildAt(1);
+                if (sub instanceof TextView) {
+                    ((TextView) sub).setText(XiaomiSurfaces.isEnabled(this)
+                            ? "已开启（测试）：聚合通知 / 超级岛 / 背屏"
+                            : "默认关闭：按取件码分条通知 · 点此看说明");
+                }
+            }
+        } catch (Throwable ignored) { }
     }
 
     // ================================================================
@@ -3682,6 +3745,8 @@ public class LauncherActivity extends Activity {
      * 所以默认不再自动跑；真出问题时，用户主动点一下就能看到完整诊断。
      */
     private void refreshHealth(boolean force) {
+        // 自动轻量体检不抢占进行中的完整体检（否则可能把完整清单覆盖回 2 项）
+        if (!force && healthFullRunning) return;
         // v4.0.2 第三轮：手动点的体检，跑完后清单保持展开（结果留在眼前）
         healthManual = force;
         if (!force && lastHealthChecks != null
@@ -3689,6 +3754,8 @@ public class LauncherActivity extends Activity {
             renderHealth(lastHealthChecks, lastHealthOk, lastHealthDeploy, lastHealthErr);
             return;
         }
+        final long reqSeq = ++healthReqSeq;
+        if (force) healthFullRunning = true;
         heroTitle.setText("正在检查…");
         heroSub.setText(force ? "完整体检需要 root 授权，约需 5-10 秒" : "快速检查，不触发 root 授权");
         heroIcon.setImageResource(R.drawable.ic_check);
@@ -3733,13 +3800,18 @@ public class LauncherActivity extends Activity {
             final List<Diagnostics.Check> cs = checks;
             final boolean show = needDeploy, ok = allOk;
             final String errMsg = err;
-            lastHealthChecks = cs;
-            lastHealthOk = ok;
-            lastHealthDeploy = show;
-            lastHealthErr = errMsg;
-            lastHealthAt = System.currentTimeMillis();
-            lastHealthFull = full;
-            runOnUiThread(() -> renderHealth(cs, ok, show, errMsg, full));
+            runOnUiThread(() -> {
+                // 过期请求直接丢弃：只允许最新一次体检更新界面与缓存
+                if (reqSeq != healthReqSeq) return;
+                if (full) healthFullRunning = false;
+                lastHealthChecks = cs;
+                lastHealthOk = ok;
+                lastHealthDeploy = show;
+                lastHealthErr = errMsg;
+                lastHealthAt = System.currentTimeMillis();
+                lastHealthFull = full;
+                renderHealth(cs, ok, show, errMsg, full);
+            });
         }).start();
     }
 

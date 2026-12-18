@@ -23,6 +23,13 @@ public class WidgetAddActivity extends Activity {
     /** 传给小组件设置页：打开后弹一次「去打开桌面快捷方式」的引导 */
     public static final String EXTRA_SHOW_GUIDE = "show_guide";
 
+    /** 长按菜单「添加负一屏组件」的 action */
+    public static final String ACTION_ADD_MIUI_WIDGET =
+            "io.github.okaidev.pickupcode.action.ADD_MIUI_WIDGET";
+
+    /** 传给负一屏组件设置页：打开后弹一次添加步骤 */
+    public static final String EXTRA_SHOW_MIUI_GUIDE = "show_miui_guide";
+
     private boolean fired;
 
     @Override
@@ -51,6 +58,17 @@ public class WidgetAddActivity extends Activity {
         super.onResume();
         if (fired) return;
         fired = true;
+        Intent in = getIntent();
+        if (in != null && ACTION_ADD_MIUI_WIDGET.equals(in.getAction())) {
+            // 负一屏没有 requestPinAppWidget 这类直达 API，只能给出系统入口步骤。
+            try {
+                startActivity(new Intent(this, MiuiWidgetSettingsActivity.class)
+                        .putExtra(EXTRA_SHOW_MIUI_GUIDE, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable ignored) { }
+            finish();
+            return;
+        }
         getWindow().getDecorView().post(() ->
                 WidgetPin.quickPin(this, this::finish, this::gotoSettingsWithGuide));
     }

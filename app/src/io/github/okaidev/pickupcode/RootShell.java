@@ -74,6 +74,8 @@ public final class RootShell {
 
     private static final long READ_POLL_MS = 30;
     private static final long DEFAULT_TIMEOUT_MS = 20_000;
+    /** 读线程遇到 EOF 时入队的哨兵：让等待方立刻知道 shell 已退出 */
+    private static final String EOF = "\0__PC_EOF__";
 
     private static final Object LOCK = new Object();
 
@@ -165,6 +167,11 @@ public final class RootShell {
                         reset();
                         return null;
                     }
+                    if (EOF.equals(line)) {
+                        Log.w(TAG, "RootShell closed while waiting result id=" + id);
+                        reset();
+                        return null;
+                    }
                     if (line.startsWith(marker)) {
                         int code = 0;
                         try {
@@ -210,26 +217,30 @@ public final class RootShell {
 
         Process last = null;
         Exception lastErr = null;
+        // 所有候选共享同一个总预算：路径不存在时进程会立刻退出（快速换下一个），
+        // 不会出现「su 已退出 → 每个路径都傻等 20 秒」的 9×20s 卡死。
+        final long overallDeadline = System.currentTimeMillis() + DEFAULT_TIMEOUT_MS;
         for (String suBin : SU_BINS) {
+            if (System.currentTimeMillis() >= overallDeadline) break;
+            Process p = null;
             try {
-                Process p = Runtime.getRuntime().exec(
+                p = Runtime.getRuntime().exec(
                         new String[]{"sh", "-c", suBin + " -M -c sh"});
                 last = p;
 
-                // 管道的方向：
-                //   p.getOutputStream() → su 的 stdin → sh 的 stdin   （写命令）
-                //   p.getInputStream()  ← su 的 stdout ← sh 的 stdout （读输出）
-                writer = new BufferedWriter(new OutputStreamWriter(
+                final BufferedWriter w = new BufferedWriter(new OutputStreamWriter(
                         p.getOutputStream(), StandardCharsets.UTF_8));
-                reader = new BufferedReader(new InputStreamReader(
+                final BufferedReader r = new BufferedReader(new InputStreamReader(
                         p.getInputStream(), StandardCharsets.UTF_8));
+                writer = w;
+                reader = r;
 
                 // stderr 单独 drain 掉：Magisk 的横幅与错误信息走这里，
                 // 不能混进 stdout（会污染业务输出），也不能不读（管道写满会阻塞 su）。
                 final Process fp = p;
                 Thread errDrain = new Thread(() -> {
                     try {
-                        java.io.BufferedReader er = new BufferedReader(new InputStreamReader(
+                        java.io.BufferedReader er = new java.io.BufferedReader(new InputStreamReader(
                                 fp.getErrorStream(), StandardCharsets.UTF_8));
                         String el;
                         while ((el = er.readLine()) != null) {
@@ -241,26 +252,34 @@ public final class RootShell {
                 errDrain.start();
 
                 proc = p;
-                lines = new ArrayBlockingQueue<>(256);
+                final BlockingQueue<String> q = new ArrayBlockingQueue<>(256);
+                lines = q;
                 readerThread = new Thread(() -> {
                     try {
                         String line;
-                        while ((line = reader.readLine()) != null) {
-                            if (!lines.offer(line)) lines.poll();
+                        while ((line = r.readLine()) != null) {
+                            if (!q.offer(line)) { q.poll(); q.offer(line); }
                         }
-                    } catch (Throwable ignored) { }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        // EOF 哨兵：shell 退出时让主线程立刻收手，而不是等到超时
+                        if (!q.offer(EOF)) { q.poll(); q.offer(EOF); }
+                    }
                 }, "pickup-root-reader");
                 readerThread.setDaemon(true);
                 readerThread.start();
 
                 // 吃掉 Magisk 横幅：读到 __PC_READY__ 之前的都丢弃
-                writer.write("echo \"__PC_READY__\"\n");
-                writer.flush();
-                long deadline = System.currentTimeMillis() + DEFAULT_TIMEOUT_MS;
+                w.write("echo \"__PC_READY__\"\n");
+                w.flush();
                 boolean ready = false;
-                while (System.currentTimeMillis() < deadline) {
-                    String line = lines.poll(200, TimeUnit.MILLISECONDS);
-                    if (line == null) continue;
+                while (System.currentTimeMillis() < overallDeadline) {
+                    String line = q.poll(200, TimeUnit.MILLISECONDS);
+                    if (line == null) {
+                        if (!p.isAlive()) break;   // su 不存在/已退出，换下一个候选
+                        continue;
+                    }
+                    if (EOF.equals(line)) break;   // stdout 已关，进程不会再有输出
                     if (line.contains("__PC_READY__")) { ready = true; break; }
                 }
                 if (!ready) {

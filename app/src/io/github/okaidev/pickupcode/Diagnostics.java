@@ -213,7 +213,8 @@ public class Diagnostics {
         } else {
             out.add(new Check("sqlite3 部署", false, "需要先有 root 才能检测（见上一项）"));
             out.add(new Check("待办库访问", false, "需要先有 root 才能检测（见上一项）"));
-            out.add(new Check("配置快照", false, "需要先有 root 才能检测（见上一项）"));
+            // 配置快照走框架远程偏好，不依赖 root：上面的 checkConfigLabels() 已给出真实结果，
+            // 这里不能再塞一条「需要 root」的假失败（会与框架服务状态自相矛盾）。
         }
         // 新后端单独成项：Obsidian 不需要 sqlite3，绝不能因为上面的 sqlite3 失败就判它不可用；
         // nubia 的「已取件」是改 XML，不是 SQL，所以这里只探库是否可读，不复用 checkNotesDb。

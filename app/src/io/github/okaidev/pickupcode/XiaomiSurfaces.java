@@ -1,6 +1,7 @@
 package io.github.okaidev.pickupcode;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
@@ -9,7 +10,42 @@ import android.widget.Toast;
 
 /** Setup help for the system-rendered island and rear-screen notification. */
 final class XiaomiSurfaces {
+    private static final String PREFS = "dedup";
+    private static final String KEY_ENABLED = "xiaomi_surfaces_enabled";
+
     private XiaomiSurfaces() { }
+
+    /** 超级岛与背屏默认关闭：关闭时通知走 4.4.0 的按取件码分条逻辑。 */
+    static boolean isEnabled(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_ENABLED, false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    static void setEnabled(Context ctx, boolean on) {
+        if (ctx == null) return;
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(KEY_ENABLED, on).apply();
+            if (!on) {
+                android.app.NotificationManager nm =
+                        ctx.getSystemService(android.app.NotificationManager.class);
+                if (nm != null) {
+                    nm.cancel(Notifier.PICKUP_ID);
+                    nm.cancel(Notifier.LEGACY_REAR_ID);
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** 开关打开且系统确有对应能力时，才启用聚合通知 / 岛 / 背屏链路。 */
+    static boolean active(Context ctx) {
+        return isEnabled(ctx) && (HyperIsland.protocol(ctx) >= 2 || RearScreen.available(ctx));
+    }
 
     static void prompt(Activity activity) {
         boolean supported = HyperIsland.protocol(activity) >= 2;

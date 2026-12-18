@@ -160,7 +160,7 @@ public final class UiKit {
             PaletteMath.ACCENT_ROSE, "#8A4A63", "#7A4159", "#F3DFE7", "#FAF0F4",
             "#8A6E7A", "#F0E7EB", "#97878E", "#372530", "#F8EDF1", "#F1E6EA");
 
-    public static final Palette[] ALL = { MIST };
+    public static final Palette[] ALL = { MIST, SAND, TEAL, ROSE };
 
     // 语义色，与主题无关的状态颜色
     //
@@ -177,8 +177,9 @@ public final class UiKit {
     private static final String KEY_BLUR = "ui_nav_blur";
 
     public static Palette palette(Context ctx) {
-        // 视觉系统固定为雾霾蓝，旧版本保存的其他配色只做兼容读取，不再改变界面。
+        String id = prefs(ctx).getString(KEY_PALETTE, MIST.id);
         Palette base = MIST;
+        for (Palette p : ALL) if (p.id.equals(id)) { base = p; break; }
         return isDark(ctx) ? darkOf(base) : base;
     }
 

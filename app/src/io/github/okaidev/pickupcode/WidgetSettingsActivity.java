@@ -8,7 +8,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -28,7 +27,6 @@ public class WidgetSettingsActivity extends Activity {
     /** 预览的外框：主题/透明度变化时要换背景 */
     private LinearLayout previewBox;
     private TextView previewTitle;
-    private ImageView previewMark;
 
     /**
      * 挑颜色时的临时配色：只影响预览，不写盘。
@@ -717,7 +715,18 @@ public class WidgetSettingsActivity extends Activity {
         card.setPadding(dp(16), dp(12), dp(16), dp(14));
         settingsCard = card;
 
-        // 视觉系统使用固定品牌色，避免组件在负一屏出现逐行跳色。
+        // ---- 配色：点一下就地展开，不弹窗 ----
+        LinearLayout paletteHead = UiKit.row(this, P, R.drawable.ic_palette, "配色",
+                paletteSubText(), UiKit.chevron(this, P));
+        paletteValueText = findRowSubText(paletteHead);
+        paletteHead.setOnClickListener(v -> togglePalette());
+        card.addView(paletteHead);
+
+        paletteBox = new LinearLayout(this);
+        paletteBox.setOrientation(LinearLayout.VERTICAL);
+        paletteBox.setVisibility(View.GONE);
+        paletteBox.addView(buildPaletteChips());
+        card.addView(paletteBox);
 
         // ---- 组件背景色（原来是「主题」，放在透明度上面）----
         card.addView(UiKit.divider(this, P));
@@ -1018,8 +1027,17 @@ public class WidgetSettingsActivity extends Activity {
      * <p>和 {@code PickupWidgetProvider.rowColor} 同一套规则，区别只在于数据源。
      */
     private int previewRowColor(int index, int alpha) {
-        // The widget uses neutral codes. Accent is reserved for the summary and action.
-        return PickupWidgetProvider.fg(this, alpha);
+        String key = tempPalette != null ? tempPalette : WidgetPrefs.palette(this);
+        int custom = tempPalette != null && "custom".equals(tempPalette)
+                ? tempColor : WidgetPrefs.customColor(this);
+        int[] pal = PickupWidgetProvider.rampOf(key, custom);
+        int rgb;
+        if (pal == null) {
+            rgb = PickupWidgetProvider.isLightTheme(this) ? 0x1C1C1E : 0xFFFFFF;
+        } else {
+            rgb = pal[((index % pal.length) + pal.length) % pal.length];
+        }
+        return (alpha << 24) | (rgb & 0xFFFFFF);
     }
 
     private View buildPreviewDock(WidgetPlacement pl, boolean onDesktop,
@@ -1134,8 +1152,8 @@ public class WidgetSettingsActivity extends Activity {
         float k = cardW / realCardW;
         k = Math.max(0.2f, Math.min(1.4f, k));
 
-        // 圆角跟真实卡片一致（票据式设计使用 16dp）
-        final float corner = Math.max(4f, dp(16) * k);
+        // 圆角跟真实卡片一致（drawable 里是 20dp）
+        final float corner = Math.max(4f, dp(20) * k);
         android.widget.FrameLayout card = new android.widget.FrameLayout(this);
         card.setBackgroundResource(PickupWidgetProvider.backgroundRes(this));
         previewCard = card;   // 主题/透明度变了就地换背景，不用重建整页
@@ -1161,7 +1179,7 @@ public class WidgetSettingsActivity extends Activity {
         previewBox = content;
         previewScale = k;
         // 三条示例要能塞进卡片：按「可用高度 ÷ 3 行」反推行高比例
-        int rowAvail = cardH - padPx * 2 - (int) (dp(28) * k);   // 减去内边距和标题行
+        int rowAvail = cardH - padPx * 2 - (int) (dp(34) * k);   // 减去内边距和标题行
         float kRows = rowAvail > 0
                 ? rowAvail / (3f * dp(WidgetPrefs.ROW_DP)) : k;
         previewRowScale = Math.max(k * 0.6f, Math.min(k, kRows));
@@ -1169,30 +1187,13 @@ public class WidgetSettingsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        previewMark = new ImageView(this);
-        previewMark.setImageResource(PickupWidgetProvider.isLightTheme(this)
-                ? R.drawable.widget_mark_light : R.drawable.widget_mark_dark);
-        previewMark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(
-                (int) (dp(20) * k), (int) (dp(20) * k));
-        markLp.setMargins((int) (dp(1) * k), 0, (int) (dp(7) * k), 0);
-        row.addView(previewMark, markLp);
-
-        previewTitle = UiKit.text(this, "取件记录", 15f * k,
-                PickupWidgetProvider.fg(this, 0xFF));
-        previewTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        previewTitle = UiKit.text(this, "取件记录", 18f * k, 0xFFFFFFFF);
+        previewTitle.setTypeface(null, Typeface.BOLD);
         row.addView(previewTitle, new LinearLayout.LayoutParams(
-                0, (int) (dp(20) * k), 1f));
-        previewCount = UiKit.text(this, "", 11f * k,
-                PickupWidgetProvider.accentColor(this, 0xFF));
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        previewCount = UiKit.text(this, "", 12f * k, 0xB3FFFFFF);
         row.addView(previewCount);
-        content.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(28) * k)));
-
-        TextView divider = new TextView(this);
-        divider.setBackgroundColor(PickupWidgetProvider.fg(this, 0x1A));
-        content.addView(divider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) (dp(1) * k))));
+        content.addView(row);
 
         previewRows = new LinearLayout(this);
         previewRows.setOrientation(LinearLayout.VERTICAL);
@@ -1407,12 +1408,12 @@ public class WidgetSettingsActivity extends Activity {
                 picked ? "中通快递 · 已取" : "菜鸟驿站 · 1 号柜");
     }
 
-    /** 预览里加一行（可指定码、来源与地点） */
+    /** 预览里加一行（可指定码与地点） */
     private void addPreviewRow(int index, boolean picked, String codeText, String placeText) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        // 行高与真实布局保持一致，来源和地点各占一层，避免预览退化成单行文本。
+        // 行高与真实布局的下限一致（真实布局按权重均分，实际会略大于 40dp）。
         // v4.1.0：再乘预览缩放系数——预览比真实组件小时，行高和字号要同步缩，
         // 否则会出现「字小了、行没小」的错位。
         float k = previewRowScale;
@@ -1424,67 +1425,44 @@ public class WidgetSettingsActivity extends Activity {
         boolean showCode = WidgetPrefs.showCode(this);
         boolean showPlace = showCode && WidgetPrefs.showPlace(this);
 
-        int separator = placeText.indexOf(" · ");
-        String sourceText = separator > 0 ? placeText.substring(0, separator) : placeText;
-        String locationText = separator > 0 ? placeText.substring(separator + 3) : "";
-
-        LinearLayout detail = new LinearLayout(this);
-        detail.setOrientation(LinearLayout.VERTICAL);
-        detail.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(detail, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-
         // 已取的用与组件同一套「双横线」实现，避免预览和实际长得不一样
         CharSequence codeLabel = picked
                 ? PickupWidgetProvider.strikeText(codeText) : codeText;
         TextView code = UiKit.text(this, "", 17f * k,
                 previewRowColor(index, picked ? 0x99 : 0xFF));
-        code.setIncludeFontPadding(false);
-        code.setGravity(Gravity.CENTER_VERTICAL);
         code.setText(codeLabel);   // 保留 Html 的删除线 span
         code.setTypeface(Typeface.create("monospace", Typeface.BOLD));
         if (!showCode) code.setText("");
-        LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        codeLp.setMargins(dp(4), 0, 0, 0);
-        detail.addView(code, codeLp);
+        row.addView(code);
 
-        TextView source = UiKit.text(this, "", 10f * k,
-                previewRowColor(index, picked ? 0x80 : 0x99));
-        source.setText(picked ? PickupWidgetProvider.strikeText(sourceText) : sourceText);
-        source.setMaxLines(1);
-        source.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams sourceLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sourceLp.setMargins(dp(4), 0, 0, 0);
-        detail.addView(source, sourceLp);
-
-        TextView place = UiKit.text(this, "", 10f * k,
+        // 以前这里写死白色：浅色主题下地点直接看不见（真机上发现）
+        // v4.2.1：已取件的地点也要划掉——真实组件里就是「码 + 地址」整段划掉
+        // （PickupWidgetProvider 那边早就这么做了），预览只划了码，两边对不上。
+        TextView place = UiKit.text(this, "", 11f * k,
                 previewRowColor(index, picked ? 0x80 : 0xB3));
         place.setText(picked
-                ? PickupWidgetProvider.strikeText(locationText) : locationText);
+                ? PickupWidgetProvider.strikeText(placeText) : placeText);
         place.setMaxLines(1);
-        place.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams placeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        placeLp.setMargins(dp(4), 0, 0, 0);
-        detail.addView(place, placeLp);
+        LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        plp2.setMargins((int) (dp(10) * k), 0, (int) (dp(8) * k), 0);
+        row.addView(place, plp2);
 
-        TextView check = UiKit.text(this, "✓", 16f * k,
-                PickupWidgetProvider.accentColor(this, 0xFF));
+        TextView check = UiKit.text(this, "✓", 16f * k, 0xFFFFFFFF);
         check.setGravity(Gravity.CENTER);
-        check.setBackgroundResource(PickupWidgetProvider.isLightTheme(this)
-                ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark);
+        check.setBackgroundResource(R.drawable.widget_done_bg);
         if (picked) {
             // 已取的不再显示 ✓（小组件里也是这样）
             check.setVisibility(View.INVISIBLE);
         }
-        int box = Math.max(dp(16), (int) (dp(26) * k));
+        int box = Math.max(dp(16), (int) (dp(28) * k));
         row.addView(check, new LinearLayout.LayoutParams(box, box));
 
-        // 「显示取件地点」关掉时只隐藏地点层，来源仍然保留。
+        // 「显示取件地点」关掉时：地点列【保留占位】只清空文字——
+        // 与真实小组件一致（PickupWidgetProvider.build 里也是 setViewVisibility(VISIBLE)
+        // + setTextViewText("")）。若这里改成 GONE，右侧的 ✓ 会贴到取件码旁边。
         if (!showPlace) {
-            place.setVisibility(View.GONE);
+            place.setText("");
         }
     }
 
@@ -1584,13 +1562,9 @@ public class WidgetSettingsActivity extends Activity {
 
         // v4.1.0：背景是「抓下来的实景图」，不再由这里画底色，
         // 否则会把图片盖掉。文字色仍然按深浅主题走。
-        previewTitle.setTextColor(PickupWidgetProvider.fg(this, 0xFF));
-        if (previewMark != null) {
-            previewMark.setImageResource(PickupWidgetProvider.isLightTheme(this)
-                    ? R.drawable.widget_mark_light : R.drawable.widget_mark_dark);
-        }
-        previewCount.setTextColor(PickupWidgetProvider.accentColor(this, 0xFF));
-        previewTitle.setText(showAll ? "取件记录" : "取件码");
+        previewTitle.setTextColor(previewRowColor(0, 0xFF));
+        previewCount.setTextColor(previewRowColor(0, 0xB3));
+        previewTitle.setText(showAll ? "取件记录" : "待取件");
 
         previewRows.removeAllViews();
         // v4.0.2 第四轮：隐私模式（关掉「显示取件码」）与真实组件保持一致——
@@ -1598,8 +1572,8 @@ public class WidgetSettingsActivity extends Activity {
         if (!showCode) {
             previewCount.setText("");
             TextView sum = UiKit.text(this,
-                    showAll ? "2 件待取 · 1 件已取" : "2 件待取",
-                    16f * previewScale, PickupWidgetProvider.fg(this, 0xFF));
+                    showAll ? "2 个待取 · 1 个已取" : "2 个待取",
+                    16f * previewScale, previewRowColor(0, 0xFF));
             sum.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1618,19 +1592,16 @@ public class WidgetSettingsActivity extends Activity {
             // 全部信息模式：已取的也画出来（划掉 + 变灰 + 无 ✓）
             addPreviewRow(shown++, true, "09-8-7654", "中通快递 · 已取");
         }
-        previewCount.setText(showAll ? "2 件待取 · 1 件已取" : "2 件待取");
+        previewCount.setText(showAll ? "2 待取 · 1 已取" : "2 个待取");
         // 字号缩放（预览里的行是新建的，所以要在这里统一设）
         for (int i = 0; i < previewRows.getChildCount(); i++) {
             View row = previewRows.getChildAt(i);
             if (!(row instanceof LinearLayout)) continue;
             LinearLayout r = (LinearLayout) row;
-            LinearLayout detail = (LinearLayout) r.getChildAt(0);
-            TextView c = (TextView) detail.getChildAt(0);
-            TextView source = (TextView) detail.getChildAt(1);
-            TextView p = (TextView) detail.getChildAt(2);
+            TextView c = (TextView) r.getChildAt(0);
+            TextView p = (TextView) r.getChildAt(1);
             c.setTextSize(17f * scale * previewRowScale);
-            source.setTextSize(10f * scale * previewRowScale);
-            p.setTextSize(10f * scale * previewRowScale);
+            p.setTextSize(11f * scale * previewRowScale);
         }
     }
 

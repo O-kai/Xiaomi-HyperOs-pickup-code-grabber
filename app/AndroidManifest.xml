@@ -113,6 +113,12 @@
             android:exported="false"
             android:theme="@style/AppTheme.NoActionBar" />
 
+        <!-- 负一屏 MIUI 小组件外观设置（独立偏好） -->
+        <activity
+            android:name=".MiuiWidgetSettingsActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme.NoActionBar" />
+
         <!-- v4.1.0：一次性的背景抓取页。全屏透明，截完立即关闭，用户只看到闪一下。 -->
         <activity
             android:name=".BackdropCaptureActivity"
@@ -155,19 +161,29 @@
             android:taskAffinity=""
             android:theme="@style/AppTheme.Transparent" />
 
-        <!-- 4.0 桌面小组件 -->
+        <!-- 4.0 桌面小组件（标准 Android AppWidget：可自由缩放 + 配色） -->
         <receiver
             android:name=".PickupWidgetProvider"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <!-- 小米桌面和负一屏的专属刷新入口。 -->
-                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pickup_widget_info" />
-            <!-- 小米负一屏只收录声明为 MIUI Widget 的 AppWidget。 -->
+        </receiver>
+
+        <!-- 负一屏小组件（MIUI Widget 标识：供 HyperOS 负一屏收录） -->
+        <receiver
+            android:name=".MiuiPickupWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_miui_info" />
             <meta-data
                 android:name="miuiWidget"
                 android:value="true" />
@@ -182,6 +198,15 @@
         -->
         <receiver
             android:name=".PickupWidgetProvider$WidgetActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.okaidev.pickupcode.widget.COPY" />
+                <action android:name="io.github.okaidev.pickupcode.widget.DONE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".MiuiPickupWidgetProvider$WidgetActionReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="io.github.okaidev.pickupcode.widget.COPY" />
