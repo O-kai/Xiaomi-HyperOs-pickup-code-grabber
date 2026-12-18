@@ -32,7 +32,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:gravity="top|start"
+            android:gravity="center_vertical|start"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
