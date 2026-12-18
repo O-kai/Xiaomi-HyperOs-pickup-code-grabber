@@ -892,11 +892,12 @@ public class LauncherActivity extends Activity {
             upgraded = pi.lastUpdateTime - pi.firstInstallTime > 60_000L;
             lastUpdateTime = pi.lastUpdateTime;
         } catch (Throwable ignored) { }
-        // v4.2.1 分级提醒，v4.3.1 简化为「只看本版本要不要重启」：
+        // v4.4.x 起按「hook 纪元」判定（RebootNotice.HOOK_EPOCH_CODE）：
         //   · 已重启（开机晚于安装）→ 不显示，并清掉 dismissed；
-        //   · 本版改了系统进程代码（RebootNotice.NEEDS_REBOOT）→ 显示，
+        //   · 从 hook 比当前旧的版本升上来（seenCode < HOOK_EPOCH_CODE）→ 显示，
         //     且点叉后仍会提醒，直到用户真的重启（hook 跑在系统进程，不重启不生效）；
-        //   · 本版只改 UI / 规则、或首次安装 → 见 RebootNotice.shouldNotify()。
+        //   · 同一 hook 纪元内升级（如 440 → 441 只改 App 内代码）→ 不提示；
+        //   · 首次安装（seenCode == 0）→ 一律提示。见 RebootNotice.shouldNotify()。
         // 判定逻辑和文档见 docs/REBOOT-NOTICE.md。
         if (systemHookFresh(lastUpdateTime)) {
             sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)

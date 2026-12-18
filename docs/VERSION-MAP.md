@@ -175,7 +175,9 @@ VERSION_CODE=402
 
 ### 发布步骤
 
-1. 结算版本号 → 改上面 6 处 → `bash tools/run_all_tests.sh` 必须全绿
+1. 结算版本号 → 改上面 6 处 → `bash tools/run_all_tests.sh` 必须全绿；并按
+   `docs/REBOOT-NOTICE.md` 判断这版改没改系统进程代码（改了就把
+   `RebootNotice.HOOK_EPOCH_CODE` 设为本版 versionCode，没改保持原值）
 2. 构建正式包 → 自己装一台验收（确认 `DEBUGGABLE` 为 0）
 3. 重拍受影响的截图（首页底部印着版本号，版本变了必须重拍）
 4. 合并 `release/4.0` → `main` → push

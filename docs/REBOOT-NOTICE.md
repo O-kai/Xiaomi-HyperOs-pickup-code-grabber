@@ -6,24 +6,32 @@
 
 ## 一、判定只有一条
 
-> **这一版本身改没改「系统进程代码」？**
+> **从你上次跑的版本（seenCode）升到当前版本，中间有没有跨过「改了系统进程代码」的版本？**
 
-改了 → 装完必须重启才生效 → 提示。
-没改 → 不提示，用更新弹窗说明即可。
+跨过 → 系统进程里还是旧 hook，必须重启才生效 → 提示。
+没跨过（同一 hook 纪元内只改了 App 内代码）→ 不提示，用更新弹窗说明即可。
 
 ```java
 // app/src/io/github/okaidev/pickupcode/RebootNotice.java
-public static final boolean NEEDS_REBOOT = true;    // 4.3.1：改了 NotiHook（system_server）
+/** 最近一次改了系统进程代码的版本码（hook 纪元）。4.4.0(440)：Flyme 抓取 + 通知钩子自检 */
+public static final int HOOK_EPOCH_CODE = 440;
 ```
 
 判定函数：
 
 ```java
 public static boolean shouldNotify(int seenCode) {
-    if (seenCode == 0) return true;   // 首次安装一律提示
-    return NEEDS_REBOOT;              // 之后只看本版本
+    if (seenCode == 0) return true;        // 首次安装 / 没记录过版本：一律提示
+    return seenCode < HOOK_EPOCH_CODE;     // 只有跨过 hook 改动的那一版升上来才提示
 }
 ```
+
+例：`4.4.0(440) → 4.4.0.dev / 4.4.1(441)` 只改 App 进程内的写入后端与界面，
+纪元保持 440，`shouldNotify(440)` = false → **不弹重启提示**；从 `4.3.0(430)` 升到 441
+仍跨过 440，`shouldNotify(430)` = true → 照常提示。
+
+`NEEDS_REBOOT` 仍保留，但改为推导值 `HOOK_EPOCH_CODE == ReleaseNotes.CURRENT_CODE`
+（表示「本版就是改了 hook 的那一版」），不再手写 true/false。
 
 **为什么首次安装除外**：LSPosed 只在进程启动时注入，刚装完不重启什么都抓不到，
 用户会以为「装完就能用」。
@@ -52,12 +60,14 @@ git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/Xpo
     app/src/io/github/okaidev/pickupcode/NotiHook.java
 ```
 
-- **有输出** → 改过 hook → `NEEDS_REBOOT = true`
-- **没输出** → 没改 → `NEEDS_REBOOT = false`
+- **有输出** → 改过系统进程代码 → 把 `HOOK_EPOCH_CODE` 改成**这一版的 versionCode**
+  （如 4.5.0/450 改了 hook → `HOOK_EPOCH_CODE = 450`）
+- **没输出** → 没改 → `HOOK_EPOCH_CODE` 保持不变（同纪元内的补丁版不弹重启提示）
 
-> 4.3.1 原本是 `false`（只改小组件引导），合入魅族轮的通知钩子自检后
-> `NotiHook.java` 有改动，又改回 `true`。判断只看「这段代码在不在 system_server 里跑」，
-> 不看「这版主要是 UI 还是功能」。
+> 4.4.0(440) 改了 system_server 侧的通知自检与 Flyme 抓取 → `HOOK_EPOCH_CODE = 440`；
+> 4.4.1(441)（PR #25：努比亚/Obsidian 写入后端修复）没改 hook → 纪元仍 440，
+> 从 4.4.0 升上来不提示重启，从更早的版本升上来仍会提示。
+> 判断只看「这段代码在不在 system_server 里跑」，不看「这版主要是 UI 还是功能」。
 
 体检里的「通知钩子」那一项会顺带做同一件事的运行时判定：包是这次开机之后装的，
 就直接提示「system_server 里跑的还是旧代码，重启后再体检」。两者结论一致，
@@ -67,9 +77,9 @@ git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/Xpo
 
 | 场景 | 结果 | 说明 |
 |---|---|---|
-| 首次安装 | **提示** | LSPosed 要重启才注入 |
-| 升级，本版改了 hook | **提示**，点叉后仍会提醒直到重启 | 不重启功能不生效 |
-| 升级，本版没改 hook | 不提示 | 用更新弹窗说明即可 |
+| 首次安装 / seenCode=0 | **提示** | LSPosed 要重启才注入 |
+| 升级，跨过 hook 纪元（seenCode < HOOK_EPOCH_CODE） | **提示**，点叉后仍会提醒直到重启 | 不重启功能不生效 |
+| 升级，同一 hook 纪元内（seenCode ≥ HOOK_EPOCH_CODE） | 不提示 | 只改了 App 内代码（如 440→441） |
 | 已重启过（开机晚于安装） | 不提示，并清掉 dismissed | 已经生效了 |
 
 ## 四、校验步骤（每次发版必做）
@@ -84,8 +94,11 @@ git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/Xpo
 bash tools/run_all_tests.sh
 ```
 
-`FeatureTest.rebootNoticeTests()` 会断言 `NEEDS_REBOOT` 的当前值——
-如果这版改了 hook 却忘了改常量，这条测试会直接挂掉，**拦住发版**。
+`FeatureTest.rebootNoticeTests()` 会断言当前行为：`shouldNotify(0)` 与
+`shouldNotify(HOOK_EPOCH_CODE - 1)` 为 true、`shouldNotify(HOOK_EPOCH_CODE)` 为 false、
+当前 `NEEDS_REBOOT` 为 false。
+以后哪版改了 hook、把 `HOOK_EPOCH_CODE` 抬到本版 versionCode 时，
+要把测试里「当前 4.4.x 补丁不跨 hook 纪元」那条期望一并改过来（测试会提醒你）。
 
 ### 3. 真机验证
 

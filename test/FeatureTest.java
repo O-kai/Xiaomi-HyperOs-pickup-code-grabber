@@ -233,19 +233,22 @@ public class FeatureTest {
                 == RuleIntegrity.APPLY_REMOTE, "");
     }
 
-    // ============ v4.3.1 重启提示判定（只看「本版本要不要重启」） ============
+    // ============ v4.4.x 重启提示判定（按 hook 纪元：只有跨过改 hook 的版本才提示） ============
     // 这条判断错了：用户要么白重启（烦），要么漏重启（新功能不生效以为坏了）。
     static void rebootNoticeTests() {
         // 首次安装 / 没记过版本 → 一定要提示（LSPosed 只在进程启动注入）
         check("首次安装要提示", RebootNotice.shouldNotify(0), "");
 
-        // 之后只看 NEEDS_REBOOT：本版不改 hook 就不提示
-        check("本版不改 hook 时不提示（无论从哪升上来）",
-                RebootNotice.shouldNotify(430) == RebootNotice.NEEDS_REBOOT, "");
-        check("旧版本升上来同样按本版判定",
-                RebootNotice.shouldNotify(406) == RebootNotice.NEEDS_REBOOT, "");
+        // 跨过 hook 纪元（从 epoch 之前的老版本升上来）→ 提示
+        check("从 hook 纪元之前升上来要提示",
+                RebootNotice.shouldNotify(RebootNotice.HOOK_EPOCH_CODE - 1), "");
 
-        // 当前 4.3.1 改了 NotiHook（system_server 里跑），断言明确值——改错了这里会炸
-        check("4.3.1 需要重启", RebootNotice.NEEDS_REBOOT, "改了通知钩子（system_server）");
+        // 同一 hook 纪元内升级（4.4.0(440) → 4.4.0.dev / 4.4.1(441)）→ 不提示
+        check("同一 hook 纪元内升级不提示",
+                !RebootNotice.shouldNotify(RebootNotice.HOOK_EPOCH_CODE), "");
+
+        // 当前 4.4.x 修补（441）没改系统进程代码，断言明确值——改错了这里会炸
+        check("当前 4.4.x 补丁不跨 hook 纪元（NEEDS_REBOOT=false）",
+                !RebootNotice.NEEDS_REBOOT, "441 只改 App 内写入后端与界面");
     }
 }
