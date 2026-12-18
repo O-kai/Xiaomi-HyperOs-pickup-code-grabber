@@ -776,11 +776,11 @@ public final class UiKit {
         return bar;
     }
 
-    /** 底栏在页面里的位置：平面 60dp 导航区，保留系统手势条安全距离。 */
+    /** 底栏在页面里的位置：平面 60dp 导航区，直接贴住内容区底边。 */
     public static LinearLayout.LayoutParams tabbarLp(Context ctx) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 60));
-        lp.setMargins(0, 0, 0, dp(ctx, 18));
+        lp.setMargins(0, 0, 0, 0);
         return lp;
     }
 

@@ -29,7 +29,7 @@ import java.util.List;
 /**
  * 主界面（v4.0.0 视觉重构，按 prototype/index.html 落地）
  *
- * 结构：固定头部（标题 + 版本副标题）+ 内容区 + 悬浮磨砂底栏（首页 / 应用 / 规则 / 设置）。
+ * 结构：固定头部（标题 + 版本副标题）+ 内容区 + 贴底导航（首页 / 应用 / 规则 / 设置）。
  *  - 首页：状态卡（体检结论）→ 双统计卡 → 项目版本信息 → 是否有新版本 → 反馈入口
  *  - 应用：通知来源 6 个 App（官方图标）+ 自定义来源 + 写入目标 / 环境适配下拉
  *  - 规则：官方规则集 / 我的规则 / 黑名单（可展开编辑）/ 工具（链路测试、错题本、排查、诊断）
@@ -324,8 +324,7 @@ public class LauncherActivity extends Activity {
         header.setOnClickListener(verEntry);
         page.addView(header);
 
-        // v4.0.3：底栏改为【悬浮在内容之上】——用 FrameLayout 叠加，内容从底栏下方滚过。
-        // 之前把底栏当作内容区下方的独立一行，导致内容被压短、底栏上方多出一条空白。
+        // 底栏固定在内容区底部，内容通过底部安全留白避开导航。
         contentArea = new FrameLayout(this);
         contentHost = new LinearLayout(this);
         contentHost.setOrientation(LinearLayout.VERTICAL);
@@ -4214,7 +4213,7 @@ public class LauncherActivity extends Activity {
     }
 
     /**
-     * 滚动区底部留白：底栏是悬浮的，底下必须留出足够空间，
+     * 滚动区底部留白：底栏覆盖内容区底部，必须留出足够空间，
      * 否则最后一张卡会被底栏压住（1.0x 时 148dp 就够）。
      *
      * <p>系统字体放大后（老人常用 1.3x / 1.5x），底栏高度与文字行数都会变长，
