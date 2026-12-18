@@ -53,6 +53,29 @@ public class V401Test {
                 AppVersion.dotted(null) != null && !AppVersion.dotted(null).isEmpty(),
                 String.valueOf(AppVersion.dotted(null)));
 
+        // ---- 开发期 .dev 后缀：保留显示；历史后缀照旧剥掉（v4.4.x） ----
+        check("开发档 4.4.0.dev 保留后缀",
+                "4.4.0.dev".equals(AppVersion.stripSuffix("4.4.0.dev")),
+                String.valueOf(AppVersion.stripSuffix("4.4.0.dev")));
+        check("开发档后缀大小写归一（4.4.0.DEV）",
+                "4.4.0.dev".equals(AppVersion.stripSuffix("4.4.0.DEV")),
+                String.valueOf(AppVersion.stripSuffix("4.4.0.DEV")));
+        check("历史后缀 -rc2 仍剥掉",
+                "4.0.0".equals(AppVersion.stripSuffix("4.0.0-rc2")),
+                String.valueOf(AppVersion.stripSuffix("4.0.0-rc2")));
+        check("普通版本号不变",
+                "4.4.0".equals(AppVersion.stripSuffix("4.4.0")),
+                String.valueOf(AppVersion.stripSuffix("4.4.0")));
+        check("比较：4.4.0.dev 与 4.4.0 同基版本（视为相等）",
+                AppVersion.compare("4.4.0.dev", "4.4.0") == 0,
+                String.valueOf(AppVersion.compare("4.4.0.dev", "4.4.0")));
+        check("比较：4.4.0.dev < 4.4.1（可提示新修复版）",
+                AppVersion.compare("4.4.0.dev", "4.4.1") < 0,
+                String.valueOf(AppVersion.compare("4.4.0.dev", "4.4.1")));
+        check("比较：4.4.0.dev > 4.3.0",
+                AppVersion.compare("4.4.0.dev", "4.3.0") > 0,
+                String.valueOf(AppVersion.compare("4.4.0.dev", "4.3.0")));
+
         // ---- 构建类型 / 构建时间：无 Context 时不能抛，要给可用兜底 ----
         // 这两项是「同版本号区分哪一次构建」的唯一线索，坏了用户就分不清装的是哪个包。
         check("无 Context 时构建类型兜底为正式版",

@@ -37,7 +37,7 @@ public final class AppVersion {
     private static final String FALLBACK = "4.0.3";
 
     /**
-     * 点分版本号，如 {@code 4.0.2}。
+     * 点分版本号，如 {@code 4.0.2}；开发档保留 {@code .dev}（如 {@code 4.4.0.dev}）。
      *
      * <p>取自 PackageManager 的 versionName——那正是构建时 version.properties 里的
      * VERSION_NAME，是全项目唯一事实源（构建脚本已禁止 manifest 写死版本号）。
@@ -96,9 +96,15 @@ public final class AppVersion {
         }
     }
 
-    /** 构建类型标签：{@code 正式版} / {@code debug 版} */
+    /**
+     * 构建类型标签：{@code 正式版} / {@code 开发版} / {@code debug 版}。
+     *
+     * <p>开发档（versionName 带 {@code .dev}，见 VERSION-MAP 开发期规范）显示「开发版」，
+     * 界面上一眼能和已发布版分开；可调试包仍优先显示「debug 版」。
+     */
     public static String buildLabel(Context ctx) {
-        return isDebug(ctx) ? "debug 版" : "正式版";
+        if (isDebug(ctx)) return "debug 版";
+        return dotted(ctx).endsWith(".dev") ? "开发版" : "正式版";
     }
 
     /**
@@ -158,9 +164,14 @@ public final class AppVersion {
     }
 
     /**
-     * 去掉版本号里的历史后缀（{@code -internal} / {@code -rc2}）。
+     * 规范化版本名：取点分数字部分；开发期的 {@code .dev} 后缀保留，历史后缀照旧剥掉。
      *
-     * <p>只取点分数字部分：{@code "4.0.0-rc2" → "4.0.0"}。
+     * <p>历史后缀（{@code -internal} / {@code -rc2}）只出现在旧包里：
+     * {@code "4.0.0-rc2" → "4.0.0"}。
+     * 开发档 {@code "4.4.0.dev"} 保留为 {@code "4.4.0.dev"}（统一小写）——
+     * 首页、关于模块、版本信息、重启提示条、诊断报告都走这里，能一眼和已发布版分开。
+     * 版本比较不受影响：{@link #compare} 把 {@code dev} 段按 0 处理，
+     * {@code 4.4.0.dev} 与 {@code 4.4.0} 视为同基版本。
      */
     public static String stripSuffix(String v) {
         if (v == null) return FALLBACK;
@@ -168,6 +179,12 @@ public final class AppVersion {
         if (s.isEmpty()) return FALLBACK;
         // 尾部多余的点先清掉
         while (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        // 开发期标记：只认结尾的 .dev，大小写归一（4.4.0.DEV → 4.4.0.dev）
+        boolean dev = false;
+        if (s.length() > 4 && s.regionMatches(true, s.length() - 4, ".dev", 0, 4)) {
+            dev = true;
+            s = s.substring(0, s.length() - 4);
+        }
         int cut = s.length();
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
@@ -176,7 +193,8 @@ public final class AppVersion {
         }
         String head = s.substring(0, cut);
         while (head.endsWith(".")) head = head.substring(0, head.length() - 1);
-        return head.isEmpty() ? FALLBACK : head;
+        if (head.isEmpty()) return FALLBACK;
+        return dev ? head + ".dev" : head;
     }
 
     /** 按点分段拆分；null 视为空 */
