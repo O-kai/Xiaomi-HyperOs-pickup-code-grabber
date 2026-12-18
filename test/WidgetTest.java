@@ -72,7 +72,7 @@ public class WidgetTest {
                 WidgetPrefs.rowsForHeight(800, 333, MAX) > 2,
                 String.valueOf(WidgetPrefs.rowsForHeight(800, 333, MAX)));
 
-        // v4.0.2 第八轮：行高固定 36dp（常量 ROW_DP），不再按权重均分。
+        // 行高固定为常量 ROW_DP，不再按权重均分。
         //
         // 用户原话：「正常的每条内容显示就应该占据它正常的空间，然后一个一个排下来」
         // 「我待取的件只有两件，但是我把尺寸调得比较大，那就让它下面空白着就行了。

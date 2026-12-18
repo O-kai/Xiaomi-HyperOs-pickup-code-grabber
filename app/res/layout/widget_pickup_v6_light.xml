@@ -54,14 +54,12 @@
     <LinearLayout
         android:id="@+id/widget_list"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
         android:orientation="vertical">
         <TextView
             android:id="@+id/widget_empty"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="44dp"
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="暂无待取件\n收到通知后会自动出现"
@@ -71,7 +69,7 @@
         <LinearLayout
             android:id="@+id/widget_row_1"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -119,7 +117,7 @@
             <TextView
                 android:id="@+id/widget_place_1"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -130,7 +128,7 @@
         <LinearLayout
             android:id="@+id/widget_row_2"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -178,7 +176,7 @@
             <TextView
                 android:id="@+id/widget_place_2"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -189,7 +187,7 @@
         <LinearLayout
             android:id="@+id/widget_row_3"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -237,7 +235,7 @@
             <TextView
                 android:id="@+id/widget_place_3"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -248,7 +246,7 @@
         <LinearLayout
             android:id="@+id/widget_row_4"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -296,7 +294,7 @@
             <TextView
                 android:id="@+id/widget_place_4"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -307,7 +305,7 @@
         <LinearLayout
             android:id="@+id/widget_row_5"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -355,7 +353,7 @@
             <TextView
                 android:id="@+id/widget_place_5"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -366,7 +364,7 @@
         <LinearLayout
             android:id="@+id/widget_row_6"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -414,7 +412,7 @@
             <TextView
                 android:id="@+id/widget_place_6"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -425,7 +423,7 @@
         <LinearLayout
             android:id="@+id/widget_row_7"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -473,7 +471,7 @@
             <TextView
                 android:id="@+id/widget_place_7"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -484,7 +482,7 @@
         <LinearLayout
             android:id="@+id/widget_row_8"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -532,7 +530,7 @@
             <TextView
                 android:id="@+id/widget_place_8"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -543,7 +541,7 @@
         <LinearLayout
             android:id="@+id/widget_row_9"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -591,7 +589,7 @@
             <TextView
                 android:id="@+id/widget_place_9"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -602,7 +600,7 @@
         <LinearLayout
             android:id="@+id/widget_row_10"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -650,7 +648,7 @@
             <TextView
                 android:id="@+id/widget_place_10"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -661,7 +659,7 @@
         <LinearLayout
             android:id="@+id/widget_row_11"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -709,7 +707,7 @@
             <TextView
                 android:id="@+id/widget_place_11"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
@@ -720,7 +718,7 @@
         <LinearLayout
             android:id="@+id/widget_row_12"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="44dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -768,7 +766,7 @@
             <TextView
                 android:id="@+id/widget_place_12"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
+                android:layout_height="0dp"
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"

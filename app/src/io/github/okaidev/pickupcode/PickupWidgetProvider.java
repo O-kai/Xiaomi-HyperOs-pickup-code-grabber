@@ -60,7 +60,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static final long SHIFT_SETTLE_DELAY = 90L;
 
     /** 每行的固定高度（dp）。与布局里的 minHeight 保持一致，用于补位动画的位移量。 */
-    static final float ROW_HEIGHT_DP = 52f;
+    static final float ROW_HEIGHT_DP = 44f;
 
     /** 布局里的最大行数。组件拉到最大时按高度取用。 */
     static final int MAX_ROWS = 12;
@@ -676,20 +676,21 @@ public class PickupWidgetProvider extends AppWidgetProvider {
 
             String sourceText = record.source == null || record.source.trim().isEmpty()
                     ? "取件记录" : record.source.trim();
+            String placeText = record.place == null || record.place.trim().isEmpty()
+                    ? "—" : record.place.trim();
+            // 一条记录只保留两层：取件码，以及「来源 · 地点」辅助确认。
+            String detailText = sourceText;
+            if (showPlace && !"—".equals(placeText)) {
+                detailText = sourceText + " · " + placeText;
+            }
             rv.setViewVisibility(SOURCE_IDS[i], View.VISIBLE);
-            rv.setTextViewText(SOURCE_IDS[i], strike ? strikeText(sourceText) : sourceText);
+            rv.setTextViewText(SOURCE_IDS[i], strike ? strikeText(detailText) : detailText);
             rv.setTextViewTextSize(SOURCE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 10f * scale);
             rv.setTextColor(SOURCE_IDS[i], showAll && !pending
                     ? fg(context, 0x66) : fg(context, 0x99));
 
-            // 地点是来源下面的第二层信息，关闭时可以安全隐藏，不会挤压右侧动作。
-            String placeText = record.place == null || record.place.trim().isEmpty()
-                    ? "—" : record.place.trim();
-            rv.setViewVisibility(PLACE_IDS[i], showPlace ? View.VISIBLE : View.GONE);
-            rv.setTextViewText(PLACE_IDS[i], strike ? strikeText(placeText) : placeText);
-            rv.setTextViewTextSize(PLACE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 10f * scale);
-            rv.setTextColor(PLACE_IDS[i], showAll && !pending
-                    ? fg(context, 0x66) : fg(context, 0xB3));
+            // 保留地点控件 ID 以兼容旧布局，但地点已经合并到来源行。
+            rv.setViewVisibility(PLACE_IDS[i], View.GONE);
 
             // 补位动画：刚顶上来的行先落在「下移一格 + 半透明」，再归位。
             // 位移加在整行上（不是只加在文字上），这样取件码、地点、打勾一起动。
@@ -765,7 +766,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     /**
      * 组件的尺寸与行数。
      *
-     * <p>v4.0.2 第八轮：行高固定 36dp（与布局 v3 一致），
+     * <p>行高固定 44dp（与当前布局一致），
      * 补位动画的位移量也按这个固定值算，不会错位。
      *
      * @return {行数, 组件高度dp, 行高dp}
