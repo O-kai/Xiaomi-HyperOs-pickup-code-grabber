@@ -60,7 +60,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static final long SHIFT_SETTLE_DELAY = 90L;
 
     /** 每行的固定高度（dp）。与布局里的 minHeight 保持一致，用于补位动画的位移量。 */
-    static final float ROW_HEIGHT_DP = 44f;
+    static final float ROW_HEIGHT_DP = 48f;
 
     /** 布局里的最大行数。组件拉到最大时按高度取用。 */
     static final int MAX_ROWS = 12;
@@ -766,7 +766,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     /**
      * 组件的尺寸与行数。
      *
-     * <p>行高固定 44dp（与当前布局一致），
+     * <p>行高固定 48dp（与当前布局一致），
      * 补位动画的位移量也按这个固定值算，不会错位。
      *
      * @return {行数, 组件高度dp, 行高dp}

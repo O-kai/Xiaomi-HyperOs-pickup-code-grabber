@@ -59,7 +59,7 @@
         <TextView
             android:id="@+id/widget_empty"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="暂无待取件\n收到通知后会自动出现"
@@ -69,7 +69,7 @@
         <LinearLayout
             android:id="@+id/widget_row_1"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -128,7 +128,7 @@
         <LinearLayout
             android:id="@+id/widget_row_2"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -187,7 +187,7 @@
         <LinearLayout
             android:id="@+id/widget_row_3"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -246,7 +246,7 @@
         <LinearLayout
             android:id="@+id/widget_row_4"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -305,7 +305,7 @@
         <LinearLayout
             android:id="@+id/widget_row_5"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -364,7 +364,7 @@
         <LinearLayout
             android:id="@+id/widget_row_6"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -423,7 +423,7 @@
         <LinearLayout
             android:id="@+id/widget_row_7"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -482,7 +482,7 @@
         <LinearLayout
             android:id="@+id/widget_row_8"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -541,7 +541,7 @@
         <LinearLayout
             android:id="@+id/widget_row_9"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -600,7 +600,7 @@
         <LinearLayout
             android:id="@+id/widget_row_10"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -659,7 +659,7 @@
         <LinearLayout
             android:id="@+id/widget_row_11"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
@@ -718,7 +718,7 @@
         <LinearLayout
             android:id="@+id/widget_row_12"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:orientation="vertical"
             android:paddingTop="2dp"
             android:paddingBottom="2dp">
