@@ -80,7 +80,7 @@ if os.path.isfile(_vp):
             _vcode = _line.split("=", 1)[1].strip()
 _rn_src = open(_rn, encoding="utf-8").read() if os.path.isfile(_rn) else ""
 _m_code = re.search(r"CURRENT_CODE\s*=\s*(\d+)", _rn_src)
-_m_ver = re.search(r'CURRENT_VERSION\s*=\s*"V?([\d.]+)"', _rn_src)
+_m_ver = re.search(r'CURRENT_VERSION\s*=\s*"V?([0-9A-Za-z.\-]+)"', _rn_src)
 check("version.properties 可读（VERSION_NAME / VERSION_CODE 都在）",
       bool(_vname) and bool(_vcode), "缺字段：%s" % _vp)
 check("ReleaseNotes 可读（CURRENT_CODE / CURRENT_VERSION 都在）",

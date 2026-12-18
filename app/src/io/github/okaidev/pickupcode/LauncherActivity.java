@@ -3062,8 +3062,8 @@ public class LauncherActivity extends Activity {
                 "确认 Flyme 沿用 AOSP 类名、短信与通知无需新增 Hook；"
                         + "待办后端按「没有样本就不猜」处理，只写内部记录");
         addCredit(list, 9, "zxcdeyouxiang", "nubia 系统 / Obsidian 适配",
-                "PR #24：新增努比亚记事本与 Obsidian 两个可选写入后端，"
-                        + "含同柜聚合、完成态与清理规则");
+                "PR #24 / #25：新增努比亚记事本与 Obsidian 写入后端，"
+                        + "并修复 Shell、XML 属主与分组判重问题");
         addCredit(list, 10, "279***865", "vivo / iQOO 系统适配",
                 "多次用 vivo 真机远程协助调试，打通系统待办适配的关键问题");
 

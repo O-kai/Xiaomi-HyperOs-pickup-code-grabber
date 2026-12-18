@@ -17,6 +17,17 @@
 4.0.3 ·
 4.0.2（2026-10-31）· 4.0.1（2026-10-31）· 4.0.0（2026-10-30）· 3.1.1（2026-10-17）· 3.1.0（2026-10-04）
 
+## [未发布]
+
+### 努比亚记事本与 Obsidian 修复（PR #25，作者 zxcdeyouxiang）
+
+- Shell 尾分号剥离（`runSu` / `runShell` / `runShellForNubia` / `runShellDetailed`），修复 `sh` 语法错误。
+- 努比亚正文 XML 改用应用属主原子写（tmp + chown + chmod 600 + mv）；`setAttr` 用 `quoteReplacement`；
+  `fillBlankInXml` 跳过已完成 item；`hasOpenItemForCode` 改为单个 item 判定；清理读 XML 加锁。
+- Obsidian：剥离 `- [ ] ` 前缀、分组/判重跳过已完成项、`purgeDone` 识别 `[X]`、`dailyFileName()` 统一。
+- 界面：保存努比亚配置后刷新界面；`com.android.messaging` 等作用域显示中文名。
+- 测试：`NubiaXmlTest` 84 项、`ObsidianTextTest` 111 项、结构检查新增断言；全量回归通过。
+
 ## [4.4.0] - 2026-12-10 · 三系统适配（vivo / 努比亚 / 魅族）
 
 一次补上三个系统。规则集保持 **v14**，`minAppVersionCode` 不动（405）。

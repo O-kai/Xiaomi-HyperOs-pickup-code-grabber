@@ -160,3 +160,12 @@ bash tools/run_all_tests.sh
 - `docs/17-coloros-adaptation.md` / `18-honor-adaptation.md` / `19-flyme-adaptation.md` —— 其它 ROM
 - `docs/ROM-TODO-PROBE.md` —— 未知 ROM 的标记法取证（vivo 场景用）
 - `docs/REBOOT-NOTICE.md` —— 什么时候需要重启（本文件不涉及 hook 改动）
+
+
+---
+
+### PR #25 后续修复（2026-12-18，开发中）
+
+- Shell 尾分号剥离；努比亚 XML 写回改应用属主原子写（tmp + chown + chmod 600 + mv）；
+  `setAttr` 支持 `$`/`\`；补全与判重改为单个 `<item>`；清理读 XML 加锁。
+- Obsidian：分组剥离 TODO 前缀不写双复选框；分组/判重跳过已完成项；清理识别 `[X]`；每日笔记文件名统一。
