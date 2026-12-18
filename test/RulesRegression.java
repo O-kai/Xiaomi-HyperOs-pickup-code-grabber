@@ -216,6 +216,45 @@ public class RulesRegression {
                 + "    private Notifier() { }\n"
                 + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
+        // 测试替身（v4.4.x / PR #21）：Diagnostics / Repair 引用了框架服务与背屏/桌面 UI 类。
+        // 真实实现依赖 libxposed service、Room 与 R，离线只有 android.jar 编译不过；
+        // 规则回归只关心提取与 SQL/文本生成，这里给最小替身（空实现 / 常量）。
+        Files.write(tmp.resolve("FrameworkClient.java"), (
+                "package io.github.okaidev.pickupcode;\n"
+                + "import java.util.ArrayList;\n"
+                + "import java.util.List;\n"
+                + "final class FrameworkClient {\n"
+                + "    static boolean connected() { return false; }\n"
+                + "    static void configurationChanged() { }\n"
+                + "    static String description() { return \"\"; }\n"
+                + "    static List<String> scope() { return new ArrayList<>(); }\n"
+                + "    private FrameworkClient() { }\n"
+                + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Files.write(tmp.resolve("RearScreen.java"), (
+                "package io.github.okaidev.pickupcode;\n"
+                + "import android.content.Context;\n"
+                + "final class RearScreen {\n"
+                + "    static boolean available(Context ctx) { return false; }\n"
+                + "    private RearScreen() { }\n"
+                + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Files.write(tmp.resolve("RearHostHook.java"), (
+                "package io.github.okaidev.pickupcode;\n"
+                + "final class RearHostHook {\n"
+                + "    static final String HOST = \"com.xiaomi.subscreencenter\";\n"
+                + "    private RearHostHook() { }\n"
+                + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // 替身（v4.4.x / PR #21）：ProcessSync 改为引用 TodoProvider.APP_PARCEL_PREF，
+        // 会把 TodoProvider → PickupRepository → Room 整链拖进规则回归的离线编译。
+        Files.write(tmp.resolve("ProcessSync.java"), (
+                "package io.github.okaidev.pickupcode;\n"
+                + "import android.content.Context;\n"
+                + "final class ProcessSync {\n"
+                + "    static void markPending(Context ctx) { }\n"
+                + "    static void flushIfReady(Context ctx) { }\n"
+                + "    static void push(Context ctx) { }\n"
+                + "    private ProcessSync() { }\n"
+                + "}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
         // v4.0：内置默认规则不再是手写常量，而是构建期从 rules/rules.json 生成的
         // GeneratedRules.java。优先复用 Gradle 产物；没有就现场生成一份同格式的。
         prepareGeneratedRules(repo, tmp);
@@ -247,6 +286,11 @@ public class RulesRegression {
         cmd.add(tmp.resolve("NotiHook.java").toString());
         // Notifier 替身（见上面写入 Notifier.java 的注释）
         cmd.add(tmp.resolve("Notifier.java").toString());
+        // 框架服务 / 背屏替身（PR #21 引入，见上面写入的注释）
+        cmd.add(tmp.resolve("FrameworkClient.java").toString());
+        cmd.add(tmp.resolve("RearScreen.java").toString());
+        cmd.add(tmp.resolve("RearHostHook.java").toString());
+        cmd.add(tmp.resolve("ProcessSync.java").toString());
 
         // 必须先读走输出再 waitFor：编译报错时 javac 会往 stderr 写很多内容，
         // 管道缓冲区（约 64KB）满了进程就阻塞，而调用方在 waitFor 上等它结束 ——

@@ -25,7 +25,9 @@ export MSYS2_ARG_CONV_EXCL='*'
 JDK="${JAVA_HOME:-D:/develop/Java/jdk-21.0.13.1+2}"
 SDK="${ANDROID_JAR:-D:/develop/android-sdk/platforms/android-34/android.jar}"
 SRC="app/src/io/github/okaidev/pickupcode"
-APPCLS="app/build/intermediates/javac/debug/classes"
+# AGP 9.x 把 javac 输出挪到了 compileDebugJavaWithJavac/classes；旧版在 javac/debug/classes。
+APPCLS="app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes"
+[ -d "$APPCLS/io" ] || APPCLS="app/build/intermediates/javac/debug/classes"
 # 必须用 Windows 可见的路径：RulesRegression 会在 test/ 目录下执行
 # （它把结果写进当前的 reg-result.txt），相对路径在 cd 之后就找不到了；
 # 而 Git Bash 的 /c/... 形式 javac.exe 也不认，要转成 C:/...。
@@ -154,9 +156,12 @@ if [ ! -f "$GEN" ]; then
 else
   cp "$GEN" "$OUT/src/io/github/okaidev/pickupcode/GeneratedRules.java"
 
+  # v4.4.x / PR #21：依赖链引入了 FrameworkClient（libxposed service）、RearScreen（R）、
+  # Room 实体等；离线回归只拿 android.jar + 已由 Gradle 编好的 APPCLS 解析依赖，
+  # 不再用 sourcepath 把 app/src 整条 UI/Room 链拖进来。
   "$JDK/bin/javac.exe" -encoding UTF-8 -nowarn \
-    -sourcepath "$OUT/src;app/src" \
-    -classpath "$SDK" -d "$OUT/cls" \
+    -sourcepath "$OUT/src" \
+    -classpath "$APPCLS;$SDK" -d "$OUT/cls" \
     "$OUT/src/io/github/okaidev/pickupcode/"*.java 2> "$OUT/javac-reg.log"
   if [ $? -ne 0 ]; then
     echo "规则依赖链 javac FAILED:"

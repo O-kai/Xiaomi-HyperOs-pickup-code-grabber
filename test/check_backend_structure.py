@@ -414,12 +414,13 @@ if pc is not None:
 # 上游 v4.2.1 的 TodoContentMerge 让「同码后来消息只补空缺到系统待办」。
 # 新后端必须在这条链路里分流，否则会走到 selectContentSqlOf（查错库/空库路径）。
 todo_src = strip_comments(raw["TodoWriter.java"] or "")
-fb = body_of_method(todo_src, "void fillBlankInTargets(")
-check("方法可定位: TodoWriter.fillBlankInTargets", fb is not None, "方法未找到")
+# v4.4.x 合入 PR #21：按目标循环拆成 fillBlankInTarget（逐个后端分流）
+fb = body_of_method(todo_src, "void fillBlankInTarget(")
+check("方法可定位: TodoWriter.fillBlankInTarget", fb is not None, "方法未找到")
 if fb is not None:
-    check("fillBlankInTargets 分流 Obsidian", "BACKEND_OBSIDIAN" in fb,
+    check("fillBlankInTarget 分流 Obsidian", "BACKEND_OBSIDIAN" in fb,
           "新后端不是 sqlite 目标，必须在这里分流，否则拼出查错库的 SQL")
-    check("fillBlankInTargets 分流 nubia", "BACKEND_NUBIA" in fb,
+    check("fillBlankInTarget 分流 nubia", "BACKEND_NUBIA" in fb,
           "新后端不是 sqlite 目标，必须在这里分流")
 check("TodoWriter 定义 fillBlankObsidian", "fillBlankObsidian(" in todo_src, "缺失")
 check("TodoWriter 定义 fillBlankNubia", "fillBlankNubia(" in todo_src, "缺失")
