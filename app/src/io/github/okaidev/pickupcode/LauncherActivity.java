@@ -3086,6 +3086,9 @@ public class LauncherActivity extends Activity {
                         + "并修复 Shell、XML 属主与分组判重问题");
         addCredit(list, 10, "279***865", "vivo / iQOO 系统适配",
                 "多次用 vivo 真机远程协助调试，打通系统待办适配的关键问题");
+        addCredit(list, 11, "W1lsp0", "API 102 / App 内抓取 / 超级岛与背屏",
+                "PR #21：迁移 libxposed API 102，新增菜鸟/拼多多 App 内包裹提取、"
+                        + "小米超级岛与背屏提醒，并重设计主应用与小组件界面");
 
         TextView tail = UiKit.text(this,
                 "LSPosed 模块仓库已上架，酷安同步更新\n遇到问题欢迎到 QQ 群或酷安主页找作者",

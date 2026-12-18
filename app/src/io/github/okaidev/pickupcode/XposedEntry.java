@@ -34,9 +34,10 @@ public final class XposedEntry extends XposedModule {
         else if (RearHostHook.HOST.equals(pkg)) RearHostHook.install(loader);
         else if (AppParcelData.supports(pkg)) AppParcelHook.install(pkg, loader);
         else if ("com.android.providers.telephony".equals(pkg)) hookSmsProvider(loader);
-        else if ("com.android.phone".equals(pkg)) hookTelephony(loader);
+        else if ("com.android.phone".equals(pkg) || Flyme.isPhone(pkg)) hookTelephony(loader);
         else if (Honor.PKG_MMS.equals(pkg)) hookHonorMms(loader);
-        else hookMmsApp(loader);
+        else if (NotesBackend.PKG_XIAOMI.equals(pkg)) XiaomiTodoSortHook.install(loader);
+        else if ("com.android.mms".equals(pkg) || Flyme.isMmsApp(pkg)) hookMmsApp(loader);
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
@@ -50,7 +51,8 @@ public final class XposedEntry extends XposedModule {
     private static boolean isTarget(String pkg) {
         return LauncherProbe.supports(pkg) || RearHostHook.HOST.equals(pkg) || AppParcelData.supports(pkg) || "com.android.mms".equals(pkg)
                 || Honor.PKG_MMS.equals(pkg) || "com.android.phone".equals(pkg)
-                || "com.android.providers.telephony".equals(pkg);
+                || "com.android.providers.telephony".equals(pkg)
+                || NotesBackend.PKG_XIAOMI.equals(pkg) || Flyme.isMmsApp(pkg) || Flyme.isPhone(pkg);
     }
 
     private static int observe(ClassLoader loader, String cls, String method, boolean before,

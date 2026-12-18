@@ -239,16 +239,16 @@ public class FeatureTest {
         // 首次安装 / 没记过版本 → 一定要提示（LSPosed 只在进程启动注入）
         check("首次安装要提示", RebootNotice.shouldNotify(0), "");
 
-        // 跨过 hook 纪元（从 epoch 之前的老版本升上来）→ 提示
+        // 跨过 hook 纪元（从上一纪元升上来）→ 提示
         check("从 hook 纪元之前升上来要提示",
                 RebootNotice.shouldNotify(RebootNotice.HOOK_EPOCH_CODE - 1), "");
 
-        // 同一 hook 纪元内升级（4.4.0(440) → 4.4.0.dev / 4.4.1(441)）→ 不提示
-        check("同一 hook 纪元内升级不提示",
+        // 同一 hook 纪元内（同版重装 / 同纪元补丁）→ 不提示
+        check("同一 hook 纪元内不提示",
                 !RebootNotice.shouldNotify(RebootNotice.HOOK_EPOCH_CODE), "");
 
-        // 当前 4.4.x 修补（441）没改系统进程代码，断言明确值——改错了这里会炸
-        check("当前 4.4.x 补丁不跨 hook 纪元（NEEDS_REBOOT=false）",
-                !RebootNotice.NEEDS_REBOOT, "441 只改 App 内写入后端与界面");
+        // 当前 441 合入 PR #21 改了系统进程/目标 App Hook，断言明确值——改错了这里会炸
+        check("当前 441 跨 hook 纪元（NEEDS_REBOOT=true）",
+                RebootNotice.NEEDS_REBOOT, "PR #21：API 102、菜鸟/拼多多、背屏等 Hook");
     }
 }
