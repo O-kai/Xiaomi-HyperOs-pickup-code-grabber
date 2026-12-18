@@ -543,123 +543,97 @@ public class NotesBackend {
                 + " 0, 1, 0, 0, 0, " + now + ", " + now + ");\n";
     }
 
-    /**
-     * LIKE 模式里的字面量转义（v3.1.0 新增）。
-     *
-     * 单引号转义（sqlEscapePub）只处理 '，但 LIKE 还有两个元字符：%（任意长）_（任意单字符）。
-     * 此前 markDone 入参未校验，传 % 就变成 LIKE '%%'，会批量标记该用户全部未完成待办。
-     * SQLite 用 ESCAPE 指定转义符，此处统一用反斜杠。
-     */
-    static String escapeLike(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    /** 标记已取件：只允许修改有目标回执的待办/笔记。 */
+    public static String markDoneSql(Context ctx, String code) {
+        String backend = detect(ctx);
+        return markDoneSqlOf(backend, code, TodoLinks.notesWhere(ctx, backend, code));
     }
 
-    /** LIKE 条件统一片段 */
-    private static String likeOf(String code) {
-        return " LIKE '%" + escapeLike(TodoWriter.sqlEscapePub(code)) + "%' ESCAPE '\\'";
+    /** A code alone is insufficient: retained as a safe no-op for old diagnostic callers. */
+    @Deprecated public static String markDoneSqlOf(String b, String code) {
+        return markDoneSqlOf(b, code, null);
     }
 
-    /** 标记已取件：按取件码定位未完成的待办/笔记 */
-    public static String markDoneSql(Context ctx, String code) { return markDoneSqlOf(detect(ctx), code); }
-
-    public static String markDoneSqlOf(String b, String code) {
-        // nubia 的完成态在正文 XML；Obsidian 是 Markdown 复选框，都不走本类 SQL。
+    static String markDoneSqlOf(String b, String code, String ownedWhere) {
         if (BACKEND_NUBIA.equals(b) || BACKEND_OBSIDIAN.equals(b)) return null;
         requireHonorWriter(b, "标记完成 SQL");
-        String pat = likeOf(code);
+        String match = ownedWhere == null ? "0" : ownedWhere;
         if (BACKEND_COLOROS_NOTE.equals(b)) {
             return "UPDATE rich_notes SET text = text || '（已取件）',"
                     + " summary_content = summary_content || '（已取件）',"
                     + " top_time = 0, update_time = strftime('%s','now')*1000"
-                    + " WHERE deleted = 0 AND text" + pat
+                    + " WHERE deleted = 0 AND " + match
                     + " AND text NOT LIKE '%已取件%';\n";
         }
         if (BACKEND_VIVO_TODO.equals(b)) {
             // status 0→1 才是「已完成」；completed_date 用毫秒
             return "UPDATE Todos SET status=1, completed_date=strftime('%s','now')*1000,"
                     + " modified=strftime('%s','now')*1000"
-                    + " WHERE deleted=0 AND status=0 AND title" + pat + ";\n";
+                    + " WHERE deleted=0 AND status=0 AND " + match + ";\n";
         }
         if (BACKEND_COLOROS_TODO.equals(b)) {
             return "UPDATE Tasks SET finish_time = strftime('%s','now')*1000,"
                     + " update_time = strftime('%s','now')*1000"
-                    + " WHERE deleted = 0 AND finish_time IS NULL AND content" + pat + ";\n";
+                    + " WHERE deleted = 0 AND finish_time IS NULL AND " + match + ";\n";
         }
         return "UPDATE todo SET is_finish=1, mark_finish_time=strftime('%s','now')*1000 "
-                + "WHERE is_finish=0 AND content" + pat + ";";
+                + "WHERE is_finish=0 AND " + match + ";";
     }
 
-    /** 体检/兜底用：目标表里是否已存在包含 code 的未完成待办（进程外去重） */
+    /** 体检/兜底用：目标表里是否已存在同一完整取件码的未完成待办（进程外去重） */
     public static String existsSqlOf(String b, String code) {
-        if (BACKEND_OBSIDIAN.equals(b)) return null;        // 文本后端，文件级去重由 TodoWriter 做
-        if (BACKEND_NUBIA.equals(b)) {
-            // nubia 的取件码不在 db 的任何列里（标题是「N号柜」、content 是 XML 文件名），
-            // SQL 探针查不到 → 返回 null，由 TodoWriter 按正文 XML 做文件级去重。
-            // 调用方拿到 null 时必须走保守分支，不要拼进 shell 命令。
-            return null;
-        }
+        return existsSqlOf(b, code, null);
+    }
+
+    static String existsSqlOf(String b, String code, String ownedWhere) {
+        if (BACKEND_NUBIA.equals(b) || BACKEND_OBSIDIAN.equals(b)) return null;
         requireHonorWriter(b, "去重查询");
-        String pat = likeOf(code);
+        String match = ownedWhere == null ? TodoMatch.legacyClause(TodoLinks.column(b), code) : ownedWhere;
         if (BACKEND_VIVO_TODO.equals(b)) {
-            return "SELECT COUNT(*) FROM Todos WHERE deleted=0 AND status=0 AND title" + pat + ";";
+            return "SELECT COUNT(*) FROM Todos WHERE deleted=0 AND status=0 AND " + match + ";";
         }
         if (BACKEND_COLOROS_TODO.equals(b)) {
             return "SELECT COUNT(*) FROM Tasks WHERE deleted=0 AND finish_time IS NULL"
-                    + " AND content" + pat + ";";
+                    + " AND " + match + ";";
         }
         if (BACKEND_COLOROS_NOTE.equals(b)) {
-            return "SELECT COUNT(*) FROM rich_notes WHERE deleted=0 AND text" + pat
+            return "SELECT COUNT(*) FROM rich_notes WHERE deleted=0 AND " + match
                     + " AND text NOT LIKE '%已取件%';";
         }
-        return "SELECT COUNT(*) FROM todo WHERE is_finish=0 AND content" + pat + ";";
+        return "SELECT COUNT(*) FROM todo WHERE is_finish=0 AND " + match + ";";
     }
 
-    /**
-     * v4.2.1：读「同一个码的未完成待办」的当前内容，供只补空缺用。
-     * 只认以「取件码 &lt;code&gt;｜」开头的行——确保只动我们自己写的待办。
-     */
-    public static String selectContentSqlOf(String b, String code) {
-        requireHonorWriter(b, "读取待办内容 SQL");
-        String pat = likeOf(code);
-        if (BACKEND_VIVO_TODO.equals(b)) {
-            return "SELECT title FROM Todos WHERE deleted=0 AND status=0 AND title LIKE '取件码 %'"
-                    + " AND title" + pat + " LIMIT 1;";
-        }
-        if (BACKEND_COLOROS_NOTE.equals(b)) {
-            return "SELECT text FROM rich_notes WHERE deleted=0 AND text LIKE '取件码 %'"
-                    + " AND text" + pat + " AND text NOT LIKE '%已取件%' LIMIT 1;";
-        }
-        if (BACKEND_COLOROS_TODO.equals(b)) {
-            return "SELECT content FROM Tasks WHERE deleted=0 AND finish_time IS NULL"
-                    + " AND content LIKE '取件码 %' AND content" + pat + " LIMIT 1;";
-        }
-        return "SELECT content FROM todo WHERE is_finish=0 AND content LIKE '取件码 %'"
-                + " AND content" + pat + " LIMIT 1;";
+    private static String pendingPredicate(String backend) {
+        if (BACKEND_COLOROS_NOTE.equals(backend)) return "deleted=0 AND text NOT LIKE '%已取件%'";
+        if (BACKEND_COLOROS_TODO.equals(backend)) return "deleted=0 AND finish_time IS NULL";
+        if (BACKEND_VIVO_TODO.equals(backend)) return "deleted=0 AND status=0";
+        return "is_finish=0";
     }
 
-    /**
-     * v4.2.1：按码更新待办内容（只补空缺后的新内容）。
-     * 三个条件同时满足才更新：未完成 + 是我们写的（取件码前缀）+ 码匹配。
-     */
-    public static String fillContentSqlOf(String b, String code, String newContent) {
-        requireHonorWriter(b, "补写待办内容 SQL");
-        String pat = likeOf(code);
-        String esc = TodoWriter.sqlEscapePub(newContent);
-        if (BACKEND_COLOROS_NOTE.equals(b)) {
-            return "UPDATE rich_notes SET text='" + esc + "', summary_content='" + esc + "',"
-                    + " update_time=strftime('%s','now')*1000"
-                    + " WHERE deleted=0 AND text LIKE '取件码 %' AND text" + pat
-                    + " AND text NOT LIKE '%已取件%';\n";
+    static String selectOwnedContentSql(String backend, String owned) {
+        return "SELECT rowid || '|' || " + TodoLinks.column(backend) + " FROM "
+                + TodoLinks.table(backend) + " WHERE " + pendingPredicate(backend)
+                + " AND " + owned + " ORDER BY rowid DESC LIMIT 1;";
+    }
+
+    static String fillOwnedContentSql(String backend, long id, String oldContent, String newContent) {
+        String value = TodoMatch.quote(newContent);
+        String assignments;
+        if (BACKEND_VIVO_TODO.equals(backend)) {
+            assignments = "title=" + value + ", modified=strftime('%s','now')*1000";
+        } else if (BACKEND_COLOROS_NOTE.equals(backend)) {
+            assignments = "text=" + value + ", summary_content=" + value
+                    + ", update_time=strftime('%s','now')*1000";
+        } else if (BACKEND_COLOROS_TODO.equals(backend)) {
+            assignments = "content=" + value + ", update_time=strftime('%s','now')*1000";
+        } else {
+            assignments = "content=" + value + ", plain_text=" + value
+                    + ", last_modified_time=strftime('%s','now')*1000";
         }
-        if (BACKEND_COLOROS_TODO.equals(b)) {
-            return "UPDATE Tasks SET content='" + esc + "', update_time=strftime('%s','now')*1000"
-                    + " WHERE deleted=0 AND finish_time IS NULL AND content LIKE '取件码 %'"
-                    + " AND content" + pat + ";\n";
-        }
-        return "UPDATE todo SET content='" + esc + "', plain_text='" + esc + "',"
-                + " last_modified_time=strftime('%s','now')*1000"
-                + " WHERE is_finish=0 AND content LIKE '取件码 %' AND content" + pat + ";\n";
+        return "UPDATE " + TodoLinks.table(backend) + " SET " + assignments
+                + " WHERE " + pendingPredicate(backend) + " AND rowid=" + id
+                + " AND " + TodoLinks.column(backend) + "=" + TodoMatch.quote(oldContent)
+                + ";\nSELECT changes();\n";
     }
 
     /** 体检用：目标表存在性/count 探针 SQL */

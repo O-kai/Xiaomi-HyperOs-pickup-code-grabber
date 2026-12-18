@@ -31,7 +31,7 @@ import android.widget.TextView;
  * UI 工具集（v4.0.0 视觉重构）
  *
  * 与原型 prototype/index.html 一一对应：
- *  - 四套配色（米金 / 雾霾蓝 / 青瓷绿 / 藕荷玫瑰），默认雾霾蓝，可在「设置 → 外观」切换
+ *  - 一套雾霾蓝品牌配色，旧版本配色值仅做读取兼容
  *  - 组件：分组小标题 / 白卡 / 行（图标 + 标题 + 说明 + 右侧配件）/ 米金开关 / 徽标 / 按钮 / 透明磨砂底栏
  *  - 图标统一走 res/drawable/ic_*.xml（矢量，运行时用 setColorFilter 着色）
  */
@@ -139,7 +139,7 @@ public final class UiKit {
             PaletteMath.ACCENT_SAND, "#8A6A2F", "#7A5A22", "#F6E8CE", "#FBEFDD",
             "#8B7358", "#F1ECE5", "#928B82", "#3A2E1F", "#F7EFE4", "#F1EBE3");
 
-    /** B · 雾霾蓝（默认，与原型当前设计一致） */
+    /** B · 雾霾蓝：应用唯一的品牌信号色，其他旧配色只保留读取兼容。 */
     public static final Palette MIST = new Palette("mist", "雾霾蓝",
             "#F2F3F5", "#F6F9FC", "#E6ECF3",
             "#D6E4F2", "#F2D6D2", "#1F3450", "#4A5F7A", "#6B2E1A", "#7A4A48",
@@ -160,9 +160,9 @@ public final class UiKit {
             PaletteMath.ACCENT_ROSE, "#8A4A63", "#7A4159", "#F3DFE7", "#FAF0F4",
             "#8A6E7A", "#F0E7EB", "#97878E", "#372530", "#F8EDF1", "#F1E6EA");
 
-    public static final Palette[] ALL = { MIST, SAND, TEAL, ROSE };
+    public static final Palette[] ALL = { MIST };
 
-    // 语义色（四套配色通用，与原型一致）
+    // 语义色，与主题无关的状态颜色
     //
     // v4.0：改为可变字段并由 applyTheme() 按主题改写。
     // 之前是 static final 常量，编译器会把值直接内联到调用处，
@@ -177,9 +177,8 @@ public final class UiKit {
     private static final String KEY_BLUR = "ui_nav_blur";
 
     public static Palette palette(Context ctx) {
-        String id = prefs(ctx).getString(KEY_PALETTE, MIST.id);
+        // 视觉系统固定为雾霾蓝，旧版本保存的其他配色只做兼容读取，不再改变界面。
         Palette base = MIST;
-        for (Palette p : ALL) if (p.id.equals(id)) { base = p; break; }
         return isDark(ctx) ? darkOf(base) : base;
     }
 
@@ -374,7 +373,7 @@ public final class UiKit {
      *       这就是「图标跟着外观配色走」的落地方式；</li>
      *   <li>图形用 {@code accentInk}（主题深色），压在浅底上对比度足够，
      *       深色模式下底色变深、图形变亮，同样成立；</li>
-     *   <li>底块统一 34dp、圆角 10dp、图形统一 18dp——所有行严格对齐，
+     *   <li>底块统一 32dp、圆角 8dp、图形统一 17dp——所有行严格对齐，
      *       形成一套统一的派系规格。</li>
      * </ul>
      *
@@ -382,17 +381,13 @@ public final class UiKit {
      */
     public static View iconTile(Context ctx, int res, Palette p) {
         android.widget.FrameLayout tile = new android.widget.FrameLayout(ctx);
-        // 底色：主题色的一点点透明度叠在 accentSoft 上，形成左上深、右下浅的斜向渐变。
-        // 单用 accentSoft（如雾霾蓝的 #E2EAF4）几乎与白卡片融在一起，看不出「有配色」；
-        // 叠上 22% 的主题色之后，色相明确，图标砖一眼就能和主题对应上。
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{ alpha(p.accent, 0.34f), p.accentSoft });
-        bg.setCornerRadius(dp(ctx, 10));
+        // 单色浅底，避免渐变制造无意义的视觉焦点。
+        GradientDrawable bg = bg(p.accentSoft, ctx, 8);
         tile.setBackground(bg);
-        tile.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 34), dp(ctx, 34)));
-        ImageView iv = icon(ctx, res, 18, p.accentInk);
+        tile.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32)));
+        ImageView iv = icon(ctx, res, 17, p.accentInk);
         tile.addView(iv, new android.widget.FrameLayout.LayoutParams(
-                dp(ctx, 18), dp(ctx, 18), Gravity.CENTER));
+                dp(ctx, 17), dp(ctx, 17), Gravity.CENTER));
         return tile;
     }
 
@@ -417,14 +412,14 @@ public final class UiKit {
         return t;
     }
 
-    /** 白卡：圆角 18dp + 轻微高度阴影 + 上下 3dp 内边距（行自带间距） */
+    /** 内容面板：12dp 圆角和细边框，普通页面不使用阴影。 */
     public static LinearLayout card(Context ctx, Palette p) {
         LinearLayout c = new LinearLayout(ctx);
         c.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable g = bg(p.card, ctx, 18);
+        GradientDrawable g = bg(p.card, ctx, 12, p.line, 1f);
         c.setBackground(g);
-        c.setPadding(dp(ctx, 16), dp(ctx, 3), dp(ctx, 16), dp(ctx, 3));
-        c.setElevation(dp(ctx, 1.5f));
+        c.setPadding(dp(ctx, 16), dp(ctx, 2), dp(ctx, 16), dp(ctx, 2));
+        c.setElevation(0f);
         c.setClipToOutline(true);
         return c;
     }
@@ -489,27 +484,27 @@ public final class UiKit {
         LinearLayout r = new LinearLayout(ctx);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        // v4.0.3：图标从 23dp 单色线框换成 34dp 的主题色图标砖，
+        // 图标使用 32dp 的主题色图标砖，
         // 行高由图标撑起来了，padding 相应收一点，整屏的呼吸感不变。
-        r.setPadding(0, dp(ctx, 11), 0, dp(ctx, 11));
+        r.setPadding(0, dp(ctx, 9), 0, dp(ctx, 9));
 
         if (iconRes != 0) {
             View tile = iconTile(ctx, iconRes, p);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 34), dp(ctx, 34));
-            lp.setMargins(0, 0, dp(ctx, 12), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32));
+            lp.setMargins(0, 0, dp(ctx, 10), 0);
             tile.setLayoutParams(lp);
             r.addView(tile);
         }
 
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView t = text(ctx, title, 15.5f, INK);
+        TextView t = text(ctx, title, 15f, INK);
         col.addView(t);
         if (sub != null && sub.length() > 0) {
             // text(...) 只接受 String，这里直接 setText 以保留 CharSequence 上的 Span
             TextView s = new TextView(ctx);
             s.setText(sub);
-            s.setTextSize(12.5f);
+            s.setTextSize(12f);
             s.setTextColor(INK3);
             s.setLineSpacing(dp(ctx, 1), 1.0f);
             if (sub instanceof android.text.Spanned
@@ -558,7 +553,7 @@ public final class UiKit {
     public static TextView badge(Context ctx, String s, int bgColor, int fgColor) {
         TextView t = text(ctx, s, 11.5f, fgColor);
         t.setTypeface(null, Typeface.BOLD);
-        t.setBackground(bg(bgColor, ctx, 999));
+        t.setBackground(bg(bgColor, ctx, 6));
         t.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
         return t;
     }
@@ -573,28 +568,30 @@ public final class UiKit {
         TextView b = text(ctx, s, 15f, 0xFFFFFFFF);
         b.setGravity(Gravity.CENTER);
         b.setTypeface(null, Typeface.BOLD);
+        // 视觉按钮保持紧凑，触控区域不小于 48dp。
         float h = 48;
         switch (kind) {
             case "ok":
                 b.setTextColor(inkOn(OK));
-                b.setBackground(bg(OK, ctx, 15));
+                b.setBackground(bg(OK, ctx, 8));
                 break;
             case "warn":
                 b.setTextColor(inkOn(WARN));
-                b.setBackground(bg(WARN, ctx, 15));
+                b.setBackground(bg(WARN, ctx, 8));
                 break;
             case "ghost":
                 b.setTextColor(p.accentInk);
-                b.setBackground(bg(p.card, ctx, 15));
+                b.setBackground(bg(p.card, ctx, 8));
                 break;
             case "ghostLine":
                 b.setTextColor(p.accentInk);
-                b.setBackground(bg(0x00000000, ctx, 15, p.accent, 1.4f));
+                b.setBackground(bg(0x00000000, ctx, 8, p.accent, 1.4f));
                 break;
             default:
                 b.setTextColor(p.onAccent);
-                b.setBackground(bg(p.accent, ctx, 15));
+                b.setBackground(bg(p.accent, ctx, 8));
         }
+        b.setMinHeight(dp(ctx, 48));
         b.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, h)));
         return b;
@@ -723,7 +720,7 @@ public final class UiKit {
     }
 
     // ================================================================
-    //  底栏（透明磨砂胶囊 + 强调色选中块）
+    //  底栏（平面导航 + 细指示线）
     // ================================================================
 
     public interface OnTab { void onTab(int index); }
@@ -732,23 +729,15 @@ public final class UiKit {
             R.drawable.ic_home, R.drawable.ic_grid, R.drawable.ic_sparkle, R.drawable.ic_gear };
     private static final String[] TAB_LABELS = { "首页", "通知提取", "高级规则", "设置" };
 
-    /**
-     * 悬浮胶囊底栏：4 个 Tab，选中项为强调色圆角块 + 白色图标。
-     * 「模糊效果」= 85% 不透明的半透明白（Android 无法对背后内容做 backdrop blur，以半透明近似）；
-     * 关闭时为纯实底，保证任何机型下都清晰可读。
-     */
+    /** 平面底栏：选中态只使用品牌色和底部指示线，不再浮起一个胶囊。 */
     public static LinearLayout tabbar(Context ctx, Palette p, boolean blur, int active, OnTab cb) {
         LinearLayout bar = new LinearLayout(ctx);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(UiKit.dp(ctx, 12), 0, UiKit.dp(ctx, 12), 0);
-        // v4.0.6：默认 85% 不透明度（真机反馈 42% 太透、95% 太实，取中间值）：
-        // 底下内容能被隐约看到，但不会像 42% 那样让卡片文字与底栏文字撞在一起
-        // 底色用 p.card：浅色模式下 p.card 就是纯白，与原设计完全一致；
-        // 深色模式下则是深色卡面，不会再出现「浅底 + 深色文字」的错配。
-        int fill = blur ? alpha(p.card, 0.85f) : p.card;
-        bar.setBackground(bg(fill, ctx, 36, alpha(p.card, blur ? 0.6f : 0.95f), 1f));
-        bar.setElevation(UiKit.dp(ctx, 8));
+        bar.setPadding(UiKit.dp(ctx, 8), 0, UiKit.dp(ctx, 8), 0);
+        int fill = blur ? alpha(p.card, 0.94f) : p.card;
+        bar.setBackground(bg(fill, ctx, 0, p.line, 1f));
+        bar.setElevation(0f);
 
         for (int i = 0; i < TAB_ICONS.length; i++) {
             final int idx = i;
@@ -756,38 +745,42 @@ public final class UiKit {
 
             LinearLayout item = new LinearLayout(ctx);
             item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER_HORIZONTAL);
-            item.setPadding(0, UiKit.dp(ctx, 6), 0, UiKit.dp(ctx, 6));
+            item.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+            item.setPadding(0, UiKit.dp(ctx, 4), 0, 0);
 
             LinearLayout chip = new LinearLayout(ctx);
             chip.setGravity(Gravity.CENTER);
-            if (on) {
-                chip.setBackground(bg(p.accent, ctx, 12));
-            }
-            ImageView ic = icon(ctx, TAB_ICONS[i], on ? 21 : 23, on ? p.onAccent : p.navInk);
+            ImageView ic = icon(ctx, TAB_ICONS[i], on ? 21 : 22, on ? p.accentInk : p.navInk);
             chip.addView(ic);
             LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
-                    UiKit.dp(ctx, 34), UiKit.dp(ctx, 34));
+                    UiKit.dp(ctx, 28), UiKit.dp(ctx, 24));
             item.addView(chip, chipLp);
 
-            TextView label = text(ctx, TAB_LABELS[i], 11f, on ? p.navInk : alpha(p.navInk, 0.72f));
+            TextView label = text(ctx, TAB_LABELS[i], 11f, on ? p.accentInk : alpha(p.navInk, 0.72f));
             if (on) label.setTypeface(null, Typeface.BOLD);
             LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lblLp.setMargins(0, UiKit.dp(ctx, 3), 0, 0);
+            lblLp.setMargins(0, UiKit.dp(ctx, 1), 0, 0);
             item.addView(label, lblLp);
 
+            View indicator = new View(ctx);
+            indicator.setBackgroundColor(on ? p.accent : 0x00000000);
+            LinearLayout.LayoutParams indicatorLp = new LinearLayout.LayoutParams(
+                    UiKit.dp(ctx, 28), UiKit.dp(ctx, 2));
+            indicatorLp.setMargins(0, UiKit.dp(ctx, 3), 0, 0);
+            item.addView(indicator, indicatorLp);
+
             item.setOnClickListener(v -> cb.onTab(idx));
-            bar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bar.addView(item, new LinearLayout.LayoutParams(0, UiKit.dp(ctx, 60), 1f));
         }
         return bar;
     }
 
-    /** 底栏在页面里的位置：左右 12dp、距底 29dp、高 72dp（与原型一致） */
+    /** 底栏在页面里的位置：平面 60dp 导航区，直接贴住内容区底边。 */
     public static LinearLayout.LayoutParams tabbarLp(Context ctx) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 72));
-        lp.setMargins(dp(ctx, 12), 0, dp(ctx, 12), dp(ctx, 29));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 60));
+        lp.setMargins(0, 0, 0, 0);
         return lp;
     }
 
@@ -868,8 +861,8 @@ public final class UiKit {
 
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(bg(p.card, a, 22));
-        card.setElevation(dp(a, 6));
+        card.setBackground(bg(p.card, a, 14));
+        card.setElevation(dp(a, 1));
         card.setPadding(dp(a, 20), dp(a, 18), dp(a, 20), dp(a, 16));
 
         // 标题行（图标 + 标题）
@@ -948,8 +941,8 @@ public final class UiKit {
                 btn.setTypeface(null, Typeface.BOLD);
                 btn.setPadding(dp(a, 10), dp(a, 11), dp(a, 10), dp(a, 11));
                 btn.setBackground(act.primary
-                        ? bg(p.accent, a, 14)
-                        : bg(0x00000000, a, 14));
+                        ? bg(p.accent, a, 8)
+                        : bg(0x00000000, a, 8));
                 btn.setOnClickListener(v -> {
                     if (act.autoDismiss) d.dismiss();
                     if (act.run != null) act.run.run();

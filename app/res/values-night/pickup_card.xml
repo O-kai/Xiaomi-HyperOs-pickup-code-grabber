@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="ic_pickup_card" type="drawable">@drawable/pickup_brand</item>
+    <color name="pickup_action_ink">#F3F6FB</color>
+</resources>

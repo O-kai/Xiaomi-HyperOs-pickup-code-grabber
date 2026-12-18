@@ -25,8 +25,16 @@
 - 努比亚正文 XML 改用应用属主原子写（tmp + chown + chmod 600 + mv）；`setAttr` 用 `quoteReplacement`；
   `fillBlankInXml` 跳过已完成 item；`hasOpenItemForCode` 改为单个 item 判定；清理读 XML 加锁。
 - Obsidian：剥离 `- [ ] ` 前缀、分组/判重跳过已完成项、`purgeDone` 识别 `[X]`、`dailyFileName()` 统一。
-- 界面：保存努比亚配置后刷新界面；`com.android.messaging` 等作用域显示中文名。
+- 界面：保存努比亚配置后刷新界面；`com.android.messaging` 等作用域显中文名。
 - 测试：`NubiaXmlTest` 84 项、`ObsidianTextTest` 111 项、结构检查新增断言；全量回归通过。
+
+### PR #21 合入（W1lsp0）——待结算整理
+
+- libxposed API 102 迁移（仅支持实现 API 102 的框架）。
+- 菜鸟 / 拼多多 App 内包裹数据回调提取（默认关闭，需勾对应 App 作用域）。
+- 小米超级岛与背屏提醒；HyperOS 负一屏与桌面小组件重设计。
+- 主应用与小组件 UI 重设计、后台刷新去抖/配置快照合并等性能优化。
+- 开发期版本保持 `4.4.0.dev / 441`，正式版本号待发版时结算（按内容应为 4.5.0）。
 
 ## [4.4.0] - 2026-12-10 · 三系统适配（vivo / 努比亚 / 魅族）
 

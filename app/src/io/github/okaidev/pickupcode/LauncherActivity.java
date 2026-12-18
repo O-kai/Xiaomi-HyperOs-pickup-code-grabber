@@ -29,7 +29,7 @@ import java.util.List;
 /**
  * 主界面（v4.0.0 视觉重构，按 prototype/index.html 落地）
  *
- * 结构：固定头部（标题 + 版本副标题）+ 内容区 + 悬浮磨砂底栏（首页 / 应用 / 规则 / 设置）。
+ * 结构：固定头部（标题 + 版本副标题）+ 内容区 + 贴底导航（首页 / 应用 / 规则 / 设置）。
  *  - 首页：状态卡（体检结论）→ 双统计卡 → 项目版本信息 → 是否有新版本 → 反馈入口
  *  - 应用：通知来源 6 个 App（官方图标）+ 自定义来源 + 写入目标 / 环境适配下拉
  *  - 规则：官方规则集 / 我的规则 / 黑名单（可展开编辑）/ 工具（链路测试、错题本、排查、诊断）
@@ -73,6 +73,8 @@ public class LauncherActivity extends Activity {
             + "（置顶、带推荐标记那一项；旧版叫「Android 系统」），再重启手机。";
     /** 作用域校验节流窗口：同一次打开里 onResume 可能连着触发多次，不必每次都 su+sqlite3 */
     private static final long NOTI_SCOPE_CHECK_INTERVAL = 60_000L;
+    /** 前台恢复节流：避免每次从弹窗/设置返回都同时查库、刷组件、跑诊断和查更新。 */
+    private static final long RESUME_MAINTENANCE_INTERVAL = 4_000L;
 
     // ==================== 界面骨架 ====================
     private UiKit.Palette P;
@@ -128,23 +130,18 @@ public class LauncherActivity extends Activity {
      * <p>它同时是「内容区底部要预留多少」的唯一标尺——
      * 预留小于遮罩高度，最后一张卡就会被底栏吞掉（4.0 踩过这个坑）。
      *
-     * <p>v4.0.3：188 → 132。用户反馈「首页滑到底下面有一块空白区域」。
-     * 原因不是内容留白，而是遮罩的下半段是纯色：188dp 里 55% 是实底，
-     * 滚到底时那 100dp 看起来就是一块生硬的空白。
-     * 现在把总高收短、实底比例降到 42%（132 × 0.42 ≈ 55dp，足够盖住底栏本体），
-     * 上方留出更长的渐隐带——内容是「淡进」底栏的，而不是撞上一堵色墙。
+     * <p>平面底栏只需覆盖底部导航和手势区域，保留短渐隐带，避免滚到底出现大块纯色空白。
      */
     /** 底栏渐隐遮罩的高度（dp）——只影响视觉，不影响滚动 */
-    private static final int NAV_SCRIM_DP = 132;
+    private static final int NAV_SCRIM_DP = 104;
     /**
      * 页面内容的底部留白（dp）。必须比遮罩更高：
      * 留白只是「能滚多远」，遮罩是「盖住多高」，两者相等时最后一行的下边缘
      * 正好抵在遮罩上沿，手指点下去会先被底栏接走。
      *
-     * <p>v4.0.3 第二轮实测：留白沿用 132dp 时，首页的「一键链路测试」
-     * 滚到底只露出半行、点不到。加到 176dp 后完整露出。
+     * <p>平面 60dp 底栏加 18dp 手势安全区后，128dp 足够让最后一行完整露出。
      */
-    private static final int NAV_CONTENT_BOTTOM_DP = 176;
+    private static final int NAV_CONTENT_BOTTOM_DP = 128;
     /** 简洁模式右上角的「进阶模式 ›」入口。 */
     private TextView modeSwitch;
 
@@ -161,6 +158,7 @@ public class LauncherActivity extends Activity {
      * <p>用来区分措辞——轻量体检只覆盖 2 项，不能说成「N 项全部通过」。
      */
     private volatile boolean lastHealthFull;
+    private long lastResumeMaintenanceAt;
 
     // ==================== 应用 ====================
     private TextView backendValue, envValue, extraSummary;
@@ -329,8 +327,7 @@ public class LauncherActivity extends Activity {
         header.setOnClickListener(verEntry);
         page.addView(header);
 
-        // v4.0.3：底栏改为【悬浮在内容之上】——用 FrameLayout 叠加，内容从底栏下方滚过。
-        // 之前把底栏当作内容区下方的独立一行，导致内容被压短、底栏上方多出一条空白。
+        // 底栏固定在内容区底部，内容通过底部安全留白避开导航。
         contentArea = new FrameLayout(this);
         contentHost = new LinearLayout(this);
         contentHost.setOrientation(LinearLayout.VERTICAL);
@@ -479,11 +476,11 @@ public class LauncherActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
 
-        GradientDrawable cardBg = UiKit.bg(P.card, this, 20);
+        GradientDrawable cardBg = UiKit.bg(P.card, this, 12);
         cardBg.setStroke(dp(1), simple ? P.accent : P.line);
         card.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x14000000), cardBg, null));
-        card.setElevation(UiKit.dp(this, 1.5f));
+        card.setElevation(0f);
 
         // 图标：简洁=主色实心，进阶=浅色底
         LinearLayout iconWrap = new LinearLayout(this);
@@ -732,7 +729,7 @@ public class LauncherActivity extends Activity {
      * 并给一个直达 LSPosed 的按钮。不改任何系统配置，只做提醒和指路。
      */
     private void maybeGuideMissingScope() {
-        if (scopeGuideStarted) return;
+        if (scopeGuideStarted || !FrameworkClient.connected()) return;
         scopeGuideStarted = true;
         final int cur = AppVersion.code(this);
         if (cur <= 0) return;
@@ -749,8 +746,11 @@ public class LauncherActivity extends Activity {
             }
             // 只有「库读到了、模块已启用、确实缺项」才提示；
             // 读不到配置库不等于没勾，按既有原则不据此断言。
-            if (!st.dbReadable || !st.moduleEnabled || st.missingScope == null
-                    || st.missingScope.trim().isEmpty()) {
+            if (!st.scopeReadable || !st.moduleEnabled) {
+                scopeGuideStarted = false;
+                return;
+            }
+            if (st.missingScope == null || st.missingScope.trim().isEmpty()) {
                 sp.edit().putInt(KEY_SCOPE_GUIDE_VER, cur).apply();
                 return;
             }
@@ -777,7 +777,7 @@ public class LauncherActivity extends Activity {
                     .append("**系统框架**（英文 system）是让模块进入系统进程的那一项，")
                     .append("短信、通知都从那里经过；新版 LSPosed 把它置顶并标了「推荐应用」。\n")
                     .append("如果你的列表里还有一个「Android 系统」（英文 android），")
-                    .append("它和「系统框架」指的是同一个进程，勾任何一个都行，不用两个都勾。\n");
+                    .append("API 102 请勾选 system；android 只代表系统应用进程。\n");
         } else {
             sb.append("\n")
                     .append("这些项在作用域列表里都能搜到；漏勾时模块会显示已激活、但对应功能不生效。\n");
@@ -815,11 +815,11 @@ public class LauncherActivity extends Activity {
     /** 包名转成人话；认不出的原样显示，总比不提示强 */
     private String friendlyScopeName(String pkg) {
         // 截图里能看到两条：置顶的「系统框架」(system) 与列表里的「Android 系统」(android)。
-        // 它们指的是同一个进程（system_server），勾任意一条即可；
+        // API 102 的系统进程作用域必须为 system。
         // 新版 LSPosed 认 system，且会给它打「推荐应用」标记。
         if ("system".equals(pkg)) return "系统框架（置顶那一项，带推荐标记）";
         // 只在「框架项缺失」时才会显示到这一行——优先让用户勾带推荐标记的那个
-        if ("android".equals(pkg)) return "系统框架（置顶、带推荐标记；旧版显示为「Android 系统」）";
+        if ("android".equals(pkg)) return "Android 系统应用（不能替代系统框架）";
         if ("com.android.phone".equals(pkg)) return "电话";
         if ("com.android.mms".equals(pkg)) return "短信";
         if ("com.android.messaging".equals(pkg)
@@ -1004,9 +1004,9 @@ public class LauncherActivity extends Activity {
         heroCard = new LinearLayout(this);
         heroCard.setOrientation(LinearLayout.HORIZONTAL);
         heroCard.setGravity(Gravity.CENTER_VERTICAL);
-        heroCard.setBackground(UiKit.bg(P.hero, this, 18));
+        heroCard.setBackground(UiKit.bg(P.hero, this, 12));
         heroCard.setPadding(dp(20), dp(17), dp(20), dp(17));
-        heroCard.setElevation(dp(1));
+        heroCard.setElevation(0f);
         // v4.0.2 第三轮：点状态卡 = 展开 / 收起校验清单（不再直接跑体检）。
         //
         // 用户原话：「点击『一切正常已激活』，正常列举出校验内容。
@@ -1063,7 +1063,7 @@ public class LauncherActivity extends Activity {
         // 「点击体检」——手动跑完整校验（含 root 检测）
         healthBtn = UiKit.button(this, P, "点击体检（完整校验，含 root）", "primary");
         LinearLayout.LayoutParams hbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         hbLp.setMargins(0, dp(12), 0, 0);
         healthBtn.setLayoutParams(hbLp);
         healthBtn.setOnClickListener(v -> {
@@ -1076,7 +1076,7 @@ public class LauncherActivity extends Activity {
         // 一键部署 sqlite3（只在缺 sqlite3 时出现）
         deployBtn = UiKit.buttonIcon(this, P, R.drawable.ic_rocket, "一键部署 sqlite3（自动完成）", "ok");
         LinearLayout.LayoutParams depLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         depLp.setMargins(0, dp(10), 0, 0);
         deployBtn.setLayoutParams(depLp);
         deployBtn.setVisibility(View.GONE);
@@ -1087,7 +1087,7 @@ public class LauncherActivity extends Activity {
         // 状态正常时也保留（用户可能想主动做一次深度排查）
         troubleshootBtn = UiKit.button(this, P, "进入排查向导", "ghostLine");
         LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         tsLp.setMargins(0, dp(10), 0, 0);
         troubleshootBtn.setLayoutParams(tsLp);
         troubleshootBtn.setVisibility(View.GONE);
@@ -1111,13 +1111,15 @@ public class LauncherActivity extends Activity {
         // ============ v4.3 首页 ============
         // 用户要求：去掉所有分组小标题（写入目标 / 待办模板 / 官方规则集），
         // 卡片本身已经能表达含义，小标题是冗余。
-        // 顺序：状态卡 → 官方规则集 → 取件码写入目标 → 写入格式 → 一键链路测试
+        // 顺序：状态卡 → 取件工作流设置 → 一键链路测试
+        // 规则、写入目标和格式属于同一条工作流，放进一个面板，用分隔线表达层级，
+        // 避免首页变成一串同权重的孤立卡片。
 
         // 官方规则集（4.3：移到状态卡正下方）
         // v4.0 收口：副标题原先是「N 组锚点词 · N 特征词 · N 负向词」——
         // 那是给维护者看的词表规模，对使用者没有意义，还把这一行撑得很挤。
         // 改成说明这行可点（点一下检查最新规则），徽标负责显示结果。
-        LinearLayout ruleCard = UiKit.card(this, P);
+        LinearLayout configCard = UiKit.card(this, P);
         // v4.5：「已是最新」徽标改为可点击，点一下手动拉取最新规则。
         // 频率限制 8 秒一次（见 checkRulesManually），避免连点造成无谓请求。
         final boolean netOn = NetPolicy.autoNetAllowed(this);
@@ -1138,11 +1140,9 @@ public class LauncherActivity extends Activity {
             checkRulesManually(true);
             return true;
         });
-        ruleCard.addView(ruleRow);
-        box.addView(ruleCard, UiKit.cardLp(this, 12));
+        configCard.addView(ruleRow);
 
         // 取件码写入目标（4.3：改名 + 右侧同时显示「自动」与自动选中的具体目标）
-        LinearLayout waCard = UiKit.card(this, P);
         // v4.6：右侧值放进一个可复用的容器，切换后替换容器内容即可就地刷新
         backendValueHolder = new LinearLayout(this);
         backendValueHolder.setOrientation(LinearLayout.HORIZONTAL);
@@ -1154,26 +1154,28 @@ public class LauncherActivity extends Activity {
         LinearLayout backendAcc = (LinearLayout) backendRow.getChildAt(backendRow.getChildCount() - 1);
         backendAcc.addView(UiKit.icon(this, R.drawable.ic_chev_down, 17, P.muteInk));
         backendRow.setOnClickListener(v -> showBackendPicker());
-        waCard.addView(backendRow);
-        // v4.4：这两张是独立卡片，必须有间距（原为 0f 导致与上面的规则集贴在一起）
-        box.addView(waCard, UiKit.cardLp(this, 12));
+        configCard.addView(UiKit.divider(this, P));
+        configCard.addView(backendRow);
 
         // 写入格式（待办模板）
-        LinearLayout tplCard = UiKit.card(this, P);
-        tplCardRef = tplCard;
+        LinearLayout tplSection = new LinearLayout(this);
+        tplSection.setOrientation(LinearLayout.VERTICAL);
+        tplCardRef = tplSection;
         tplValueView = UiKit.value(this, P, modeLabel(currentMode));
         LinearLayout tplRow = UiKit.row(this, P, R.drawable.ic_template, "写入格式",
                 "待办里写什么内容", tplValueView);
         tplRow.setOnClickListener(v -> toggleTplEditor());
-        tplCard.addView(tplRow);
+        tplSection.addView(UiKit.divider(this, P));
+        tplSection.addView(tplRow);
 
         tplEditorBox = new LinearLayout(this);
         tplEditorBox.setOrientation(LinearLayout.VERTICAL);
         // v4.5：默认展开——用户要求三种模式都要直接看到效果预览，不用点开
         tplEditorBox.setVisibility(View.VISIBLE);
         buildTplEditor();
-        tplCard.addView(tplEditorBox);
-        box.addView(tplCard, UiKit.cardLp(this, 12));
+        tplSection.addView(tplEditorBox);
+        configCard.addView(tplSection);
+        box.addView(configCard, UiKit.cardLp(this, 12));
         // 首屏也按当前写入目标同步一次（比如上次关掉了系统待办，只剩内部记录）
         applyBackendDependentUi();
 
@@ -1182,7 +1184,7 @@ public class LauncherActivity extends Activity {
         // （验证「收到短信 → 写进待办」整条链路通不通），
         // 之前是一行普通文字入口，跟别的行长得一样，用户根本注意不到。
         LinearLayout ctCard = UiKit.card(this, P);
-        ctCard.setBackground(UiKit.bg(P.accentSoft, this, 18));
+        ctCard.setBackground(UiKit.bg(P.accentSoft, this, 12));
         chainTestBtn = toolRow(R.drawable.ic_flask, "一键链路测试",
                 "验证「收到短信 → 写入」整条链路是否通", v -> precheckThenOpenChainTest());
         chainTestBtn.setPadding(dp(16), dp(13), dp(16), dp(13));
@@ -1199,7 +1201,7 @@ public class LauncherActivity extends Activity {
             // 现在收进一个「更多选项」弹窗，首页只留一个和「一键链路测试」
             // 同样分量的入口。
             LinearLayout moreCard = UiKit.card(this, P);
-            moreCard.setBackground(UiKit.bg(P.accentSoft, this, 18));
+            moreCard.setBackground(UiKit.bg(P.accentSoft, this, 12));
             LinearLayout moreBtn = toolRow(R.drawable.ic_grid, "更多选项",
                     "反馈、打赏与更多设置",
                     v -> showMoreOptionsDialog());
@@ -1410,7 +1412,7 @@ public class LauncherActivity extends Activity {
 
         LinearLayout notiCard = UiKit.card(this, P);
         notiSwitchOn = isNotiHookFlagOn();
-        verifyNotiFlagIfRootReady();
+        syncNotiConfiguration();
         notiSw = new UiKit.Switch(this, P, notiSwitchOn);
         notiSw.setOnToggle(this::onNotiToggle);
         // v4.4：去掉「多平台」可点击（弹窗已移除），副标题改为说明这个开关的作用
@@ -1577,7 +1579,7 @@ public class LauncherActivity extends Activity {
 
         TextView pick = smallButton("从已安装选择", "ghostLine");
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         plp.setMargins(0, dp(10), 0, 0);
         pick.setLayoutParams(plp);
         pick.setOnClickListener(v -> showInstalledAppPicker(edit));
@@ -2005,6 +2007,8 @@ public class LauncherActivity extends Activity {
         modeRow.setOnClickListener(v -> showModeSwitchDialog());
         perCard.addView(modeRow);
         perCard.addView(UiKit.divider(this, P));
+        perCard.addView(buildAppParcelRow());
+        perCard.addView(UiKit.divider(this, P));
 
         // 4.0：桌面小组件外观设置（改为二级页入口；右侧不再重复报「字号 · 条数」）
         // v4.0.3 第二轮：内部记录关着时不出现——组件读的就是那份记录，
@@ -2029,6 +2033,7 @@ public class LauncherActivity extends Activity {
         pickupNotifySw.setOnToggle(on -> {
             getSharedPreferences("dedup", MODE_PRIVATE).edit()
                     .putBoolean(Notifier.KEY_PICKUP_NOTIFY, on).apply();
+            Notifier.refreshExisting(this);
             refreshPickupNotifyRow();
             Toast.makeText(this, on ? "已开启取件码通知" : "已关闭取件码通知",
                     Toast.LENGTH_SHORT).show();
@@ -2036,6 +2041,9 @@ public class LauncherActivity extends Activity {
         pickupNotifyRow = UiKit.row(this, P, R.drawable.ic_bell, "取件码通知",
                 pickupNotifySub(), pickupNotifySw);
         perCard.addView(pickupNotifyRow);
+
+        perCard.addView(UiKit.divider(this, P));
+        perCard.addView(buildXiaomiSurfacesRow());
 
         // 4.4.0：允许联网检查（默认关；开=3天自动+点行在线查，关=说明框引导去夸克）
         perCard.addView(UiKit.divider(this, P));
@@ -2328,15 +2336,15 @@ public class LauncherActivity extends Activity {
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(6), dp(14), dp(6));
-        t.setBackground(UiKit.bg(P.accent, this, 20));
+        t.setMinHeight(dp(48));
+        t.setBackground(UiKit.bg(P.accent, this, 8));
         t.setOnClickListener(v -> action.run());
         return t;
     }
 
-    /** 「外观」行的副标题：主题 + 当前配色 */
+    /** 「外观」行的副标题：主题 + 底栏效果 */
     private String appearanceLabel() {
-        // v4.2.1：底栏效果搬进外观后，副标题也带上它，一眼看全三项视觉设置
-        return UiKit.themeModeLabel(this) + " · " + P.name
+        return UiKit.themeModeLabel(this)
                 + " · " + (UiKit.navBlur(this) ? "半透明底栏" : "实底栏");
     }
 
@@ -2720,12 +2728,7 @@ public class LauncherActivity extends Activity {
                 .replace("{place}", place).replace("{time}", time);
     }
 
-    /**
-     * 外观面板：主题（跟随系统 / 浅色 / 深色）与配色（四套）合并到一个弹窗。
-     *
-     * <p>v4.0 收口：原先这是设置里两个独立入口（「外观」「主题」），
-     * 两者都是"改界面长什么样"，分开摆会让人以为是两件事。
-     */
+    /** 外观面板：主题与底栏效果。 */
     private void showAppearanceDialog() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -2738,21 +2741,6 @@ public class LauncherActivity extends Activity {
             rebuildUi();
         }));
 
-        wrap.addView(UiKit.spacer(this, 16));
-        wrap.addView(UiKit.text(this, "配色", 12.5f, UiKit.INK3));
-        String[] palettes = new String[UiKit.ALL.length];
-        int paletteChecked = 0;
-        for (int i = 0; i < UiKit.ALL.length; i++) {
-            palettes[i] = UiKit.ALL[i].name;
-            if (UiKit.ALL[i].id.equals(P.id)) paletteChecked = i;
-        }
-        final int pc = paletteChecked;
-        wrap.addView(segmentRow(palettes, pc, w -> {
-            UiKit.setPalette(this, UiKit.ALL[w]);
-            rebuildUi();
-        }));
-
-        // v4.2.1：底栏效果从设置页独立行搬进来——同为视觉样式，跟主题/配色放一起。
         wrap.addView(UiKit.spacer(this, 16));
         wrap.addView(UiKit.text(this, "底栏效果", 12.5f, UiKit.INK3));
         String[] navStyles = {"半透明", "纯实底"};
@@ -2850,6 +2838,11 @@ public class LauncherActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
+        wrap.addView(buildAppParcelRow());
+        wrap.addView(UiKit.divider(this, P));
+        wrap.addView(buildXiaomiSurfacesRow());
+        wrap.addView(UiKit.divider(this, P));
+
         wrap.addView(toolRow(R.drawable.ic_heart, "打赏作者",
                 "纯自愿，不影响任何功能",
                 v -> startActivity(new Intent(this, DonateActivity.class))));
@@ -2887,6 +2880,32 @@ public class LauncherActivity extends Activity {
         wrap.addView(modeRow2);
 
         UiKit.dialog(this, P, R.drawable.ic_grid, "更多选项", null, wrap, 0);
+    }
+
+    private View buildAppParcelRow() {
+        UiKit.Switch toggle = new UiKit.Switch(this, P,
+                getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(TodoProvider.APP_PARCEL_PREF, false));
+        toggle.setOnToggle(on -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean(TodoProvider.APP_PARCEL_PREF, on).apply();
+            ProcessSync.push(this);
+            Toast.makeText(this, on
+                    ? "请在 LSPosed 作用域勾选菜鸟、拼多多，然后重新打开对应 App"
+                    : "已关闭 App 内包裹提取", Toast.LENGTH_LONG).show();
+        });
+        String title = "App 内包裹提取";
+        String subtitle = "菜鸟、拼多多的待取件码";
+        if ("Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER)) {
+            subtitle += " · 请允许取件码助手自启动和被其他应用启动";
+        }
+        LinearLayout row = UiKit.row(this, P, R.drawable.ic_box, title, subtitle, toggle);
+        UiKit.bindSwitchRow(row, toggle, title + "，" + subtitle);
+        return row;
+    }
+
+    private View buildXiaomiSurfacesRow() {
+        return toolRow(R.drawable.ic_bell, "超级岛与背屏",
+                "通知设置、HyperCeiler 解锁与背屏显示说明", v -> XiaomiSurfaces.prompt(this));
     }
 
     // ================================================================
@@ -3139,13 +3158,7 @@ public class LauncherActivity extends Activity {
 
     private void onSdwToggle(boolean next) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_SYS_DIRECT, next).apply();
-        new Thread(() -> {
-            String flag = Repair.TARGET_DIR + "/enable_sys_direct_write";
-            try {
-                Diagnostics.suExecPublic("mkdir -p " + Repair.TARGET_DIR + "; "
-                        + "echo " + (next ? "1" : "0") + " > " + flag + "; chmod 644 " + flag, 15);
-            } catch (Throwable ignored) { }
-        }).start();
+        ProcessSync.push(this);
         if (next) {
             Toast.makeText(this, "已开启冻结免疫直写 ✓\n还需两步：\n"
                     + "1. Magisk/KernelSU 给「com.android.providers.telephony」（短信存储）授权 root\n"
@@ -3179,13 +3192,7 @@ public class LauncherActivity extends Activity {
         if (!sp.contains(KEY_SYS_DIRECT)) {
             sdwOn = !vivoFirstTime;
             sp.edit().putBoolean(KEY_SYS_DIRECT, true).apply();
-            new Thread(() -> {
-                String flag = Repair.TARGET_DIR + "/enable_sys_direct_write";
-                try {
-                    Diagnostics.suExecPublic("mkdir -p " + Repair.TARGET_DIR + "; "
-                            + "echo 1 > " + flag + "; chmod 644 " + flag, 15);
-                } catch (Throwable ignored) { }
-            }).start();
+            ProcessSync.push(this);
         } else {
             sdwOn = sp.getBoolean(KEY_SYS_DIRECT, true);
         }
@@ -3601,110 +3608,19 @@ public class LauncherActivity extends Activity {
     //  通知取件开关的真实可用状态（v3.1.1 逻辑原样保留）
     // ================================================================
 
-    /**
-     * 通知开关的当前状态。
-     *
-     * <p>v4.0.2 第八轮（来自 PR #14）：<b>不再直接读标志文件</b>。
-     * App 沙箱根本进不去 /data/local/tmp（属主 shell:shell，权限 0771），
-     * 旧实现每次 `f.exists()` 都是 false —— 于是<b>开关永远显示为「已关闭」</b>，
-     * 哪怕通知通道其实是开着的。这正是 PR 里报的那个现象。
-     *
-     * <p>现在以本地偏好为准（开关每次改动都会同步写偏好，两者本来就是一起写的），
-     * 再由 {@link #verifyNotiFlagIfRootReady()} 在有 root 会话时静默校对一次。
-     */
+    /** Local preferences are persisted first, then mirrored to framework preferences. */
     private boolean isNotiHookFlagOn() {
         return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("noti_hook", false);
     }
 
-    /**
-     * 有常驻 root 通道时，顺手把标志文件的真实值读回来校对（不额外唤 su）。
-     *
-     * <p>为什么不在页面渲染时直接跑 su：那会让用户每次打开设置都看到一次
-     * Magisk 的「已授予超级用户权限」提示——正是上一轮刚清掉的东西。
-     * 这里只在「本进程已经有 root 通道」时读，属于搭便车。
-     */
-    private void verifyNotiFlagIfRootReady() {
-        if (!RootShell.isReady()) return;
-        new Thread(() -> {
-            String out;
-            try {
-                out = RootShell.exec("cat " + Repair.TARGET_DIR + "/enable_noti_hook 2>/dev/null",
-                        5000);
-            } catch (Throwable t) {
-                return;
-            }
-            if (out == null) return;
-            String v = out.trim();
-            if (!"0".equals(v) && !"1".equals(v)) return;
-            final boolean actual = "1".equals(v);
-            final boolean cached = isNotiHookFlagOn();
-            if (actual == cached) return;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putBoolean("noti_hook", actual).apply();
-            runOnUiThread(() -> {
-                notiSwitchOn = actual;
-                if (notiSw != null) notiSw.setChecked(actual);
-                renderNotiSwitchUi();
-            });
-            android.util.Log.i("PICKUPDEBUG", "noti flag corrected from file: " + actual);
-        }, "pickup-noti-flag-verify").start();
-    }
+    private void syncNotiConfiguration() { ProcessSync.push(this); }
 
     private void toggleNotiHookFlag(boolean on) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("noti_hook", on).apply();
-        new Thread(() -> {
-            String flag = Repair.TARGET_DIR + "/enable_noti_hook";
-            try {
-                // 写完立刻回读：写入失败（没 root / 被拒绝）时不留「界面显示开着、
-                // 实际没生效」的假象。回读结果同时作为界面的真实状态。
-                String[] r = Diagnostics.suExecPublic("mkdir -p " + Repair.TARGET_DIR + "; "
-                        + "echo " + (on ? "1" : "0") + " > " + flag + "; chmod 644 " + flag
-                        + ProcessSync.readableConfigCommand(flag)
-                        + "; cat " + flag + " 2>/dev/null", 15);
-                String v = r != null && r.length > 0 && r[0] != null ? r[0].trim() : "";
-                boolean actual = v.contains("1") && !v.contains("0");
-                if (!v.isEmpty() && actual != on) {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putBoolean("noti_hook", actual).apply();
-                    runOnUiThread(() -> {
-                        notiSwitchOn = actual;
-                        if (notiSw != null) notiSw.setChecked(actual);
-                        renderNotiSwitchUi();
-                    });
-                }
-            } catch (Throwable ignored) { }
-        }).start();
+        ProcessSync.push(this);
     }
 
-    /**
-     * 后台核对 LSPosed 作用域里有没有勾框架那一项（系统框架 system / 旧版 Android 系统 android）。
-     *
-     * 复用现成能力，不自己重写查库逻辑：Diagnostics.checkScope 内部就是调
-     * Repair.lsposedStatus(ctx)（root 跑 sqlite3 读 /data/adb/lspd/config/modules_config.db），
-     * 但它是 private 且需要先知道 root 是否可用；这里直接用底层的公开方法
-     * Repair.lsposedStatus，拿它已经算好的 missingScope 即可。
-     *
-     * 取舍（简化版）：**只在开关为「已开启」时才查**——
-     *  ① 作用域检查要 root + sqlite3，约 2-5 秒，不能同步跑在按钮初始化里（界面必须秒开）；
-     *  ② 开关默认关闭，对绝大多数用户这次查库毫无意义，白白多一次 su；
-     *  ③ 「缺 android」这个结论只在开关打开时才有意义，关着时按钮本来就显示「已关闭」。
-     * 另外：配置库读不到（没 root / 没装 LSPosed）或模块未启用时不下结论，
-     * 保持标志文件的原始显示——这两种情况由上方「🔍 排查问题」向导负责。
-     *
-     * @param force true=忽略节流强制复查（开关刚被切换时用）
-     */
-    /**
-     * 通知作用域检查。
-     *
-     * <p>v4.0.1：这一步要读 LSPosed 配置库，走的是 su ——于是每次回到前台
-     * 都会触发一次 Magisk 的「已授予超级用户权限」提示。
-     * 用户反馈这个提示「没有价值、没有意义」。
-     *
-     * <p>改法：默认<b>不自动检查</b>。它要回答的是「通知提取能不能用」，
-     * 而这个问题的答案在用户打开「通知提取」页时才有意义——
-     * 所以改成：进入那一页时才查一次（并缓存结果），
-     * 以及用户主动打开通知开关时才查。
-     */
+    /** Query the framework service on demand; no root or private LSPosed database. */
     private void checkNotiHookScopeAsync(boolean force) {
         long now = System.currentTimeMillis();
         if (!force && now - lastNotiScopeCheck < NOTI_SCOPE_CHECK_INTERVAL) return;
@@ -3717,7 +3633,7 @@ public class LauncherActivity extends Activity {
         new Thread(() -> {
             boolean blocked = false;
             try {
-                blocked = androidMissingFromScope(Repair.lsposedStatus(this));
+                blocked = systemMissingFromScope(Repair.lsposedStatus(this));
             } catch (Throwable ignored) { }
             final boolean b = blocked;
             runOnUiThread(() -> {
@@ -3728,12 +3644,12 @@ public class LauncherActivity extends Activity {
         }).start();
     }
 
-    private boolean androidMissingFromScope(Repair.LsposedStatus st) {
+    private boolean systemMissingFromScope(Repair.LsposedStatus st) {
         if (st == null) return false;
-        if (!st.dbReadable || !st.moduleEnabled) return false;
+        if (!st.scopeReadable || !st.moduleEnabled) return false;
         if (st.missingScope == null) return false;
         for (String p : st.missingScope.split("[、,，]")) {
-            if ("android".equals(p.trim())) return true;
+            if ("system".equals(p.trim())) return true;
         }
         return false;
     }
@@ -3773,7 +3689,7 @@ public class LauncherActivity extends Activity {
         heroTitle.setText("正在检查…");
         heroSub.setText(force ? "完整体检需要 root 授权，约需 5-10 秒" : "快速检查，不触发 root 授权");
         heroIcon.setImageResource(R.drawable.ic_check);
-        heroCard.setBackground(UiKit.bg(P.hero, this, 18));
+        heroCard.setBackground(UiKit.bg(P.hero, this, 12));
         heroIcon.setColorFilter(P.heroInk, android.graphics.PorterDuff.Mode.SRC_IN);
         heroTitle.setTextColor(P.heroInk);
         heroSub.setTextColor(P.heroSubInk);
@@ -3843,31 +3759,31 @@ public class LauncherActivity extends Activity {
             heroTitle.setText("体检异常");
             heroSub.setText(err);
             heroIcon.setImageResource(R.drawable.ic_alert);
-            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 18));
+            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 12));
             heroIcon.setColorFilter(P.heroWarnInk, android.graphics.PorterDuff.Mode.SRC_IN);
             heroTitle.setTextColor(P.heroWarnInk);
             heroSub.setTextColor(P.heroWarnSubInk);
         } else if (allOk) {
-            heroTitle.setText("一切正常 · 已激活");
+            heroTitle.setText("模块已激活");
             if (full) {
                 // 项数不再写死：体检项增加时（这轮加了「配置快照」）文案会自己跟上，
                 // 否则会出现「清单里 7 项、副标题说 6 项」这种自相矛盾。
                 int n = checks == null ? 0 : checks.size();
                 heroSub.setText(n > 0
-                        ? "LSPosed 已注入 · " + n + " 项体检全部通过"
-                        : "LSPosed 已注入 · 体检全部通过");
+                        ? "LSPosed 服务已连接 · " + n + " 项体检全部通过"
+                        : "LSPosed 服务已连接 · 体检全部通过");
             } else {
                 // v4.0.2：轻量体检只覆盖 2 项，措辞必须准确——
                 // 说「全部通过」会让用户以为跑过完整检测，那是骗人。
                 //
                 // v4.0.2 第三轮：点击语义变了（现在是展开清单，不是跑体检），
                 // 文案跟着改，否则会误导用户以为点一下就会弹 root 授权。
-                heroSub.setText("LSPosed 已注入 · 点此查看校验清单");
+                heroSub.setText("LSPosed 服务已连接 · 点此查看校验清单");
                 heroSub.setMaxLines(1);
                 heroSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
             heroIcon.setImageResource(R.drawable.ic_check);
-            heroCard.setBackground(UiKit.bg(P.hero, this, 18));
+            heroCard.setBackground(UiKit.bg(P.hero, this, 12));
             heroIcon.setColorFilter(P.heroInk, android.graphics.PorterDuff.Mode.SRC_IN);
             heroTitle.setTextColor(P.heroInk);
             heroSub.setTextColor(P.heroSubInk);
@@ -3875,7 +3791,7 @@ public class LauncherActivity extends Activity {
             heroTitle.setText(failed + " 项待处理");
             heroSub.setText("体检 " + (total - failed) + "/" + total + " 通过 · 点此查看清单");
             heroIcon.setImageResource(R.drawable.ic_alert);
-            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 18));
+            heroCard.setBackground(UiKit.bg(P.heroWarn, this, 12));
             heroIcon.setColorFilter(P.heroWarnInk, android.graphics.PorterDuff.Mode.SRC_IN);
             heroTitle.setTextColor(P.heroWarnInk);
             heroSub.setTextColor(P.heroWarnSubInk);
@@ -4102,26 +4018,42 @@ public class LauncherActivity extends Activity {
         recordManager.onActivityResult(requestCode, resultCode, data);
     }
 
+    private final Runnable frameworkChanged = () -> runOnUiThread(() -> {
+        lastHealthAt = 0;
+        refreshHealth(false);
+        checkNotiHookScopeAsync(true);
+        maybeGuideMissingScope();
+    });
+
+    @Override protected void onPause() {
+        FrameworkClient.removeListener(frameworkChanged);
+        super.onPause();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        FrameworkClient.addListener(frameworkChanged);
         // 首启模式选择 / 简洁模式跳转时没有建界面，此时不能碰任何视图
         if (!uiReady) return;
+        long now = System.currentTimeMillis();
+        boolean runMaintenance = now - lastResumeMaintenanceAt >= RESUME_MAINTENANCE_INTERVAL;
+        if (runMaintenance) lastResumeMaintenanceAt = now;
         // v4.0.2：启动时自动清理过期记录。
         // 用户原话：「如果设置的过期时间是 90 天，那么过了日期应该立马就被清理掉，
         // 不需要我再点击管理并选择『立刻清理已过期的记录』」。
         // 所以保留期必须真的自动生效——用户不点按钮，记录也会按期消失。
-        PickupRepository.get(this).autoPurgeAsync(this);
+        if (runMaintenance) PickupRepository.get(this).autoPurgeAsync(this);
         // v4.0.6：进 App 顺手刷一次桌面组件。
         // 组件原先只在「数据经 Room 写入成功后」刷新；库被别的途径改过、
         // 或某次刷新回调丢了，组件就会停在旧快照上（真机上出现过：库里已删的码
         // 还挂在组件第一行）。这条刷新很便宜，相当于给组件一个自愈机会。
-        PickupWidgetProvider.refreshAsync(this);
+        if (runMaintenance) PickupWidgetProvider.refreshAsync(this);
         maybeGuideMissingScope();
         refreshPickupCard();
         refreshHealth();
         notiSwitchOn = isNotiHookFlagOn();
-        verifyNotiFlagIfRootReady();
+        if (runMaintenance) syncNotiConfiguration();
         if (notiSw != null) notiSw.setChecked(notiSwitchOn, false);
         renderNotiSwitchUi();
         // v4.0.1：不再在这里自动查 LSPosed 作用域——那一步要走 su，
@@ -4130,8 +4062,10 @@ public class LauncherActivity extends Activity {
         if (currentTab == 1) {
             checkNotiHookScopeAsync(false);
         }
-        UpdateCenter.maybeCheck(this);
-        refreshUserRuleCard();
+        if (runMaintenance) {
+            UpdateCenter.maybeCheck(this);
+            refreshUserRuleCard();
+        }
     }
 
     /** v2.8.0：疑似漏抓错题本（菜单入口 → 现在挂在「规则 → 工具」） */
@@ -4290,7 +4224,7 @@ public class LauncherActivity extends Activity {
     }
 
     /**
-     * 滚动区底部留白：底栏是悬浮的，底下必须留出足够空间，
+     * 滚动区底部留白：底栏覆盖内容区底部，必须留出足够空间，
      * 否则最后一张卡会被底栏压住（1.0x 时 148dp 就够）。
      *
      * <p>系统字体放大后（老人常用 1.3x / 1.5x），底栏高度与文字行数都会变长，
@@ -4450,7 +4384,7 @@ public class LauncherActivity extends Activity {
                 showTroubleshootDialog("排查异常：" + t.getMessage(), null, null);
                 return;
             }
-            Diagnostics.Check inject = findCheck(checks, "LSPosed 注入");
+            Diagnostics.Check inject = findCheck(checks, "LSPosed 服务");
             Diagnostics.Check root = findCheck(checks, "root 授权");
             Diagnostics.Check scope = findCheck(checks, "LSPosed 作用域");
             Diagnostics.Check notif = findCheck(checks, "通知权限");
@@ -4643,18 +4577,19 @@ public class LauncherActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         b.setTypeface(null, Typeface.BOLD);
         b.setPadding(dp(8), dp(10), dp(8), dp(10));
+        b.setMinHeight(dp(48));
         if ("primary".equals(kind)) {
             b.setTextColor(P.onAccent);
-            b.setBackground(UiKit.bg(P.accent, this, 13));
+            b.setBackground(UiKit.bg(P.accent, this, 8));
         } else if ("warn".equals(kind)) {
             b.setTextColor(UiKit.inkOn(UiKit.WARN));
-            b.setBackground(UiKit.bg(UiKit.WARN, this, 13));
+            b.setBackground(UiKit.bg(UiKit.WARN, this, 8));
         } else if ("ghostLine".equals(kind)) {
             b.setTextColor(P.accentInk);
-            b.setBackground(UiKit.bg(0x00000000, this, 13, P.accent, 1.4f));
+            b.setBackground(UiKit.bg(0x00000000, this, 8, P.accent, 1.4f));
         } else {
             b.setTextColor(UiKit.INK2);
-            b.setBackground(UiKit.bg(P.cardSoft, this, 13, P.line, 1f));
+            b.setBackground(UiKit.bg(P.cardSoft, this, 8, P.line, 1f));
         }
         if (iconRes != 0) {
             android.graphics.drawable.Drawable d = getDrawable(iconRes);

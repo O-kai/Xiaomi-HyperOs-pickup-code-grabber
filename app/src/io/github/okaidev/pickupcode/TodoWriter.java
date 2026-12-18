@@ -4,10 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.InputStreamReader;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -114,6 +112,10 @@ public class TodoWriter {
      * 需要跨进程回执或区分「去重 / 失败」时用这个。
      */
     public static HandleResult handleDetailed(Context ctx, String sender, String body) {
+        return handleDetailed(ctx, sender, body, java.util.Collections.emptyList());
+    }
+
+    static HandleResult handleDetailed(Context ctx, String sender, String body, List<String> completedReplays) {
         // v3.0.0：记录发送方，供用户规则的 senderContains 过滤使用
         // v3.0.0：发送方以显式参数一路传递到提取引擎（避免并发串号）
         // 黑名单预检（12306/银行/广告等）
@@ -121,7 +123,12 @@ public class TodoWriter {
             Log.i(TAG, "blacklist skip: len=" + body.length());
             return new HandleResult(new ArrayList<>(), 0, 0, 0, "blacklisted", "");
         }
-        List<String> codes = PickupExtractor.extract(sender, body);
+        List<String> codes = new ArrayList<>(PickupExtractor.extract(sender, body));
+        int parsedCount = codes.size();
+        codes.removeAll(completedReplays);
+        if (parsedCount > 0 && codes.isEmpty()) {
+            return new HandleResult(codes, parsedCount, parsedCount, 0, "completed_replay", "");
+        }
         if (codes.isEmpty()) {
             // v4.1.0：错题本只收「有码形 token 但没认出来」的短信。
             //
@@ -138,6 +145,21 @@ public class TodoWriter {
             return new HandleResult(codes, 0, 0, 0, "no_code", "");
         }
 
+        return handleParsedDetailed(ctx, codes, resolveSource(sender, body), extractPlace(sender, body));
+    }
+
+    /** Structured app data already contains a code and place; do not reparse it as SMS. */
+    static HandleResult handleAppParcel(Context ctx, String pkg, AppParcelData.Event event) {
+        String body = "取件码 " + event.code + "｜" + event.place;
+        if (isBlacklisted(ctx, body)) {
+            return new HandleResult(new ArrayList<>(), 0, 0, 0, "blacklisted", "");
+        }
+        return handleParsedDetailed(ctx, java.util.Collections.singletonList(event.code),
+                AppParcelData.label(pkg), event.place);
+    }
+
+    private static HandleResult handleParsedDetailed(Context ctx, List<String> codes,
+                                                     String source, String place) {
         String time = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date());
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         // v4.0.3 第二轮：写入目标 = 系统待办 + 软件内部记录。
@@ -147,8 +169,6 @@ public class TodoWriter {
         final boolean noTodo = todoTargets.isEmpty();
 
         List<String> wrote = new ArrayList<>();
-        String place = extractPlace(sender, body);
-        String source = resolveSource(sender, body);
         StringBuilder dedupBuf = new StringBuilder();
         int dedupCount = 0;
         int failedCount = 0;
@@ -164,40 +184,16 @@ public class TodoWriter {
         Set<String> seen = new LinkedHashSet<>(prefs.getStringSet("seen", new LinkedHashSet<>()));
         int mode = prefs.getInt("todo_mode", MODE_FULL);
         String customTpl = prefs.getString("todo_custom", TPL_DEFAULT);
-        // v4.0.6：系统待办的指纹只认「码 + 当天」。
-        // 原来是「码 + 地点」——短信与通知给出的地点不一致时，
-        // 同一个码会在待办里出现两条。按天留一条缝：
-        // 同一个码隔天再来，可能是新包裹（驿站会复用短码），不该永久挡掉。
+        // Local-only reminders keep the daily code fingerprint. System todos use
+        // their current target rows as the authority, regardless of the day.
         String day = time.length() >= 10 ? time.substring(0, 10) : time;
         for (String code : codes) {
             String fingerprint = code + "|" + day;
-            // v4.4.0：跨天同码重复（真机：16-2-9107 在 12-14、12-15 各写了一条待办）。
-            // 指纹带「当天」，隔天再来就失配；但目标库里如果还挂着**同码未完成待办**，
-            // 那是同一包裹的重复通知，不该再插第二条。
-            // 所以判据从「只有指纹命中才查库」改成：不管指纹，先看目标库有没有未完成同码。
-            boolean seenHit = seen.contains(fingerprint);
-            boolean activeThere = !noTodo && activeTodoExists(ctx, todoTargets, code);
-            if (seenHit || activeThere) {
-                // v4.1.0（真机反馈）：指纹是永久保留的，但用户可能在日历里把那条待办
-                // 删掉了、或者已经取件完成。这时驿站把同一条短信再发一遍（重发很常见），
-                // 旧逻辑会永远跳过写入——表现就是「取件记录里有、待办里没有」。
-                // 所以命中后先确认目标库里还有没有**未完成**的待办，没有就照常写。
-                boolean stillThere = noTodo || activeThere;
-                if (stillThere) {
-                    // v4.2.1：命中指纹后不是无脑跳过——同码后来消息带来的新信息，
-                    // 按「只补空缺」回填到已写出的系统待办（跟内部记录 mergeField 同语义）。
-                    // 只有默认模板（结构可解析）才补；自定义/极简一律不动，不猜用户格式。
-                    if (!noTodo && mode == MODE_FULL) {
-                        fillBlankInTargets(ctx, todoTargets, code, source, place);
-                    }
-                    seen.add(fingerprint);
-                    Log.i(TAG, "dedup skip: " + fingerprint);
-                    if (dedupBuf.length() > 0) dedupBuf.append("; ");
-                    dedupBuf.append(fingerprint);
-                    dedupCount++;
-                    continue;
-                }
-                Log.i(TAG, "dedup hit but no active todo, rewrite: " + fingerprint);
+            if (noTodo && seen.contains(fingerprint)) {
+                if (dedupBuf.length() > 0) dedupBuf.append("; ");
+                dedupBuf.append(fingerprint);
+                dedupCount++;
+                continue;
             }
             seen.add(fingerprint);
             String content = buildContent(mode, customTpl, code, source, place, time);
@@ -209,13 +205,25 @@ public class TodoWriter {
                 ok = true;
                 Log.i(TAG, "TODO SKIP (no todo target): " + code);
             } else {
-                // 多目标：ColorOS 上可能同时勾了「日历待办」和「便签」，
-                // 两个库各写一次；任何一个失败都算这次写入不完全成功。
+                // Check every target before inserting, even on the next day or after
+                // fingerprint eviction. Partial retries must not duplicate successful targets.
                 ok = true;
+                boolean missingTarget = false;
                 for (String target : todoTargets) {
-                    if (!writeTodoFor(ctx, target, content, buildTitle(code, content), place)) {
+                    if (activeTodoExists(ctx, java.util.Collections.singletonList(target), code)) {
+                        if (mode == MODE_FULL) fillBlankInTarget(ctx, target, code, source, place);
+                        continue;
+                    }
+                    missingTarget = true;
+                    if (!writeTodoFor(ctx, target, code, content, buildTitle(code, content), place)) {
                         ok = false;
                     }
+                }
+                if (!missingTarget) {
+                    if (dedupBuf.length() > 0) dedupBuf.append("; ");
+                    dedupBuf.append(fingerprint);
+                    dedupCount++;
+                    continue;
                 }
             }
             if (ok) {
@@ -263,15 +271,14 @@ public class TodoWriter {
      * 指纹仍然会挡掉后续相同的短信——驿站重发短信时就表现为
      * 「取件记录里有、待办里没有」（真机反馈 2026-11-10）。
      *
-     * <p>这里只在命中指纹时多问一句，代价出现在重复短信上（一天一两条），
-     * 正常新取件码完全不经过这条路径。荣耀侧走 Provider 查询（不需要 su），
-     * 其他 ROM 回落到原来那条只读 count 探针。
+     * <p>每次插入前检查各目标，不以当天指纹作为前提。荣耀侧走 Provider 查询，
+     * 其他 ROM 使用只读 count 探针；有回执时仍严格校验目标 ID 与正文。
      */
     private static boolean activeTodoExists(Context ctx, java.util.List<String> targets, String code) {
         for (String t : targets) {
             try {
                 if (NotesBackend.BACKEND_HONOR_TODO.equals(t)) {
-                    if (HonorWriter.existsAlive(ctx, t, code)) return true;
+                    if (HonorWriter.exists(ctx, t, code)) return true;
                 } else if (NotesBackend.BACKEND_OBSIDIAN.equals(t)) {
                     String target = ObsidianBackend.targetPath(ctx);
                     String text = target == null ? null : ObsidianStore.readText(target);
@@ -281,7 +288,7 @@ public class TodoWriter {
                     // SQL 探针查不到，只能按候选待办的正文 XML 判。
                     if (nubiaHasOpenItem(ctx, code)) return true;
                 } else {
-                    String out = runSqlForOutput(ctx, t, NotesBackend.existsSqlOf(t, code));
+                    String out = runSqlForOutput(ctx, t, NotesBackend.existsSqlOf(t, code, TodoLinks.notesWhere(ctx, t, code)));
                     if (out != null && out.trim().matches("\\d+") && !out.trim().equals("0")) return true;
                 }
             } catch (Throwable e) {
@@ -298,38 +305,39 @@ public class TodoWriter {
      * → 有才 UPDATE。自定义模板/极简模式已在调用方排除；这里再靠 merge 的解析边界兜底，
      * 解析不出来一律不动。写入目标开关由调用方的 todoTargets 保证——关掉的后端不在这个列表里。
      */
-    private static void fillBlankInTargets(Context ctx, java.util.List<String> targets,
-                                           String code, String source, String place) {
-        for (String t : targets) {
-            try {
-                if (NotesBackend.BACKEND_HONOR_TODO.equals(t)) {
-                    // 荣耀走 Provider：HonorWriter 按实际表结构现场拼，不用这里的通用 SQL
-                    HonorWriter.fillBlank(ctx, t, code, source, place);
-                    continue;
-                }
-                // 两个 opt-in 后端不是 sqlite 目标，必须在这里分流：
-                // 走到下面的 selectContentSqlOf 会拼出一条查错误库的 SQL（Obsidian 的
-                // dbPathOf 还是空串），既补不到空缺，还会在日志里制造误导性报错。
-                if (NotesBackend.BACKEND_OBSIDIAN.equals(t)) {
-                    fillBlankObsidian(ctx, code, source, place);
-                    continue;
-                }
-                if (NotesBackend.BACKEND_NUBIA.equals(t)) {
-                    fillBlankNubia(ctx, code, source, place);
-                    continue;
-                }
-                String old = runSqlForOutput(ctx, t, NotesBackend.selectContentSqlOf(t, code));
-                if (old == null || old.trim().isEmpty()) continue;
-                // sqlite3 输出可能有多行，只取第一行（SQL 已 LIMIT 1）
-                String line = old.split("\\r?\\n", 2)[0];
-                TodoContentMerge.Result r = TodoContentMerge.fill(line, code, source, place);
-                if (r.changed) {
-                    int n = runSql(ctx, t, NotesBackend.fillContentSqlOf(t, code, r.content));
-                    Log.i(TAG, "FILL BLANK: target=" + t + " code=" + code + " rows=" + n);
-                }
-            } catch (Throwable e) {
-                Log.w(TAG, "fillBlankInTargets(" + t + ") failed: " + e);
+    private static void fillBlankInTarget(Context ctx, String backend,
+                                          String code, String source, String place) {
+        try {
+            if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {
+                HonorWriter.fillBlank(ctx, backend, code, source, place);
+                return;
             }
+            if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) {
+                fillBlankObsidian(ctx, code, source, place);
+                return;
+            }
+            if (NotesBackend.BACKEND_NUBIA.equals(backend)) {
+                fillBlankNubia(ctx, code, source, place);
+                return;
+            }
+            String owned = TodoLinks.notesWhere(ctx, backend, code);
+            if (owned == null || "0".equals(owned)) return;
+            String row = runSqlForOutput(ctx, backend, NotesBackend.selectOwnedContentSql(backend, owned));
+            if (row == null) return;
+            int separator = row.indexOf('|');
+            if (separator <= 0) return;
+            long id = Long.parseLong(row.substring(0, separator));
+            String previous = row.substring(separator + 1).replaceFirst("\\r?\\n$", "");
+            TodoContentMerge.Result merged = TodoContentMerge.fill(previous, code, source, place);
+            if (!merged.changed) return;
+            String changed = runSqlForOutput(ctx, backend, ".bail on\n.timeout 5000\n"
+                    + NotesBackend.fillOwnedContentSql(backend, id, previous, merged.content));
+            if (changed != null && "1".equals(changed.trim())) {
+                TodoLinks.remember(ctx, backend, code, NotesBackend.dbPathOf(backend),
+                        TodoLinks.table(backend), TodoLinks.column(backend), id, merged.content);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Todo field update failed: " + e.getClass().getSimpleName());
         }
     }
 
@@ -442,17 +450,6 @@ public class TodoWriter {
      */
     private static final long SU_TIMEOUT_MS = 15_000L;
 
-    /** 超时销毁进程后读取残余输出（此时流随时会 EOF，不能再阻塞等） */
-    private static void drainQuietly(java.io.InputStream in, StringBuilder sb) {
-        try {
-            java.io.BufferedReader br = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(in, "UTF-8"));
-            String line;
-            int n = 0;
-            while ((line = br.readLine()) != null && n++ < 40) sb.append(line).append("\n");
-        } catch (Throwable ignored) { }
-    }
-
     /** 按模板构建待办内容 */
     public static String buildContent(int mode, String customTpl, String code, String source, String place, String time) {
         switch (mode) {
@@ -552,46 +549,42 @@ public class TodoWriter {
             String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"};
             String trace = "";
             for (String suBin : suBins) {
-                String cmd = suBin + " -M -c \"id; " + buildSuCmd(ctx, backend, dbPath, sqlFile) + "\"";
                 Log.i(TAG, "su attempt(" + suBin + ")");
-                Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
-                StringBuilder out = new StringBuilder();
-                StringBuilder err = new StringBuilder();
-                // v3.1.0：这里必须超时。
-                //  ① 无超时且 drain() 在 waitFor() 之前 —— su 卡在 Magisk/KernelSU 授权弹窗时
-                //     流不关闭、drain 不返回、waitFor 永远等不到，调用线程会被永久挂死。
-                //  ② 写库发生在 DEDUP_LOCK 内，一旦挂死锁永不释放，
-                //     后续所有短信全部阻塞（Receiver 在主线程 → App ANR；Provider 在 Binder 线程 → 短信入库卡住）。
-                final Process proc = p;
-                final boolean[] done = {false};
-                Thread killer = new Thread(() -> {
-                    try { proc.waitFor(); } catch (Throwable ignored) { }
-                    done[0] = true;
-                });
-                killer.start();
-                killer.join(SU_TIMEOUT_MS);
-                if (!done[0]) {
-                    try { p.destroyForcibly(); } catch (Throwable ignored) { }
-                    drainQuietly(p.getInputStream(), out);
-                    drainQuietly(p.getErrorStream(), err);
+                // Keep query stdout clean: an `id` prefix breaks numeric/schema results.
+                Process p;
+                try {
+                    p = Runtime.getRuntime().exec(new String[]{suBin, "-M", "-c",
+                            buildSuCmd(ctx, backend, dbPath, sqlFile)});
+                } catch (java.io.IOException e) {
+                    trace += "su=" + suBin + " unavailable；";
+                    lastWriteDiag = "全部 su 路径失败 → " + trace;
+                    continue;
+                }
+                ProcessOutput.Result result = ProcessOutput.collect(p, SU_TIMEOUT_MS);
+                if (result.timedOut) {
                     lastWriteDiag = "写入超时（" + (SU_TIMEOUT_MS / 1000) + "秒）：可能是 root 未授权或授权弹窗未处理";
                     Log.e(TAG, "su attempt(" + suBin + ") timed out " + SU_TIMEOUT_MS + "ms");
                     continue;
                 }
-                int code = p.exitValue();
-                Log.i(TAG, "sqlite exit=" + code + " out=" + out.toString().trim()
-                        + " err=" + err.toString().trim());
+                int code = result.code;
+                String out = result.out;
+                String err = result.err;
+                Log.i(TAG, "sqlite exit=" + code);
                 if (code == 0) {
-                    lastWriteDiag = "OK（su=" + suBin + "）" + (err.length() > 0
-                            ? " stderr=" + tail(err.toString(), 160) : "");
-                    return out.toString();
+                    lastWriteDiag = "OK（su=" + suBin + "）" + (!err.isEmpty()
+                            ? " stderr=" + tail(err, 160) : "");
+                    return out;
                 }
                 trace += "su=" + suBin + " exit=" + code
-                        + " err=" + tail(err.toString(), 160) + "；";
+                        + " err=" + tail(err, 160) + "；";
                 // 未授权的 su 会输出 "not found"/"Permission denied" —— 记录下来便于诊断。
                 // 把常驻通道的原因一并带上：真因常常在那里（表不存在 / 库路径不对）。
                 lastWriteDiag = "写入失败：" + shellWhy + "；一次性 su 也失败 → " + trace;
             }
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            lastWriteDiag = "SQL 执行已中断";
             return null;
         } catch (Throwable t) {
             lastWriteDiag = "runSqlForOutput 异常: " + t;
@@ -720,6 +713,7 @@ public class TodoWriter {
      * @return 成功写入的目标数；0 表示没有待办目标或全部失败
      */
     public static int markDoneAll(Context ctx, String code) {
+        synchronized (DEDUP_LOCK) {
         java.util.List<String> targets = NotesBackend.todoTargets(ctx);
         int ok = 0;
         for (String t : targets) {
@@ -747,12 +741,15 @@ public class TodoWriter {
                     if (markDoneNubia(ctx, code)) ok++;
                     continue;
                 }
-                if (runSql(ctx, t, NotesBackend.markDoneSqlOf(t, code)) == 0) ok++;
+                String owned = TodoLinks.notesWhere(ctx, t, code);
+                if (owned == null || "0".equals(owned)) continue;
+                if (runSql(ctx, t, NotesBackend.markDoneSqlOf(t, code, owned)) == 0) ok++;
             } catch (Throwable e) {
                 Log.w(TAG, "markDone(" + t + ") failed: " + e);
             }
         }
         return ok;
+        }
     }
 
     /**
@@ -766,19 +763,28 @@ public class TodoWriter {
      * 免得新后端被从一条没有地点的路径调进来、分组静默失效。</p>
      */
     private static synchronized boolean writeTodoFor(Context ctx, String backend,
-                                                     String content, String title, String place) {
+                                                     String code, String content, String title, String place) {
         // v4.1.0：荣耀侧先走 CalendarProvider、失败再按表结构直写，逻辑在 HonorWriter 里
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {
-            boolean ok = HonorWriter.write(ctx, backend, content, title);
+            boolean ok = HonorWriter.write(ctx, backend, code, content, title);
             if (ok) lastWriteDiag = "OK（荣耀）" + HonorWriter.getLastDiag();
             else lastWriteDiag = "荣耀写入失败：" + HonorWriter.getLastDiag();
             return ok;
         }
         if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return writeObsidian(ctx, content, place);
         if (NotesBackend.BACKEND_NUBIA.equals(backend)) return writeNubia(ctx, content, place);
-        String sql = ".timeout 5000\n" + NotesBackend.insertSqlOf(backend, content, title);
-        boolean ok = runSql(ctx, backend, sql) == 0;
-        return ok;
+        String sql = ".bail on\n.timeout 5000\n" + NotesBackend.insertSqlOf(backend, content, title)
+                + TodoMatch.CAPTURE_ROW_SQL;
+        String output = runSqlForOutput(ctx, backend, sql);
+        if (output == null) return false;
+        long rowId = TodoMatch.insertedRow(output);
+        if (rowId <= 0) {
+            lastWriteDiag = "待办写入缺少目标行 ID";
+            return false;
+        }
+        TodoLinks.remember(ctx, backend, code, NotesBackend.dbPathOf(backend),
+                TodoLinks.table(backend), TodoLinks.column(backend), rowId, content);
+        return true;
     }
 
     /** 取件码入参白名单（新增后端在做文件/SQL 拼接前的统一防线） */
@@ -1147,16 +1153,6 @@ public class TodoWriter {
         return NotesBackend.chmodCmdOf(backend)
                 + "LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " "
                 + dbPath + " < " + sqlFile.getAbsolutePath();
-    }
-
-    private static void drain(java.io.InputStream in, StringBuilder sb) {
-        try {
-            byte[] buf = new byte[1024];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                sb.append(new String(buf, 0, n, "UTF-8"));
-            }
-        } catch (Throwable ignored) { }
     }
 
     private static String sqlEscape(String s) {

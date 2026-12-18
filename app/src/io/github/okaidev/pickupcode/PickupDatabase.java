@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase;
 import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
 
-@Database(entities = {PickupRecord.class}, version = 2, exportSchema = false)
+@Database(entities = {PickupRecord.class, PickupEvent.class}, version = 3, exportSchema = false)
 public abstract class PickupDatabase extends RoomDatabase {
 
     private static volatile PickupDatabase INSTANCE;
@@ -31,6 +31,29 @@ public abstract class PickupDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_2_3 = new Migration(2, 3) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            try (android.database.Cursor columns = db.query("PRAGMA table_info(pickup_records)")) {
+                boolean hasRawSources = false;
+                while (columns.moveToNext()) {
+                    if ("raw_sources".equals(columns.getString(1))) {
+                        hasRawSources = true;
+                        break;
+                    }
+                }
+                if (!hasRawSources) MIGRATION_1_2.migrate(db);
+            }
+            db.execSQL("CREATE TABLE IF NOT EXISTS `pickup_events` "
+                    + "(`event_hash` TEXT NOT NULL, `record_id` INTEGER NOT NULL, "
+                    + "PRIMARY KEY(`event_hash`), FOREIGN KEY(`record_id`) "
+                    + "REFERENCES `pickup_records`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_pickup_events_record_id` "
+                    + "ON `pickup_events` (`record_id`)");
+            db.execSQL("INSERT OR IGNORE INTO pickup_events(event_hash,record_id) "
+                    + "SELECT event_hash,id FROM pickup_records WHERE event_hash IS NOT NULL");
+        }
+    };
+
     public static PickupDatabase get(Context context) {
         if (INSTANCE == null) {
             synchronized (PickupDatabase.class) {
@@ -40,7 +63,7 @@ public abstract class PickupDatabase extends RoomDatabase {
                             PickupDatabase.class,
                             "pickup_records.db"
                     )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build();
                 }
             }

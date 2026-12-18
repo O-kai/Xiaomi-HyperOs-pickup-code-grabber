@@ -3,10 +3,6 @@ package io.github.okaidev.pickupcode;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
  * 小米笔记排序计数器在进程内的修正（v4.4.0，替代「改文件 + 强杀进程」）。
@@ -34,41 +30,31 @@ final class XiaomiTodoSortHook {
 
     private XiaomiTodoSortHook() { }
 
-    static void install(XC_LoadPackage.LoadPackageParam lp) {
+    static void install(ClassLoader loader) {
         try {
-            Class<?> v7 = XposedHelpers.findClass("m7.v7", lp.classLoader);
-            XposedHelpers.findAndHookMethod(v7, "b", new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    try {
-                        Object r = param.getResult();
-                        if (!(r instanceof Long)) return;
-                        long got = (Long) r;
-                        long dbMax = unfinishedMaxSort();
-                        if (dbMax <= 0 || got > dbMax) return;
-                        long fixed = dbMax + STEP;
-                        param.setResult(fixed);
-                        // 用它自己的写入 API 把计数器推到 fixed（同步更新内存缓存）
-                        try {
-                            Class<?> mn = XposedHelpers.findClass("mn.a", lp.classLoader);
-                            XposedHelpers.callStaticMethod(mn, "I",
-                                    new Class<?>[]{long.class}, new Object[]{fixed});
-                        } catch (Throwable t) {
-                            log("persist fail: " + t);
-                        }
-                        log("X-NOTES sort fix: " + got + " -> " + fixed + " (dbMax=" + dbMax + ")");
-                    } catch (Throwable t) {
-                        log("X-NOTES after err: " + t);
-                    }
+            Class<?> v7 = Reflect.findClass("m7.v7", loader);
+            HookRuntime.intercept(v7.getDeclaredMethod("b"), chain -> {
+                Object result = chain.proceed();
+                if (!(result instanceof Long)) return result;
+                long max = unfinishedMaxSort();
+                if (max <= 0 || (Long) result > max || max > Long.MAX_VALUE - STEP) return result;
+                long fixed = max + STEP;
+                try {
+                    java.lang.reflect.Method save = Reflect.findClass("mn.a", loader)
+                            .getDeclaredMethod("I", long.class);
+                    save.setAccessible(true);
+                    save.invoke(null, fixed);
+                } catch (Throwable t) {
+                    log("persist fail: " + t.getClass().getSimpleName());
                 }
+                return fixed;
             });
-            log("X-NOTES OK (m7.v7.b) @" + lp.packageName);
+            log("X-NOTES OK (m7.v7.b)");
         } catch (Throwable t) {
-            log("X-NOTES NOT FOUND @" + lp.packageName + ": " + t);
+            log("X-NOTES unavailable: " + t.getClass().getSimpleName());
         }
     }
 
-    /** 读库内「未完成」待办的最大 custom_sort_id（笔记进程自己 uid 可读自己的库） */
     private static long unfinishedMaxSort() {
         SQLiteDatabase db = null;
         Cursor c = null;
@@ -87,6 +73,6 @@ final class XiaomiTodoSortHook {
     }
 
     private static void log(String s) {
-        try { XposedBridge.log(TAG + ": " + s); } catch (Throwable ignored) { }
+        try { ModuleLog.log(TAG + ": " + s); } catch (Throwable ignored) { }
     }
 }

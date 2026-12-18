@@ -13,8 +13,18 @@ public interface PickupDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     long insert(PickupRecord record);
 
-    @Query("SELECT * FROM pickup_records WHERE event_hash = :hash LIMIT 1")
+    @Query("SELECT * FROM pickup_records WHERE event_hash = :hash OR id = "
+            + "(SELECT record_id FROM pickup_events WHERE event_hash = :hash) LIMIT 1")
     PickupRecord findByEventHash(String hash);
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    void insertEvent(PickupEvent event);
+
+    @Query("DELETE FROM pickup_events WHERE event_hash = :hash")
+    void forgetEvent(String hash);
+
+    @Query("UPDATE pickup_records SET event_hash = :retiredHash WHERE id = :id")
+    void retireEventHash(long id, String retiredHash);
 
     @Query("SELECT * FROM pickup_records WHERE code = :code "
             + "AND COALESCE(place, '') = COALESCE(:place, '') "

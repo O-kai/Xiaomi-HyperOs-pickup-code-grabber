@@ -8,9 +8,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 通知（平台 API，无 androidx 依赖）：
@@ -21,23 +25,19 @@ public class Notifier {
 
     private static final String TAG = "PICKUPDEBUG";
     private static final String CHANNEL_ID = "pickup";
-    /** 同一条短信里第 2 个及以后的码走这条静默渠道（不响铃、不震动） */
+
+    static final int PICKUP_ID = 1001;
+    static final int LEGACY_REAR_ID = 1003;
+    private static final AtomicLong REVISION = new AtomicLong();
+    private static final AtomicLong ALERT_REVISION = new AtomicLong();
+    private static final Handler REFRESH_HANDLER = new Handler(Looper.getMainLooper());
+    private static final Object REFRESH_LOCK = new Object();
+    private static final long REFRESH_DEBOUNCE_MS = 160L;
+    private static Context pendingRefreshContext;
+    private static boolean refreshScheduled;
+
     private static final String CHANNEL_QUIET = "pickup_quiet";
 
-    /**
-     * 收到取件码后的提醒。
-     *
-     * <p><b>v4.2.1：一个取件码一条通知。</b>以前是「全部码拼成一条」——
-     * 一条短信里有两个码时，待办里是两条，通知里却只有一条标题写着
-     * 「12-3-4567 58-2-9041」，用户以为只收到一个件。
-     *
-     * <p>拆开之后：
-     * <ul>
-     *   <li>id 按取件码 hash 取模，同一个码再来一次是「更新」而不是多一条；</li>
-     *   <li>只有第一条响铃/震动，后面的静音——一次来 5 个码不该响 5 次；</li>
-     *   <li>每条通知各自带「已取件 <这个码>」按钮，点击也只复制这一个码。</li>
-     * </ul>
-     */
     /** 收件通知开关的 prefs key；默认开（用户 2026-11-27 要求：默认弹、可手动关） */
     public static final String KEY_PICKUP_NOTIFY = "pickup_notify";
 
@@ -52,7 +52,7 @@ public class Notifier {
         }
     }
 
-    public static void notifyCodes(Context ctx, List<String> codes, String titleExtra) {
+    private static void notifyPerCode(Context ctx, List<String> codes, String titleExtra) {
         if (codes == null || codes.isEmpty()) return;
         // v4.2.1：统一关断点。三个调用方（已写待办 / 仅内部记录 / 写入失败）都走这里，
         // 关掉后不再弹通知栏，但待办、内部记录、小组件完全不受影响。
@@ -89,6 +89,7 @@ public class Notifier {
 
                 Intent open = new Intent(ctx, NotificationActionActivity.class);
                 open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                open.setData(Uri.parse("pickupcode://notification/copy/" + Uri.encode(code)));
                 open.putExtra("copy", code);
                 PendingIntent pi = PendingIntent.getActivity(ctx, 1000 + i, open,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -96,7 +97,7 @@ public class Notifier {
                 Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
                         ? new Notification.Builder(ctx, channel)
                         : new Notification.Builder(ctx);
-                b.setSmallIcon(ctx.getApplicationInfo().icon);
+                b.setSmallIcon(R.drawable.ic_pickup_parcel);
                 b.setContentTitle(code);
                 b.setContentText(text);
                 b.setStyle(new Notification.BigTextStyle().bigText(text));
@@ -107,6 +108,7 @@ public class Notifier {
                 // 动作按钮：已取件（Activity 通道，可唤醒冻结进程）/ 查看待办
                 Intent done = new Intent(ctx, NotificationActionActivity.class);
                 done.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                done.setData(Uri.parse("pickupcode://notification/done/" + Uri.encode(code)));
                 done.putExtra("done", code);
                 PendingIntent pd = PendingIntent.getActivity(ctx, 1100 + i, done,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -123,12 +125,233 @@ public class Notifier {
 
                 // id 跟着取件码走（不用序号）：同一个码重复通知是更新同一条，
                 // 不会因为两次短信条数不同而互相覆盖错位
-                int id = 2000 + (Math.abs(code.hashCode()) % 900);
-                nm.notify(id, b.build());
-                Log.i(TAG, "NOTIFY #" + id + ": " + code);
+                nm.notify("pickup:" + code, 2000, b.build());
             }
         } catch (Throwable t) {
             Log.e(TAG, "notify err: " + t);
+        }
+    }
+
+    public static void notifyCodes(Context ctx, List<String> codes, String titleExtra) {
+        if (ctx == null || codes == null || codes.isEmpty() || !isEnabled(ctx)) return;
+        Context app = ctx.getApplicationContext();
+        if (HyperIsland.protocol(app) < 2 && !(NotesBackend.localSelected(app) && RearScreen.available(app))) {
+            notifyPerCode(app, codes, titleExtra);
+            return;
+        }
+        long revision = REVISION.incrementAndGet();
+        List<String> fallback = new ArrayList<>(codes);
+        if (!NotesBackend.localSelected(app)) {
+            post(app, fallback, titleExtra, fallback.size(), true, null);
+            return;
+        }
+        ALERT_REVISION.accumulateAndGet(revision, Math::max);
+        PickupRepository.get(app).pendingSnapshotAsync(Integer.MAX_VALUE, snapshot -> {
+            if (REVISION.get() != revision) return;
+            postSnapshot(app, snapshot, consumeAlert(revision));
+        });
+    }
+
+    /** Keep an existing reminder consistent after completion/deletion, without resurrecting a swipe. */
+    static void refreshExisting(Context ctx) {
+        if (ctx == null) return;
+        synchronized (REFRESH_LOCK) {
+            pendingRefreshContext = ctx.getApplicationContext();
+            if (refreshScheduled) return;
+            refreshScheduled = true;
+        }
+        REFRESH_HANDLER.postDelayed(() -> {
+            Context app;
+            synchronized (REFRESH_LOCK) {
+                app = pendingRefreshContext;
+                pendingRefreshContext = null;
+                refreshScheduled = false;
+            }
+            if (app != null) refresh(app, false, () -> { });
+        }, REFRESH_DEBOUNCE_MS);
+    }
+
+    static void refreshExisting(Context ctx, Runnable finished) {
+        REFRESH_HANDLER.removeCallbacksAndMessages(null);
+        synchronized (REFRESH_LOCK) {
+            pendingRefreshContext = null;
+            refreshScheduled = false;
+        }
+        refresh(ctx, false, finished);
+    }
+
+    static void refresh(Context ctx, boolean restore, Runnable finished) {
+        try {
+            NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+            long revision = REVISION.incrementAndGet();
+            if (!isEnabled(ctx)) {
+                consumeAlert(revision);
+                for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
+                    if (n.getId() == PICKUP_ID || n.getId() == LEGACY_REAR_ID
+                            || (n.getTag() != null && n.getTag().startsWith("pickup:"))) {
+                        manager.cancel(n.getTag(), n.getId());
+                    }
+                }
+                finished.run();
+                return;
+            }
+            if (!NotesBackend.localSelected(ctx)) {
+                consumeAlert(revision);
+                manager.cancel(PICKUP_ID);
+                manager.cancel(LEGACY_REAR_ID);
+                finished.run();
+                return;
+            }
+            PickupRepository.get(ctx).pendingSnapshotAsync(Integer.MAX_VALUE, snapshot -> {
+                try {
+                    if (REVISION.get() != revision) return;
+                    java.util.Set<String> pendingTags = new java.util.HashSet<>();
+                    for (PickupRecord record : snapshot.items) pendingTags.add("pickup:" + record.code);
+                    for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
+                        String tag = n.getTag();
+                        if (tag != null && tag.startsWith("pickup:") && !pendingTags.contains(tag)) {
+                            manager.cancel(tag, n.getId());
+                        }
+                    }
+                    boolean alert = consumeAlert(revision);
+                    postSnapshot(ctx, snapshot, alert, restore);
+                } finally { finished.run(); }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "notification refresh failed: " + e.getClass().getSimpleName());
+            finished.run();
+        }
+    }
+
+    static void postSnapshot(Context ctx, PickupRepository.PendingSnapshot snapshot, boolean alert) {
+        postSnapshot(ctx, snapshot, alert, false);
+    }
+
+    /** Explicit selection may restore a dismissed notification. Rear screen always uses all pending. */
+    static void pushSelected(Context context) {
+        Context app = context.getApplicationContext();
+        long revision = REVISION.incrementAndGet();
+        ALERT_REVISION.accumulateAndGet(revision, Math::max);
+        PickupRepository.get(app).pendingSnapshotAsync(Integer.MAX_VALUE, snapshot -> {
+            if (REVISION.get() == revision) postSnapshot(app, snapshot, consumeAlert(revision));
+        });
+    }
+
+    static void pendingAvailable(Context context, java.util.Collection<Long> ids) {
+        NotificationSelection.includeNew(context, ids);
+        pushSelected(context);
+    }
+
+    private static boolean consumeAlert(long revision) {
+        long requested = ALERT_REVISION.get();
+        return requested > 0 && requested <= revision && ALERT_REVISION.compareAndSet(requested, 0);
+    }
+
+    private static void postSnapshot(Context ctx, PickupRepository.PendingSnapshot snapshot,
+                                     boolean alert, boolean restore) {
+        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+        manager.cancel(LEGACY_REAR_ID);
+        // A normal refresh must respect a swipe made during the database read.
+        if (!alert && !restore && !hasActiveReminder(ctx)) return;
+        List<PickupRecord> selected = NotificationSelection.filter(ctx, snapshot.items);
+        List<String> codes = new ArrayList<>();
+        for (PickupRecord item : selected) if (codes.size() < 12) codes.add(item.code);
+        if (codes.isEmpty() || !isEnabled(ctx) || (HyperIsland.protocol(ctx) < 2 && !RearScreen.available(ctx))) {
+            ctx.getSystemService(NotificationManager.class).cancel(PICKUP_ID);
+            return;
+        }
+        PickupRecord first = selected.get(0);
+        String place = first.place == null || first.place.isEmpty() ? first.source : first.place;
+        post(ctx, codes, place, selected.size(), alert, snapshot);
+    }
+
+    private static boolean hasActiveReminder(Context context) {
+        for (android.service.notification.StatusBarNotification notification :
+                context.getSystemService(NotificationManager.class).getActiveNotifications()) {
+            if (notification.getId() == PICKUP_ID) return true;
+        }
+        return false;
+    }
+
+    static Notification build(Context ctx, List<String> codes, String place, int count, boolean alert,
+                              PickupRepository.PendingSnapshot pending) {
+        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "取件码通知",
+                NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("收到取件码时提醒，支持小米超级岛");
+        ctx.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        String first = codes.get(0);
+        String summary = count + " 件待取";
+        String text = place == null || place.isEmpty() ? summary : place + " · " + summary;
+        PendingIntent copy = action(ctx, "copy", first, 10);
+        PendingIntent done = action(ctx, "done", first, 11);
+        Intent listIntent = new Intent(ctx, PickupListActivity.class);
+        if (!NotesBackend.localSelected(ctx)) {
+            Intent backend = ctx.getPackageManager().getLaunchIntentForPackage(NotesBackend.targetPkg(ctx));
+            if (backend != null) listIntent = backend;
+        }
+        PendingIntent list = PendingIntent.getActivity(ctx, 12, listIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Action openAction = new Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_pickup_card),
+                "查看全部", list).build();
+        Notification.Action doneAction = new Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_pickup_collect),
+                "已取件", done).build();
+        Notification publicVersion = new Notification.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_pickup_parcel).setContentTitle(summary)
+                .setContentText("解锁后查看取件码").setContentIntent(list).build();
+        Notification.Builder builder = new Notification.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_pickup_parcel).setColor(0xFF315CE8)
+                .setContentTitle(first).setContentText(text).setContentIntent(copy)
+                .setStyle(new Notification.BigTextStyle().bigText(text + "\n" + String.join("  ·  ", codes)))
+                .setSubText("取件码助手").setCategory(Notification.CATEGORY_REMINDER)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
+                .setOnlyAlertOnce(!alert).setAutoCancel(false)
+                .addAction(doneAction).addAction(openAction);
+        if (HyperIsland.protocol(ctx) >= 2) {
+            try {
+                builder.addExtras(HyperIsland.extras(ctx, first,
+                        place == null || place.isEmpty() ? "点击查看取件记录" : place,
+                        count, openAction, doneAction, alert));
+            } catch (org.json.JSONException e) {
+                Log.w(TAG, "island parameters unavailable");
+            }
+        }
+        if (pending != null && !pending.items.isEmpty() && RearScreen.available(ctx)) {
+            // The rear card counts every parcel. Its first code may differ from the island selection.
+            PickupRecord rear = pending.items.get(0);
+            try {
+                Notification.Action rearDone = new Notification.Action.Builder(
+                        doneAction.getIcon(), doneAction.title, action(ctx, "done", rear.code, 11)).build();
+                builder.addExtras(RearScreen.pendingExtras(ctx, rear.code,
+                        rear.place == null ? "—" : rear.place, pending.pendingTotal,
+                        openAction, rearDone, alert && !hasActiveReminder(ctx)));
+            } catch (org.json.JSONException | RuntimeException e) {
+                Log.w(TAG, "rear parameters unavailable: " + e.getClass().getSimpleName());
+            }
+        }
+        return builder.build();
+    }
+
+    private static PendingIntent action(Context ctx, String key, String code, int request) {
+        boolean done = "done".equals(key);
+        Intent intent = new Intent(ctx, done ? NotificationDoneReceiver.class : NotificationActionActivity.class)
+                .setData(Uri.parse("pickupcode://notification/" + key + "/" + Uri.encode(code)))
+                .putExtra(key, code);
+        if (done) return PendingIntent.getBroadcast(ctx, request, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(ctx, request, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static void post(Context ctx, List<String> codes, String place, int count, boolean alert,
+                             PickupRepository.PendingSnapshot pending) {
+        try {
+            Notification notification = build(ctx, codes, place, count, alert, pending);
+            ctx.getSystemService(NotificationManager.class).notify(PICKUP_ID, notification);
+            Log.i(TAG, "NOTIFY pending=" + count + " alert=" + alert);
+        } catch (Exception e) {
+            Log.e(TAG, "notify failed: " + e.getClass().getSimpleName());
         }
     }
 
@@ -142,7 +365,7 @@ public class Notifier {
      * 用独立 notification id，避免覆盖正常取件通知；点击直达主界面（可展开体检卡）。
      */
     public static void notifyWriteFailed(Context ctx, String reason) {
-        if (ctx == null) return;
+        if (ctx == null || !isEnabled(ctx)) return;
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationChannel ch = new NotificationChannel("pickup_error", "写入失败提示",
@@ -161,7 +384,7 @@ public class Notifier {
             Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
                     ? new Notification.Builder(ctx, "pickup_error")
                     : new Notification.Builder(ctx);
-            b.setSmallIcon(ctx.getApplicationInfo().icon);
+            b.setSmallIcon(R.drawable.ic_pickup_parcel);
             b.setContentTitle("取件码已识别，但未能写入待办");
             b.setContentText(text);
             b.setStyle(new Notification.BigTextStyle().bigText(

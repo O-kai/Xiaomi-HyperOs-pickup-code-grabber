@@ -140,7 +140,7 @@ public final class WidgetPrefs {
      * 打开配色面板会看到一块空白（真机上出现过）。
      */
     public static int customColor(Context ctx) {
-        return prefs(ctx).getInt("widget_custom_color", 0xFF845EF7);
+        return prefs(ctx).getInt("widget_custom_color", 0xFF536F9F);
     }
 
     public static void setCustomColor(Context ctx, int color) {
@@ -229,7 +229,7 @@ public final class WidgetPrefs {
      * <p>与 {@code PickupWidgetProvider.rowsFor} 用的是同一套算法，
      * 抽到这里是为了能离线跑（Provider 那一层依赖 Android 上下文）。
      *
-     * <p>v4.0.2 第八轮：常量与布局 v3 对齐（padding 20 / 标题 26 / 行 36）。
+     * <p>当前设计系统使用 8dp 内边距（总和 16）、27dp 标题和 39dp 信息行。
      *
      * <p>行高固定、行数按高度取满，剩不到一行的零头留在底部——
      * 绝不把行拉高去填满（用户原话：「明明没几个件要取的，
@@ -255,12 +255,12 @@ public final class WidgetPrefs {
         return Math.max(1, rows);
     }
 
-    /** 上下内边距之和（dp）——与布局 v3 的 padding 10dp 对齐 */
-    public static final int PAD_DP = 20;
-    /** 标题行高度（dp）——与布局 v3 的 minHeight 26dp 对齐 */
-    public static final int HEADER_DP = 26;
-    /** 单行高度（dp）——固定值，内容多少都不变，与布局 v3 对齐 */
-    public static final int ROW_DP = 36;
+    /** 上下内边距之和（dp）——布局根节点上下各 8dp */
+    public static final int PAD_DP = 16;
+    /** 标题行高度（dp） */
+    public static final int HEADER_DP = 27;
+    /** 单行高度（dp）——固定值，取件码与来源地点压成两层信息 */
+    public static final int ROW_DP = 39;
     /** 兼容旧名（补位动画位移量要用） */
     public static final int ROW_MIN_DP = ROW_DP;
 

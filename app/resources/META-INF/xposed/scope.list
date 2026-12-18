@@ -2,10 +2,22 @@
 # 一行一个包名；系统框架写 system（不是 android），这是新版 LSPosed 的约定：
 #   写 android 时它只被当成普通包名，框架那一项不会被算进「推荐应用」。
 # com.miui.home 用于读取小组件在桌面上的真实像素矩形（预览 1:1）
-# 不含小米笔记 / ColorOS 便签：写待办走 root 直写它们的库，模块从不 Hook 这两个 App。
+# 选择小米系统待办时，用于同步手动新增待办的排序
+com.miui.notes
+com.meizu.mms
+com.meizu.flyme.mms
+com.meizu.phone
+com.meizu.flyme.launcher
 system
 com.android.phone
 com.miui.home
 com.android.mms
 com.hihonor.mms
 com.android.providers.telephony
+
+# 可选：App 内包裹提取
+com.cainiao.wireless
+com.xunmeng.pinduoduo
+
+# 小米背屏：仅放行本模块的待取卡片
+com.xiaomi.subscreencenter

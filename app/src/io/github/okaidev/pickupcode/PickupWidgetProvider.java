@@ -52,18 +52,25 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     static final String EXTRA_ID = "record_id";
 
     private static final String TAG = "PICKUPDEBUG";
-    private static final long SECOND_PASS_DELAY = 600L;
+    private static final String ACTION_MIUI_WIDGET_UPDATE =
+            "miui.appwidget.action.APPWIDGET_UPDATE";
+    /** 合并短时间内的多次库变更，避免重复查询和重建 RemoteViews。 */
+    private static final long SECOND_PASS_DELAY = 120L;
     /** 补位动画的时长（ms）：先落在「下移 + 半透明」，再落回原位。 */
     private static final long SHIFT_SETTLE_DELAY = 90L;
 
     /** 每行的固定高度（dp）。与布局里的 minHeight 保持一致，用于补位动画的位移量。 */
-    static final float ROW_HEIGHT_DP = 40f;
+    static final float ROW_HEIGHT_DP = 39f;
 
     /** 布局里的最大行数。组件拉到最大时按高度取用。 */
     static final int MAX_ROWS = 12;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile Context appContext;
+    private static final Object REFRESH_LOCK = new Object();
+    private static volatile Context pendingRefreshContext;
+    private static boolean pendingAnimate;
+    private static volatile long refreshGeneration;
 
     /** 最近一次渲染的快照：补位动画的「第二次更新」要用它重建同样的内容。 */
     private static volatile PickupRepository.PendingSnapshot lastSnapshot;
@@ -71,10 +78,17 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static volatile List<Long> lastShownIds = Collections.emptyList();
 
     private static final Runnable SECOND_PASS = () -> {
-        Context ctx = appContext;
-        if (ctx != null) {
-            doRefresh(ctx, false);
+        Context ctx;
+        boolean animate;
+        long generation;
+        synchronized (REFRESH_LOCK) {
+            ctx = pendingRefreshContext;
+            pendingRefreshContext = null;
+            animate = pendingAnimate;
+            pendingAnimate = false;
+            generation = refreshGeneration;
         }
+        if (ctx != null) doRefresh(ctx, animate, generation);
     };
 
     private static final int[] ROW_IDS = {
@@ -88,6 +102,12 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             R.id.widget_code_4, R.id.widget_code_5, R.id.widget_code_6,
             R.id.widget_code_7, R.id.widget_code_8, R.id.widget_code_9,
             R.id.widget_code_10, R.id.widget_code_11, R.id.widget_code_12
+    };
+    private static final int[] SOURCE_IDS = {
+            R.id.widget_source_1, R.id.widget_source_2, R.id.widget_source_3,
+            R.id.widget_source_4, R.id.widget_source_5, R.id.widget_source_6,
+            R.id.widget_source_7, R.id.widget_source_8, R.id.widget_source_9,
+            R.id.widget_source_10, R.id.widget_source_11, R.id.widget_source_12
     };
     private static final int[] PLACE_IDS = {
             R.id.widget_place_1, R.id.widget_place_2, R.id.widget_place_3,
@@ -125,6 +145,20 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     }
 
     @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent != null && ACTION_MIUI_WIDGET_UPDATE.equals(intent.getAction())) {
+            // com.miui.personalassistant sends this action for widgets hosted on the
+            // desktop and the negative screen. The normal AppWidgetProvider dispatch
+            // only handles android.appwidget.action.APPWIDGET_UPDATE.
+            int[] ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS);
+            if (ids == null) ids = intent.getIntArrayExtra("appWidgetIds");
+            if (ids != null) onUpdate(context, AppWidgetManager.getInstance(context), ids);
+            return;
+        }
+        super.onReceive(context, intent);
+    }
+
+    @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         refreshAsync(context);
     }
@@ -149,32 +183,29 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         if (context == null) return;
         final Context app = context.getApplicationContext();
         appContext = app;
-        doRefresh(app, animate);
-        // 二次补刷：系统在添加/改尺寸后可能先渲染旧 RemoteViews，再补一次保证最终一致。
-        // 动画那次不参与二次补刷——否则会覆盖掉动画中间态。
-        if (!animate) {
-            MAIN.removeCallbacks(SECOND_PASS);
-            MAIN.postDelayed(SECOND_PASS, SECOND_PASS_DELAY);
+        synchronized (REFRESH_LOCK) {
+            pendingRefreshContext = app;
+            pendingAnimate |= animate;
+            refreshGeneration++;
         }
+        // 添加、改尺寸、短信和取件操作可能在短时间内连续触发，合并为最后一次渲染。
+        MAIN.removeCallbacks(SECOND_PASS);
+        MAIN.postDelayed(SECOND_PASS, SECOND_PASS_DELAY);
     }
 
-    private static void doRefresh(final Context app, final boolean animate) {
+    private static void doRefresh(final Context app, final boolean animate, final long generation) {
         try {
+            AppWidgetManager manager = AppWidgetManager.getInstance(app);
+            ComponentName component = new ComponentName(app, PickupWidgetProvider.class);
+            int[] ids = manager.getAppWidgetIds(component);
+            if (ids == null || ids.length == 0) return;
             final boolean showAll = WidgetPrefs.showAll(app);
             // 行数上限不再由设置决定，取布局允许的最大值；
             // 实际显示几行由组件高度算出来（见 rowsFor）。
             PickupRepository.get(app).pendingSnapshotAsync(MAX_ROWS, showAll, snap -> {
+                // 查询期间可能又收到一条短信或完成动作，旧快照不再参与渲染。
+                if (refreshGeneration != generation) return;
                 lastSnapshot = snap;
-                AppWidgetManager manager = AppWidgetManager.getInstance(app);
-                ComponentName component = new ComponentName(app, PickupWidgetProvider.class);
-                int[] ids;
-                try {
-                    ids = manager.getAppWidgetIds(component);
-                } catch (Throwable t) {
-                    Log.w(TAG, "widget ids failed: " + t);
-                    return;
-                }
-
                 // 找出「顶上来的行」：某条记录上一轮显示在更靠下的位置，这一轮往上挪了。
                 List<Integer> shifted = animate ? detectShiftedRows(snap) : Collections.emptyList();
 
@@ -191,7 +222,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
                     // 动画的「第二次更新」：用同一份快照重建内容，只是把动画参数归位。
                     // 注意必须是完整重建——updateAppWidget 是整体替换，
                     // 传一个空的 RemoteViews 会把小组件内容清空。
-                    MAIN.postDelayed(() -> settle(app, ids, snap), SHIFT_SETTLE_DELAY);
+                    MAIN.postDelayed(() -> settle(app, ids, snap, generation), SHIFT_SETTLE_DELAY);
                 }
 
                 Log.i(TAG, "WIDGET refresh: n=" + ids.length
@@ -205,7 +236,9 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     }
 
     /** 归位：把动画中的行恢复成正常透明度与位置。 */
-    private static void settle(Context app, int[] ids, PickupRepository.PendingSnapshot snap) {
+    private static void settle(Context app, int[] ids, PickupRepository.PendingSnapshot snap,
+                               long generation) {
+        if (refreshGeneration != generation) return;
         try {
             AppWidgetManager manager = AppWidgetManager.getInstance(app);
             for (int id : ids) {
@@ -339,9 +372,15 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** 文字色：深色主题给白字，浅色主题给深字；alpha 沿用原来的层级 */
+    /** 文字色：深色主题给暖白字，浅色主题给墨色字。 */
     static int fg(Context ctx, int alpha) {
-        return isLightTheme(ctx) ? (alpha << 24) | 0x1C1C1E : (alpha << 24) | 0xFFFFFF;
+        return (alpha << 24) | (isLightTheme(ctx) ? 0x252724 : 0xF6F1E8);
+    }
+
+    /** 取件码唯一强调色，避免每行换色造成视觉噪音。 */
+    static int accentColor(Context ctx, int alpha) {
+        // 低饱和雾蓝与 HyperOS 的浅色半透明背景相容，深色主题使用同色系亮阶。
+        return (alpha << 24) | (isLightTheme(ctx) ? 0x536F9F : 0xAFC4E8);
     }
 
     // ==================== 彩色主题（v4.2） ====================
@@ -447,9 +486,9 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     private static RemoteViews buildClosed(Context context) {
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 透明度」切换；layout 里的默认背景只是兜底
-        rv.setInt(R.id.widget_root_v2, "setBackgroundResource", backgroundRes(context));
-        rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
-        rv.setTextColor(R.id.widget_count, rowColor(context, 0, 0xB3));
+        rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
+        rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
+        rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
         rv.setTextViewText(R.id.widget_title, "取件记录已关闭");
         rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
         rv.setTextViewText(R.id.widget_count, "");
@@ -516,10 +555,10 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         // AppWidgetHostView 重新 inflate 的手段。
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
-        rv.setInt(R.id.widget_root_v2, "setBackgroundResource", backgroundRes(context));
-        // 标题和件数跟着配色走：彩色主题下用色板第一色，和下面几行是一套
-        rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
-        rv.setTextColor(R.id.widget_count, rowColor(context, 0, 0xB3));
+        rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
+        // 标题使用中性文字色，右侧件数使用品牌强调色
+        rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
+        rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
 
         // v4.0.2 第三轮：一次算好行数与实际行高（补位动画的位移量要用真实行高）
         int[] metrics = widgetMetrics(context, widgetId);
@@ -534,8 +573,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         List<PickupRecord> items = snap == null ? null : snap.items;
 
         // 标题与件数：
-        //  - 只显示待取件：标题「待取件」，件数是待取总数
-        //  - 显示全部信息：标题「取件记录」，件数是「N 待取 · M 已取」
+        //  - 只显示待取件：标题「取件码」，件数是待取总数
+        //  - 显示全部信息：标题「取件记录」，件数是「N 件待取 · M 件已取」
         // v4.0.2 第四轮：件数文案改成直白表述（「N 个待取」而不是「N 个」），
         // 用户原话：「直接在展示区展示取件码的位置直白显示有几个待取、几个已取」。
         int totalCount = snap == null ? 0 : snap.total;
@@ -544,10 +583,10 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             rv.setTextViewText(R.id.widget_title, "取件记录");
             int shownPending = pendingShown(items, items == null ? 0 : items.size());
             int shownPicked = (items == null ? 0 : items.size()) - shownPending;
-            rv.setTextViewText(R.id.widget_count, pendingTotal + " 待取 · " + shownPicked + " 已取");
+            rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取 · " + shownPicked + " 件已取");
         } else {
-            rv.setTextViewText(R.id.widget_title, "待取件");
-            rv.setTextViewText(R.id.widget_count, pendingTotal + " 个待取");
+            rv.setTextViewText(R.id.widget_title, "取件码");
+            rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取");
         }
         rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
         rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 12f);
@@ -570,8 +609,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
                 rv.setViewVisibility(ROW_IDS[i], View.GONE);
             }
             String summary = showAll
-                    ? (pendingTotal + " 个待取 · " + pickedTotal + " 个已取")
-                    : (pendingTotal + " 个待取");
+                    ? (pendingTotal + " 件待取 · " + pickedTotal + " 件已取")
+                    : (pendingTotal + " 件待取");
             rv.setViewVisibility(R.id.widget_empty, View.VISIBLE);
             rv.setTextViewText(R.id.widget_empty, summary);
             rv.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 16f);
@@ -630,25 +669,28 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             }
             rv.setTextViewTextSize(CODE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 17f * scale);
             if (showAll && !pending) {
-                rv.setTextColor(CODE_IDS[i], rowColor(context, i, 0x99));
+                rv.setTextColor(CODE_IDS[i], fg(context, 0x66));
             } else {
-                rv.setTextColor(CODE_IDS[i], rowColor(context, i, 0xFF));
+                rv.setTextColor(CODE_IDS[i], fg(context, 0xFF));
             }
 
-            // 关闭地点时不能 GONE：这一列是带 weight 的占位视图，
-            // 一旦隐藏，右侧 ✓ 会贴到取件码旁边、右边留一大块空白。
-            rv.setViewVisibility(PLACE_IDS[i], View.VISIBLE);
-            String placeText = !showPlace
-                    ? ""
-                    : (record.place == null || record.place.trim().isEmpty() ? "—" : record.place);
-            // 已取的地址也要划掉，跟取件码保持一致
-            rv.setTextViewText(PLACE_IDS[i], strike ? strikeText(placeText) : placeText);
-            rv.setTextViewTextSize(PLACE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 11f * scale);
-            if (showAll && !pending) {
-                rv.setTextColor(PLACE_IDS[i], rowColor(context, i, 0x80));
-            } else {
-                rv.setTextColor(PLACE_IDS[i], rowColor(context, i, 0xB3));
+            String sourceText = record.source == null || record.source.trim().isEmpty()
+                    ? "取件记录" : record.source.trim();
+            String placeText = record.place == null || record.place.trim().isEmpty()
+                    ? "—" : record.place.trim();
+            // 一条记录只保留两层：取件码，以及「来源 · 地点」辅助确认。
+            String detailText = sourceText;
+            if (showPlace && !"—".equals(placeText)) {
+                detailText = sourceText + " · " + placeText;
             }
+            rv.setViewVisibility(SOURCE_IDS[i], View.VISIBLE);
+            rv.setTextViewText(SOURCE_IDS[i], strike ? strikeText(detailText) : detailText);
+            rv.setTextViewTextSize(SOURCE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 10f * scale);
+            rv.setTextColor(SOURCE_IDS[i], showAll && !pending
+                    ? fg(context, 0x66) : fg(context, 0x99));
+
+            // 保留地点控件 ID 以兼容旧布局，但地点已经合并到来源行。
+            rv.setViewVisibility(PLACE_IDS[i], View.GONE);
 
             // 补位动画：刚顶上来的行先落在「下移一格 + 半透明」，再归位。
             // 位移加在整行上（不是只加在文字上），这样取件码、地点、打勾一起动。
@@ -666,6 +708,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             // 已取的记录不再显示 ✓（没什么可点的了）。
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
+                rv.setTextColor(DONE_IDS[i], accentColor(context, 0xFF));
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
                 rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);
@@ -673,6 +716,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
             }
             // 点击取件码 / 地点：复制到剪贴板，同样不跳转。
             rv.setOnClickPendingIntent(CODE_IDS[i], copyAction(context, record.id));
+            rv.setOnClickPendingIntent(SOURCE_IDS[i], copyAction(context, record.id));
             rv.setOnClickPendingIntent(PLACE_IDS[i], copyAction(context, record.id));
         }
 
@@ -722,7 +766,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     /**
      * 组件的尺寸与行数。
      *
-     * <p>v4.0.2 第八轮：行高固定 36dp（与布局 v3 一致），
+     * <p>行高固定 39dp（与当前布局一致），
      * 补位动画的位移量也按这个固定值算，不会错位。
      *
      * @return {行数, 组件高度dp, 行高dp}
@@ -741,27 +785,16 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         }
         int rows = WidgetPrefs.rowsForHeight(heightDp, widthDp, MAX_ROWS);
         int rowDp = WidgetPrefs.ROW_DP;
-        Log.i(TAG, "WIDGET size: h=" + heightDp + "dp w=" + widthDp
-                + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "WIDGET size: h=" + heightDp + "dp w=" + widthDp
+                    + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
+        }
         // v4.0.2：把启动器给的完整 options 打进日志。
         //
         // Android 12+ 的「可缩放小组件」会同时给出尺寸【区间】：
         //   MIN_* = 当前占位，MAX_* = 内容应当按多大来渲染（启动器再缩放到 MIN）。
         // 只读 MIN 会把内容渲染得太挤——行数算少，桌面上就空一大截。
         // 这个日志能直接看出启动器到底给了什么。
-        try {
-            Bundle opt = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId);
-            if (opt != null) {
-                StringBuilder sb = new StringBuilder("WIDGET opts: ");
-                for (String k : opt.keySet()) {
-                    Object v = opt.get(k);
-                    sb.append(k).append("=").append(v).append("  ");
-                }
-                Log.i(TAG, sb.toString());
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "widget options dump failed: " + t);
-        }
         return new int[]{rows, heightDp, rowDp};
     }
 
