@@ -229,7 +229,7 @@ public final class WidgetPrefs {
      * <p>与 {@code PickupWidgetProvider.rowsFor} 用的是同一套算法，
      * 抽到这里是为了能离线跑（Provider 那一层依赖 Android 上下文）。
      *
-     * <p>当前设计系统使用 8dp 内边距（总和 16）、27dp 标题和 39dp 信息行。
+     * <p>当前设计系统使用 上 2dp、下 8dp、左右 8dp 内边距，27dp 标题和 39dp 信息行。
      *
      * <p>行高固定、行数按高度取满，剩不到一行的零头留在底部——
      * 绝不把行拉高去填满（用户原话：「明明没几个件要取的，
@@ -255,8 +255,8 @@ public final class WidgetPrefs {
         return Math.max(1, rows);
     }
 
-    /** 上下内边距之和（dp）——布局根节点上下各 8dp */
-    public static final int PAD_DP = 16;
+    /** 上下内边距之和（dp）——布局根节点上 2dp、下 8dp。 */
+    public static final int PAD_DP = 10;
     /** 标题行高度（dp） */
     public static final int HEADER_DP = 27;
     /** 单行高度（dp）——固定值，取件码与来源地点压成两层信息 */

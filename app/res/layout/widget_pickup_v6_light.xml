@@ -7,7 +7,10 @@
     android:background="@drawable/widget_bg_light_solid"
     android:clipToPadding="false"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:paddingLeft="8dp"
+    android:paddingTop="2dp"
+    android:paddingRight="8dp"
+    android:paddingBottom="8dp">
 
     <LinearLayout
         android:id="@+id/widget_header"
@@ -29,7 +32,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:gravity="center_vertical"
+            android:gravity="top|start"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
