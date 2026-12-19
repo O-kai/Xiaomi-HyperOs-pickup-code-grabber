@@ -1053,7 +1053,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         int effectiveH = Math.max(sizeH, contentH);
         int largeH = Math.round(dp(effectiveH) * largeScale);
         int smallW = Math.min(availW, dp(121));
-        int smallH = dp(110);
+        int smallH = dp(154);   // 负一屏 2×2 固定 4 行槽位的实际高度
         int pagerH = Math.max(largeH, smallH);
 
         PreviewPager pager = new PreviewPager(this, availW, pagerH);
@@ -1222,8 +1222,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
 
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
+        // 负一屏 2×2 固定 4 行槽位：不随可见条数拉伸，与真实组件一致。
         content.addView(rows, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28) * 4));
 
         PreviewPage pp = new PreviewPage();
         pp.small = true;
@@ -1636,7 +1637,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         code.setMaxLines(1);
         code.setText(picked ? MiuiPickupWidgetProvider.strikeText(codeText) : codeText);
         page.rows.addView(code, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
     }
 
     private void rebuildSegments() {

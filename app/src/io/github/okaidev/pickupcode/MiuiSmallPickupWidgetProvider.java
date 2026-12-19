@@ -104,9 +104,11 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             int[] ids = mgr.getAppWidgetIds(cn);
             if (ids == null || ids.length == 0) return;
             if (!NotesBackend.localSelected(app)) {
-                RemoteViews closed = buildClosed(app);
                 for (int id : ids) {
-                    try { mgr.updateAppWidget(id, closed); } catch (Throwable ignored) { }
+                    try {
+                        mgr.updateAppWidget(id,
+                                buildClosed(app, MiuiPickupWidgetProvider.isNegativeHost(app, id)));
+                    } catch (Throwable ignored) { }
                 }
                 return;
             }
@@ -116,7 +118,8 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
                 if (gen != generation) return;
                 for (int id : ids) {
                     try {
-                        mgr.updateAppWidget(id, build(app, snap, rowsFor(app, id)));
+                        boolean negative = MiuiPickupWidgetProvider.isNegativeHost(app, id);
+                        mgr.updateAppWidget(id, build(app, snap, rowsFor(app, id), negative));
                     } catch (Throwable t) {
                         Log.w(TAG, "small widget update failed id=" + id + ": " + t);
                     }
@@ -157,15 +160,17 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             int[] ids = mgr.getAppWidgetIds(
                     new ComponentName(context, MiuiSmallPickupWidgetProvider.class));
             if (ids == null || ids.length == 0) return;
-            RemoteViews rv = buildClosed(context);
             for (int id : ids) {
-                try { mgr.updateAppWidget(id, rv); } catch (Throwable ignored) { }
+                try {
+                    mgr.updateAppWidget(id, buildClosed(context,
+                            MiuiPickupWidgetProvider.isNegativeHost(context, id)));
+                } catch (Throwable ignored) { }
             }
         } catch (Throwable ignored) { }
     }
 
-    private static RemoteViews buildClosed(Context context) {
-        RemoteViews rv = newLayout(context);
+    private static RemoteViews buildClosed(Context context, boolean negative) {
+        RemoteViews rv = newLayout(context, negative);
         applyChrome(rv, context);
         rv.setTextViewText(R.id.widget_small_title, "取件码");
         rv.setTextViewTextSize(R.id.widget_small_title, TypedValue.COMPLEX_UNIT_SP, 15.5f);
@@ -186,8 +191,8 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
     }
 
     private static RemoteViews build(Context context, PickupRepository.PendingSnapshot snap,
-                                     int maxRows) {
-        RemoteViews rv = newLayout(context);
+                                     int maxRows, boolean negative) {
+        RemoteViews rv = newLayout(context, negative);
         applyChrome(rv, context);
 
         boolean showAll = snap != null && snap.showAll;
@@ -272,8 +277,13 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
         return rv;
     }
 
-    private static RemoteViews newLayout(Context context) {
-        return new RemoteViews(context.getPackageName(), R.layout.widget_small_2x2_v3);
+    /**
+     * 负一屏用固定 4 行槽位（v4）：不足 4 条时内容停在第一、二行，不拉伸字号和位置；
+     * 桌面仍用权重铺满（v3），与用户已满意的效果一致。
+     */
+    private static RemoteViews newLayout(Context context, boolean negative) {
+        return new RemoteViews(context.getPackageName(),
+                negative ? R.layout.widget_small_2x2_v4 : R.layout.widget_small_2x2_v3);
     }
 
     /** 只显示正文中的一种状态，其余容器收起。 */
