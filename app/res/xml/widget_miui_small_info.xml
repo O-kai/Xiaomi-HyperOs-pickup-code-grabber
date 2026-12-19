@@ -2,11 +2,11 @@
 <!--
   2×2 负一屏小组件（MIUI Widget）：
   负一屏宿主按 targetCellWidth/Height 分配 2×2 格位（实测可正常收录），
-  只展示「取件码」标题和最新一条待取件码。
+  显示待取件速览：标题 + 件数，1 条时大字展示码与地址，2~3 条时列出多条取件码。
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:initialLayout="@layout/widget_miui_small_v1"
-    android:previewLayout="@layout/widget_miui_small_v1"
+    android:initialLayout="@layout/widget_small_2x2_v2"
+    android:previewLayout="@layout/widget_small_2x2_v2"
     android:previewImage="@drawable/widget_preview"
     android:description="@string/widget_description_small"
     android:minWidth="110dp"
