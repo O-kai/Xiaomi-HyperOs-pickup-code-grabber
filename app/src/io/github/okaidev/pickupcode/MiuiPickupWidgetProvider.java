@@ -12,8 +12,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Html;
-import android.text.Spannable;
-import android.text.SpannableString;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.View;
@@ -451,24 +449,9 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         return (alpha << 24) | (rgb & 0xFFFFFF);
     }
 
-    /**
-     * 删除线（v4.1.0，v4.2.1 改成「只有一条线」）。
-     *
-     * <p>中文不能用组合字符 U+0336（中文字体没有这个组合字形，会变豆腐块），
-     * 所以走系统内置 span。**只用 StrikethroughSpan，不要加 UnderlineSpan**：
-     * 两个 span 叠在一起是「字中一条 + 字底一条」，看起来像下划线，
-     * 且和取件码那边（就一条线）不一致。统一成单条删除线。
-     */
+    /** 已取件删除线：统一走 {@link WidgetText#strike(String)}，避免两个 Provider 各写一份。 */
     static CharSequence strikeText(String text) {
-        if (text == null || text.isEmpty()) return text;
-
-        // 统一用系统 StrikethroughSpan：跨进程安全，且不会像组合字符 U+0336
-        // 那样触发字体回退——之前 ASCII 码叠 U+0336 后，已取件那行会换成另一套字体、
-        // 字号看起来也和正常行不一样，甚至把底部行高撑出卡片。
-        SpannableString sp = new SpannableString(text);
-        sp.setSpan(new android.text.style.StrikethroughSpan(), 0, text.length(),
-                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return sp;
+        return WidgetText.strike(text);
     }
 
     private static RemoteViews buildClosed(Context context) {
@@ -673,16 +656,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             // 隐私模式：不显示取件码，也不显示地点——组件上只剩件数，
             // 想看码得点进 App。
             //
-            // v4.0.2：「显示全部信息」模式下，已取的取件码加删除线。
-            // RemoteViews 没有设 PaintFlags 的接口，但 setTextViewText 接受
-            // Spanned——用 Html.fromHtml("<s>…</s>") 就能拿到带删除线的文本。
-            // v4.1.0：已取的整行都要划掉，而且是**双横线**、长度跟着文字走。
-            // RemoteViews 里能用 Html 的 <s>（单横线、只作用在传入的那段文字），
-            // 但做不到「双线」也做不到「跨两个 TextView」。
-            // 这里用组合字符 U+0336（长删除线叠加）逐字叠加：
-            //   · 线长天然跟着字数走，不会划过头；
-            //   · 叠两次就是两条，看起来更明确；
-            //   · 纯字符，能跨进程传输，不需要自定义 Span。
+            // 「显示全部信息」模式下，已取件整行划掉：取件码与地址都走同一套
+            // StrikethroughSpan，字体/字号与正常行完全一致（见 WidgetText）。
             boolean strike = showAll && !pending;
             if (!showCode) {
                 rv.setTextViewText(CODE_IDS[i], "");

@@ -1425,12 +1425,12 @@ public class WidgetSettingsActivity extends Activity {
         boolean showCode = WidgetPrefs.showCode(this);
         boolean showPlace = showCode && WidgetPrefs.showPlace(this);
 
-        // 已取的用与组件同一套「双横线」实现，避免预览和实际长得不一样
+        // 已取的用与组件同一套 StrikethroughSpan，避免预览和实际长得不一样
         CharSequence codeLabel = picked
                 ? PickupWidgetProvider.strikeText(codeText) : codeText;
         TextView code = UiKit.text(this, "", 17f * k,
                 previewRowColor(index, picked ? 0x99 : 0xFF));
-        code.setText(codeLabel);   // 保留 Html 的删除线 span
+        code.setText(codeLabel);   // 保留跨进程安全的删除线 span
         code.setTypeface(Typeface.create("monospace", Typeface.BOLD));
         if (!showCode) code.setText("");
         row.addView(code);
