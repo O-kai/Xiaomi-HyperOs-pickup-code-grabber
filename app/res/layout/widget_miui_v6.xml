@@ -7,27 +7,31 @@
     android:background="@drawable/widget_bg_miui_dark_solid"
     android:clipToPadding="false"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="5dp"
+    android:paddingBottom="5dp">
 
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
-        android:layout_height="27dp"
+        android:layout_height="22dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
         <ImageView
             android:id="@+id/widget_mark"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:layout_marginStart="1dp"
-            android:layout_marginEnd="7dp"
+            android:layout_marginEnd="6dp"
             android:contentDescription="取件码助手"
             android:scaleType="centerInside"
             android:src="@drawable/widget_mark_dark" />
         <TextView
             android:id="@+id/widget_title"
             android:layout_width="0dp"
-            android:layout_height="20dp"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:layout_weight="1"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
@@ -59,7 +63,7 @@
         <TextView
             android:id="@+id/widget_empty"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="暂无待取件\n收到通知后会自动出现"
@@ -69,11 +73,9 @@
         <LinearLayout
             android:id="@+id/widget_row_1"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_1"
                 android:layout_width="wrap_content"
@@ -99,8 +101,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_1"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -113,11 +115,9 @@
         <LinearLayout
             android:id="@+id/widget_row_2"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_2"
                 android:layout_width="wrap_content"
@@ -143,8 +143,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_2"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -157,11 +157,9 @@
         <LinearLayout
             android:id="@+id/widget_row_3"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_3"
                 android:layout_width="wrap_content"
@@ -187,8 +185,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_3"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -201,11 +199,9 @@
         <LinearLayout
             android:id="@+id/widget_row_4"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_4"
                 android:layout_width="wrap_content"
@@ -231,8 +227,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_4"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -245,11 +241,9 @@
         <LinearLayout
             android:id="@+id/widget_row_5"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_5"
                 android:layout_width="wrap_content"
@@ -275,8 +269,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_5"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -289,11 +283,9 @@
         <LinearLayout
             android:id="@+id/widget_row_6"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_6"
                 android:layout_width="wrap_content"
@@ -319,8 +311,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_6"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -333,11 +325,9 @@
         <LinearLayout
             android:id="@+id/widget_row_7"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_7"
                 android:layout_width="wrap_content"
@@ -363,8 +353,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_7"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -377,11 +367,9 @@
         <LinearLayout
             android:id="@+id/widget_row_8"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_8"
                 android:layout_width="wrap_content"
@@ -407,8 +395,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_8"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -421,11 +409,9 @@
         <LinearLayout
             android:id="@+id/widget_row_9"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_9"
                 android:layout_width="wrap_content"
@@ -451,8 +437,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_9"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -465,11 +451,9 @@
         <LinearLayout
             android:id="@+id/widget_row_10"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_10"
                 android:layout_width="wrap_content"
@@ -495,8 +479,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_10"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -509,11 +493,9 @@
         <LinearLayout
             android:id="@+id/widget_row_11"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_11"
                 android:layout_width="wrap_content"
@@ -539,8 +521,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_11"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"
@@ -553,11 +535,9 @@
         <LinearLayout
             android:id="@+id/widget_row_12"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp">
+            android:orientation="horizontal">
             <TextView
                 android:id="@+id/widget_code_12"
                 android:layout_width="wrap_content"
@@ -583,8 +563,8 @@
                 android:textSize="11sp" />
             <TextView
                 android:id="@+id/widget_done_12"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_marginEnd="2dp"
                 android:background="@drawable/widget_done_bg_dark"
                 android:fontFamily="sans-serif-medium"

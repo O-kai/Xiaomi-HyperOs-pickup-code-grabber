@@ -60,7 +60,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     private static final long SHIFT_SETTLE_DELAY = 90L;
 
     /** 每行的固定高度（dp）。与布局里的 minHeight 保持一致，用于补位动画的位移量。 */
-    static final float ROW_HEIGHT_DP = 36f;
+    static final float ROW_HEIGHT_DP = 28f;
 
     /** 布局里的最大行数。组件拉到最大时按高度取用。 */
     static final int MAX_ROWS = 12;
@@ -371,8 +371,14 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         return (alpha << 24) | (isLightTheme(ctx) ? 0x252724 : 0xF6F1E8);
     }
 
-    /** 取件码唯一强调色，避免每行换色造成视觉噪音。 */
+    /**
+     * 强调色（件数、打勾 ✓、预览里的汇总）。
+     *
+     * <p>选了彩色配色时跟随配色主色（与桌面组件的件数同理）；单色保持原有雾蓝。
+     */
     static int accentColor(Context ctx, int alpha) {
+        int[] pal = paletteOf(ctx);
+        if (pal != null && pal.length > 0) return (alpha << 24) | (pal[0] & 0xFFFFFF);
         // 低饱和雾蓝与 HyperOS 的浅色半透明背景相容，深色主题使用同色系亮阶。
         return (alpha << 24) | (isLightTheme(ctx) ? 0x536F9F : 0xAFC4E8);
     }
@@ -437,12 +443,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
      */
     static int rowColor(Context ctx, int index, int alpha) {
         int[] pal = paletteOf(ctx);
-        int rgb;
-        if (pal == null) {
-            rgb = isLightTheme(ctx) ? 0x1C1C1E : 0xFFFFFF;
-        } else {
-            rgb = pal[((index % pal.length) + pal.length) % pal.length];
-        }
+        if (pal == null) return fg(ctx, alpha);   // 单色：沿用暖白/墨色，不改负一屏原貌
+        int rgb = pal[((index % pal.length) + pal.length) % pal.length];
         return (alpha << 24) | (rgb & 0xFFFFFF);
     }
 
@@ -550,8 +552,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
-        // 标题使用中性文字色，右侧件数使用品牌强调色
-        rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
+        // 标题 / 件数：单色沿用中性字色，选了配色后跟随色板主色
+        rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
         rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
 
         // v4.0.2 第三轮：一次算好行数与实际行高（补位动画的位移量要用真实行高）
@@ -665,9 +667,9 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             }
             rv.setTextViewTextSize(CODE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 17f * scale);
             if (showAll && !pending) {
-                rv.setTextColor(CODE_IDS[i], fg(context, 0x66));
+                rv.setTextColor(CODE_IDS[i], rowColor(context, i, 0x66));
             } else {
-                rv.setTextColor(CODE_IDS[i], fg(context, 0xFF));
+                rv.setTextColor(CODE_IDS[i], rowColor(context, i, 0xFF));
             }
 
             String placeText = record.place == null || record.place.trim().isEmpty()
@@ -678,8 +680,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             rv.setViewVisibility(PLACE_IDS[i], View.VISIBLE);
             rv.setTextViewText(PLACE_IDS[i], strike ? strikeText(detailText) : detailText);
             rv.setTextViewTextSize(PLACE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 11f * scale);
-            rv.setTextColor(PLACE_IDS[i], showAll && !pending
-                    ? fg(context, 0x66) : fg(context, 0x99));
+            rv.setTextColor(PLACE_IDS[i], rowColor(context, i, showAll && !pending ? 0x66 : 0x99));
 
             // 补位动画：刚顶上来的行先落在「下移一格 + 半透明」，再归位。
             // 位移加在整行上（不是只加在文字上），这样取件码、地点、打勾一起动。
@@ -752,6 +753,27 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     }
 
     /**
+     * 已存在的负一屏组件实例上报的尺寸（dp，宽×高）。
+     * 没有实例时返回 null（设置页预览会退回按屏幕比例估算）。
+     */
+    static int[] existingWidgetSizeDp(Context context) {
+        if (context == null) return null;
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(context);
+            int[] ids = mgr.getAppWidgetIds(new ComponentName(context, MiuiPickupWidgetProvider.class));
+            if (ids == null || ids.length == 0) return null;
+            Bundle o = mgr.getAppWidgetOptions(ids[0]);
+            if (o == null) return null;
+            int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+            int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+            if (w <= 0) return null;
+            return new int[]{w, h};
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
      * 组件的尺寸与行数。
      *
      * <p>行高固定 39dp（与当前布局一致），
@@ -774,7 +796,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         int rows = MiuiWidgetPrefs.rowsForHeight(heightDp, widthDp, MAX_ROWS);
         int rowDp = MiuiWidgetPrefs.ROW_DP;
         if (BuildConfig.DEBUG) {
-            Log.d(TAG, "WIDGET size: h=" + heightDp + "dp w=" + widthDp
+            Log.d(TAG, "WIDGET size: id=" + widgetId + " h=" + heightDp + "dp w=" + widthDp
                     + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
         }
         // v4.0.2：把启动器给的完整 options 打进日志。

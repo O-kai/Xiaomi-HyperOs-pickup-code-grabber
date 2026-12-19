@@ -255,12 +255,21 @@ public final class MiuiWidgetPrefs {
         return Math.max(1, rows);
     }
 
-    /** 上下内边距之和（dp）——布局根节点上下各 8dp */
-    public static final int PAD_DP = 16;
+    /**
+     * 尺寸常量（v4.2.x 负一屏紧凑版）：负一屏卡片尺寸固定为约 273×123dp，
+     * 原 8+27+36×N 只够放两行；压缩为 上下各 5dp + 标题 22dp + 行高 28dp，
+     * 3 行只需 118dp，放进 123dp 的固定卡片后三条取件码都能显示。
+     */
+    /** 上下内边距（dp）——根节点上下各 5dp */
+    public static final int PAD_V_DP = 5;
+    /** 上下内边距之和（dp） */
+    public static final int PAD_DP = PAD_V_DP * 2;
+    /** 左右内边距（dp） */
+    public static final int PAD_H_DP = 8;
     /** 标题行高度（dp） */
-    public static final int HEADER_DP = 27;
-    /** 单行高度（dp）——固定值，取件码与来源地点压成两层信息 */
-    public static final int ROW_DP = 36;
+    public static final int HEADER_DP = 22;
+    /** 单行高度（dp）——固定值，取件码与取件地址压成两层信息 */
+    public static final int ROW_DP = 28;
     /** 兼容旧名（补位动画位移量要用） */
     public static final int ROW_MIN_DP = ROW_DP;
 
