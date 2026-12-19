@@ -61,6 +61,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
 
     /** 每行的固定高度（dp）。与布局里的 minHeight 保持一致，用于补位动画的位移量。 */
     static final float ROW_HEIGHT_DP = 28f;
+    /** 负一屏紧凑布局的行高（dp 设计值），桌面宿主会按比例乘 hostVisualScale。 */
+    static final float ROW_DP_UI = 28f;
 
     /** 布局里的最大行数。组件拉到最大时按高度取用。 */
     static final int MAX_ROWS = 12;
@@ -482,7 +484,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     private static RemoteViews buildClosed(Context context) {
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 透明度」切换；layout 里的默认背景只是兜底
-        rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
+        rv.setInt(R.id.widget_card, "setBackgroundResource", backgroundRes(context));
         rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
         rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
         rv.setTextViewText(R.id.widget_title, "取件记录已关闭");
@@ -532,6 +534,23 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     }
 
     /**
+     * 负一屏组件被两个宿主复用：桌面（标准 4x2 格位，实际视图比 options 宽约 1.3 倍）
+     * 与负一屏（273×123dp）。MIUI 对两者上报的 options 都是 273×123，
+     * 但负一屏宿主会额外带 miuiNewIds / miuiIdChanged 标记。
+     * 桌面按 1.3 倍渲染，视觉比例与设置页预览一致；负一屏保持 1:1。
+     */
+    static float hostVisualScale(Context context, int widgetId) {
+        try {
+            Bundle o = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId);
+            if (o == null) return 1f;
+            if (o.containsKey("miuiNewIds") || o.containsKey("miuiIdChanged")) return 1f;
+            return 1.3f;
+        } catch (Throwable t) {
+            return 1f;
+        }
+    }
+
+    /**
      * @param forceNormal true = 不管「内部记录」开关，一律按正常布局渲染
      *                    （自检页要用它验证真实布局，不能被关闭态挡住）
      */
@@ -551,7 +570,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         // AppWidgetHostView 重新 inflate 的手段。
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
-        rv.setInt(android.R.id.background, "setBackgroundResource", backgroundRes(context));
+        rv.setInt(R.id.widget_card, "setBackgroundResource", backgroundRes(context));
         // 标题 / 件数：单色沿用中性字色，选了配色后跟随色板主色
         rv.setTextColor(R.id.widget_title, rowColor(context, 0, 0xFF));
         rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
@@ -564,7 +583,22 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         boolean showCode = MiuiWidgetPrefs.showCode(context);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(context);
         boolean showAll = snap != null && snap.showAll;
-        float scale = MiuiWidgetPrefs.fontScale(context);
+        float ui = hostVisualScale(context, widgetId);
+        float scale = MiuiWidgetPrefs.fontScale(context) * ui;
+        // 桌面宿主比负一屏卡片宽：同步放大内边距、标题行与行高，保持与预览同一比例。
+        if (ui != 1f) {
+            float d = context.getResources().getDisplayMetrics().density;
+            int padH = Math.round(8f * ui * d);
+            int padV = Math.round(5f * ui * d);
+            rv.setViewPadding(R.id.widget_card, padH, padV, padH, padV);
+            rv.setViewLayoutHeight(R.id.widget_header, 22f * ui, TypedValue.COMPLEX_UNIT_DIP);
+            int box = Math.round(20f * ui);
+            for (int i = 0; i < MAX_ROWS; i++) {
+                rv.setViewLayoutHeight(ROW_IDS[i], ROW_DP_UI * ui, TypedValue.COMPLEX_UNIT_DIP);
+                rv.setViewLayoutWidth(DONE_IDS[i], box, TypedValue.COMPLEX_UNIT_DIP);
+                rv.setViewLayoutHeight(DONE_IDS[i], box, TypedValue.COMPLEX_UNIT_DIP);
+            }
+        }
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
         List<PickupRecord> items = snap == null ? null : snap.items;
 
@@ -586,8 +620,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         }
         // 与 widget_miui_*.xml / 设置页预览同一套字号：标题 15sp、件数 11sp。
         // 之前这里把标题改写成 18sp，比预览大一号，挤在 8dp 内边距里显得突兀。
-        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 15f);
-        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 11f);
+        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 15f * ui);
+        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 11f * ui);
 
         boolean empty = items == null || items.isEmpty();
 
@@ -611,7 +645,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
                     : (pendingTotal + " 件待取");
             rv.setViewVisibility(R.id.widget_empty, View.VISIBLE);
             rv.setTextViewText(R.id.widget_empty, summary);
-            rv.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 16f);
+            rv.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 16f * ui);
             // 标题右侧不再重复数字——展示区已经直说了
             rv.setTextViewText(R.id.widget_count, "");
             PendingIntent openPrivacy = openApp(context);
@@ -699,6 +733,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
                 rv.setTextColor(DONE_IDS[i], accentColor(context, 0xFF));
+                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 13f * scale);
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
                 rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);

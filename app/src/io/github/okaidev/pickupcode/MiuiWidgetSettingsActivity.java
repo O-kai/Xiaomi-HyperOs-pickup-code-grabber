@@ -1105,8 +1105,11 @@ public class MiuiWidgetSettingsActivity extends Activity {
 
         previewRows = new LinearLayout(this);
         previewRows.setOrientation(LinearLayout.VERTICAL);
+        // 与桌面设置页同思路：预览区高度固定按「全部信息」3 行预留，
+        // 切「只看待取件」只少画一行内容，卡片尺寸不跟着缩。
         content.addView(previewRows, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(dp(MiuiWidgetPrefs.ROW_DP * 3) * k)));
 
         // 一行说明，只在「画面不是真桌面」时出现。
         // 放在卡片**外面**：示例有 3 行，压在里面会把第三行挡住（真机上出现过）。
@@ -1481,8 +1484,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
                     16f * previewScale, previewRowColor(0, 0xFF));
             sum.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    Math.max(dp(30), (int) (dp(56) * previewScale)));
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             previewRows.addView(sum, slp);
             return;
         }
