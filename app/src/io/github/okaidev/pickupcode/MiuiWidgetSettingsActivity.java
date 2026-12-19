@@ -1049,8 +1049,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         float largeScale = sizeW > 0
                 ? Math.max(0.4f, Math.min(1f, largeW / Math.max(1f, sizeW * density)))
                 : 1f;
-        int contentH = 16 + MiuiWidgetPrefs.STANDARD_HEADER_DP + 1
-                + MiuiWidgetPrefs.STANDARD_ROW_DP * 3;
+        int contentH = 16 + 32 + 1 + MiuiWidgetPrefs.STANDARD_ROW_DP * 3;
         int effectiveH = Math.max(sizeH, contentH);
         int largeH = Math.round(dp(effectiveH) * largeScale);
         int smallW = Math.min(availW, dp(121));
@@ -1149,8 +1148,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         count.setIncludeFontPadding(false);
         head.addView(count);
         content.addView(head, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp(MiuiWidgetPrefs.STANDARD_HEADER_DP) * k)));
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(dp(32) * k)));
 
         TextView divider = new TextView(this);
         divider.setBackgroundColor(MiuiPickupWidgetProvider.fg(this, 0x1A));
@@ -1160,8 +1158,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         content.addView(rows, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp(MiuiWidgetPrefs.STANDARD_ROW_DP * 3) * k)));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         PreviewPage pp = new PreviewPage();
         pp.small = false;
@@ -1581,8 +1578,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         float k = page.scale;
         page.rows.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp(MiuiWidgetPrefs.STANDARD_ROW_DP * k))));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         boolean showCode = MiuiWidgetPrefs.showCode(this);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(this);

@@ -352,7 +352,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     }
 
     static int layoutId(Context ctx) {
-        return isLightTheme(ctx) ? R.layout.widget_miui_v6_light : R.layout.widget_miui_v6;
+        return isLightTheme(ctx) ? R.layout.widget_miui_v7_light : R.layout.widget_miui_v7;
     }
 
     /** 背景：深/浅 × 七档透明度 */
@@ -583,23 +583,26 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(context);
         boolean showAll = snap != null && snap.showAll;
         float scale = MiuiWidgetPrefs.fontScale(context);
-        // 统一标准阅读比例：左右 10dp、上下 8dp、标题行 26dp、行高 36dp、✓ 28dp。
-        // 卡片按内容定高（3 行 + 标题 = 151dp），无论直接添加到桌面、从负一屏拖回桌面，
-        // 还是停靠在负一屏，排版与舒展程度完全一致。
+        // 与 2×2 同一套竖向分区：标题区固定 32dp，正文用 layout_weight 均分剩余高度。
+        // 不再写死 36dp 行高——负一屏 154dp 与桌面 211dp 的卡片都能各得其所：
+        // 内容少时线条舒展，内容多时按实际行数铺满，不会上紧下空。
         {
             float d = context.getResources().getDisplayMetrics().density;
             int hPad = Math.round(10f * d);
             int vPad = Math.round(8f * d);
             rv.setViewPadding(R.id.widget_card, hPad, vPad, hPad, vPad);
-            rv.setViewLayoutHeight(R.id.widget_header, 26f, TypedValue.COMPLEX_UNIT_DIP);
             for (int i = 0; i < MAX_ROWS; i++) {
-                rv.setViewLayoutHeight(ROW_IDS[i], 36f, TypedValue.COMPLEX_UNIT_DIP);
                 rv.setViewLayoutWidth(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
                 rv.setViewLayoutHeight(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
             }
         }
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
         List<PickupRecord> items = snap == null ? null : snap.items;
+        // 「全部信息」且有已取记录时，给到 4 行：负一屏 154dp 卡片每行约 27dp，
+        // 桌面 211dp 卡片每行约 40dp，都能正常显示；不再让第三条之后的内容被挤掉。
+        if (showAll && items != null) {
+            rows = Math.min(MAX_ROWS, Math.max(rows, Math.min(items.size(), 4)));
+        }
 
         // 标题与件数：
         //  - 只显示待取件：标题「取件码」，件数是待取总数
@@ -658,7 +661,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
 
         // v4.0.2 第三轮：行高改成按权重均分，位移量要用【实际行高】，
         // 否则补位动画会错位。
-        float rowPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, metrics[2],
+        float rowDp = metrics[2] * Math.max(1, metrics[0]) / Math.max(1, rows);
+        float rowPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, rowDp,
                 context.getResources().getDisplayMetrics());
 
         int shown = 0;
@@ -819,8 +823,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     /**
      * 组件的尺寸与行数。
      *
-     * <p>行高固定 39dp（与当前布局一致），
-     * 补位动画的位移量也按这个固定值算，不会错位。
+     * <p>v7 起正文按权重均分高度，行高由卡片可用高度反推，
+     * 补位动画的位移量也按这个实际高度算。
      *
      * @return {行数, 组件高度dp, 行高dp}
      */
@@ -840,7 +844,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         // 统一至少按 154dp 计算（(154 - 20 - 26) / 36 = 3 行），不再因宿主不同出现两套观感。
         int effectiveHeight = Math.max(heightDp, 154);
         int rows = MiuiWidgetPrefs.rowsForStandardHeight(effectiveHeight, widthDp, MAX_ROWS);
-        int rowDp = MiuiWidgetPrefs.STANDARD_ROW_DP;
+        // 标题 32dp + 分隔线 1dp + 上下各 5dp；正文按实际行数均分。
+        int rowDp = Math.max(20, (effectiveHeight - 10 - 32 - 1) / Math.max(1, rows));
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "WIDGET size: id=" + widgetId + " h=" + heightDp + "dp w=" + widthDp
                     + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
