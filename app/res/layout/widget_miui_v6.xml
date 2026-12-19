@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 取件码助手负一屏小组件：横向信息行（取件码 左 · 来源/地点 中 · ✓ 右），适配 HyperOS 负一屏 MIUI Widget。 -->
+<!-- 取件码助手负一屏小组件：横向信息行（取件码 左 · 取件地址 中 · ✓ 右），适配 HyperOS 负一屏 MIUI Widget。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"

@@ -999,77 +999,15 @@ public class MiuiWidgetSettingsActivity extends Activity {
         action.setOnClickListener(v -> showMiuiGuide());
         head.addView(action);
 
-        // 没组件时不读旧图：那可能是上一个组件留下的，容易误导。
-        android.graphics.Bitmap bg = onDesktop ? WidgetBackdrop.load(this) : null;
-
-        // 预览要展示的是「整块格子」——桌面上拖尺寸时那个蓝框，
-        // 不是卡片本身。只展示卡片会把四角圆边和周围留白切掉，
-        // 看着像一张贴纸，而不是它在桌面上的样子。
-        float[] frame = pl != null ? pl.previewRatios(this) : null;
-        float frameW;
-        float frameH;
-        if (frame != null) {
-            frameW = Math.max(1f, (frame[2] - frame[0]) * screenW);
-            frameH = Math.max(1f, (frame[3] - frame[1]) * screenH);
-        } else if (pl != null) {
-            frameW = Math.max(1f, (pl.right - pl.left) * screenW);
-            frameH = Math.max(1f, (pl.bottom - pl.top) * screenH);
-        } else {
-            frameW = screenW;
-            frameH = screenH * 0.30f;
-        }
-        float ratio = frameH / frameW;
-        // 背景图就是按格子框裁的，以它为准（比例和画面天然对齐）
-        if (bg != null && bg.getWidth() > 0) {
-            ratio = bg.getHeight() / (float) bg.getWidth();
-        }
-
+        // 负一屏组件没有桌面格子框可对齐：预览直接按「卡片真实内容」定高，
+        // 不再套 16:9 那种固定比例的示例框——否则三行数据下面会空一大块。
         int availW = screenW - dp(18) * 2;
-        // 0.40 时预览框底部会顶到系统手势导航栏下面，被遮出一条灰边。
-        // 0.32 让出导航栏和「重新校准」那一行的空间，底部不再贴边。
-        int maxH = (int) (screenH * 0.32f);
-        int boxW = availW;
-        int boxH = (int) (boxW * ratio);
-        if (boxH > maxH) {
-            boxH = maxH;
-            boxW = (int) (boxH / Math.max(0.01f, ratio));
-        }
+        float k = Math.max(0.2f, Math.min(1.4f, availW / Math.max(1f, (float) screenW)));
 
-        android.widget.FrameLayout stage = new android.widget.FrameLayout(this);
-        if (bg != null) {
-            stage.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(), bg));
-        } else {
-            stage.setBackgroundResource(R.drawable.widget_preview_placeholder);
-        }
-        // 框本身不裁圆角：它是桌面上的格子边界，直角才对。
-        // 曲边由里面的卡片负责——那才是组件真正的样子。
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(boxW, boxH);
-        slp.gravity = Gravity.CENTER_HORIZONTAL;
-        dock.addView(stage, slp);
-
-        // 卡片在框内按「四边等距」内缩：框本身就是卡片 ± 一圈壁纸生成的，
-        // 所以上下左右留白一致，也不会把卡片底边裁掉（之前是画到框外被切）。
-        float[] inset = pl != null ? pl.previewInset(this) : new float[]{0, 0, 0, 0};
-        int cardL = Math.round(inset[0] * boxW);
-        int cardT = Math.round(inset[1] * boxH);
-        int cardR = Math.round(inset[2] * boxW);
-        int cardB = Math.round(inset[3] * boxH);
-        int cardW = Math.max(dp(60), boxW - cardL - cardR);
-        int cardH = Math.max(dp(40), boxH - cardT - cardB);
-
-        // 内容按「真实卡片宽度 → 预览卡片宽度」等比缩。
-        // 用卡片自身宽度，不用框宽：框里含四周留白，拿它当基准会整体偏小。
-        float realCardW = pl != null
-                ? Math.max(1f, (pl.right - pl.left) * screenW)
-                : Math.max(1f, frameW);
-        float k = cardW / realCardW;
-        k = Math.max(0.2f, Math.min(1.4f, k));
-
-        // 圆角跟真实卡片一致（票据式设计使用 16dp）
-        final float corner = Math.max(4f, dp(16) * k);
         android.widget.FrameLayout card = new android.widget.FrameLayout(this);
         card.setBackgroundResource(MiuiPickupWidgetProvider.backgroundRes(this));
         previewCard = card;   // 主题/透明度变了就地换背景，不用重建整页
+        final float corner = Math.max(4f, dp(16) * k);
         card.setClipToOutline(true);
         card.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -1077,25 +1015,22 @@ public class MiuiWidgetSettingsActivity extends Activity {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), corner);
             }
         });
-        android.widget.FrameLayout.LayoutParams clp =
-                new android.widget.FrameLayout.LayoutParams(cardW, cardH);
-        clp.leftMargin = cardL;
-        clp.topMargin = cardT;
-        stage.addView(card, clp);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.gravity = Gravity.CENTER_HORIZONTAL;
+        dock.addView(card, slp);
 
-        int padPx = (int) (dp(10) * k);
+        // 内边距与真实布局 widget_miui_*.xml 一致（8dp），标题行高 27dp；
+        // 高度随内容（标题 + 分隔线 + 示例行）自然撑开。
+        int padPx = Math.round(dp(8) * k);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(padPx, padPx, padPx, padPx);
         card.addView(content, new android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         previewBox = content;
         previewScale = k;
-        // 三条示例要能塞进卡片：按「可用高度 ÷ 3 行」反推行高比例
-        int rowAvail = cardH - padPx * 2 - (int) (dp(28) * k);   // 减去内边距和标题行
-        float kRows = rowAvail > 0
-                ? rowAvail / (3f * dp(MiuiWidgetPrefs.ROW_DP)) : k;
-        previewRowScale = Math.max(k * 0.6f, Math.min(k, kRows));
+        previewRowScale = k;
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1112,13 +1047,17 @@ public class MiuiWidgetSettingsActivity extends Activity {
         previewTitle = UiKit.text(this, "取件记录", 15f * k,
                 MiuiPickupWidgetProvider.fg(this, 0xFF));
         previewTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        previewTitle.setGravity(Gravity.CENTER_VERTICAL);
+        previewTitle.setIncludeFontPadding(false);
         row.addView(previewTitle, new LinearLayout.LayoutParams(
                 0, (int) (dp(20) * k), 1f));
         previewCount = UiKit.text(this, "", 11f * k,
                 MiuiPickupWidgetProvider.accentColor(this, 0xFF));
+        previewCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        previewCount.setIncludeFontPadding(false);
         row.addView(previewCount);
         content.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(28) * k)));
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (dp(27) * k)));
 
         TextView divider = new TextView(this);
         divider.setBackgroundColor(MiuiPickupWidgetProvider.fg(this, 0x1A));
@@ -1333,7 +1272,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
                 picked ? "中通快递 · 已取" : "菜鸟驿站 · 1 号柜");
     }
 
-    /** 预览里加一行（横向：取件码 左 · 来源/地点 中 · ✓ 右） */
+    /** 预览里加一行（横向：取件码 左 · 取件地址 中 · ✓ 右，与真实组件同一结构） */
     private void addPreviewRow(int index, boolean picked, String codeText, String placeText) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1347,12 +1286,6 @@ public class MiuiWidgetSettingsActivity extends Activity {
         boolean showCode = MiuiWidgetPrefs.showCode(this);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(this);
 
-        int separator = placeText.indexOf(" · ");
-        String sourceText = separator > 0 ? placeText.substring(0, separator) : placeText;
-        String locationText = separator > 0 ? placeText.substring(separator + 3) : "";
-        String detailText = showPlace && !locationText.isEmpty()
-                ? sourceText + " · " + locationText : sourceText;
-
         CharSequence codeLabel = picked
                 ? MiuiPickupWidgetProvider.strikeText(codeText) : codeText;
         TextView code = UiKit.text(this, "", 17f * k,
@@ -1365,9 +1298,11 @@ public class MiuiWidgetSettingsActivity extends Activity {
         if (!showCode) code.setText("");
         LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        codeLp.setMargins(dp(4), 0, 0, 0);
+        codeLp.setMargins((int) (dp(8) * k), 0, 0, 0);
         row.addView(code, codeLp);
 
+        // 只展示取件地址，不展示数据来源（与真实组件一致）
+        String detailText = showPlace ? placeText : "";
         TextView place = UiKit.text(this, "", 11f * k,
                 previewRowColor(index, picked ? 0x66 : 0x99));
         place.setText(picked
@@ -1377,13 +1312,14 @@ public class MiuiWidgetSettingsActivity extends Activity {
         place.setIncludeFontPadding(false);
         LinearLayout.LayoutParams placeLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        placeLp.setMargins(dp(8), 0, dp(6), 0);
+        placeLp.setMargins((int) (dp(8) * k), 0, (int) (dp(6) * k), 0);
         row.addView(place, placeLp);
 
         TextView check = UiKit.text(this, "✓", 13f * k,
                 MiuiPickupWidgetProvider.accentColor(this, 0xFF));
         check.setGravity(Gravity.CENTER);
         check.setIncludeFontPadding(false);
+        check.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         check.setBackgroundResource(MiuiPickupWidgetProvider.isLightTheme(this)
                 ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark);
         if (picked) {
@@ -1391,7 +1327,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         }
         int box = Math.max(dp(14), (int) (dp(22) * k));
         LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(box, box);
-        checkLp.setMargins(0, 0, dp(2), 0);
+        checkLp.setMargins(0, 0, (int) (dp(2) * k), 0);
         row.addView(check, checkLp);
     }
 
@@ -1519,11 +1455,11 @@ public class MiuiWidgetSettingsActivity extends Activity {
         // 到底能放几行，说明文字里已经讲了「把组件拉大就能看到更多」。
         // 所以这里不再按 spanY 砍行数（砍过之后「已取」被挤掉，看着像数据丢了）。
         int shown = 0;
-        addPreviewRow(shown++, false, "12-3-4567", "菜鸟驿站 · 1 号柜");
-        addPreviewRow(shown++, false, "58-2-9041", "顺丰速运 · 望江路驿站");
+        addPreviewRow(shown++, false, "12-3-4567", "西溪蓝海 6 幢店");
+        addPreviewRow(shown++, false, "58-2-9041", "望江路驿站");
         if (showAll) {
             // 全部信息模式：已取的也画出来（划掉 + 变灰 + 无 ✓）
-            addPreviewRow(shown++, true, "09-8-7654", "中通快递 · 已取");
+            addPreviewRow(shown++, true, "09-8-7654", "1 号柜");
         }
         previewCount.setText(showAll ? "2 件待取 · 1 件已取" : "2 件待取");
         // 字号缩放（预览里的行是新建的，所以要在这里统一设）

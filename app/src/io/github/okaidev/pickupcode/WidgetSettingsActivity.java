@@ -1405,7 +1405,7 @@ public class WidgetSettingsActivity extends Activity {
     /** 预览里加一行（picked = true 表示已取件那一行：划掉 + 变灰 + 无 ✓） */
     private void addPreviewRow(int index, boolean picked) {
         addPreviewRow(index, picked, picked ? "09-8-7654" : "12-3-4567",
-                picked ? "中通快递 · 已取" : "菜鸟驿站 · 1 号柜");
+                picked ? "1 号柜" : "西溪蓝海 6 幢店");
     }
 
     /** 预览里加一行（可指定码与地点） */
@@ -1586,11 +1586,11 @@ public class WidgetSettingsActivity extends Activity {
         // 到底能放几行，说明文字里已经讲了「把组件拉大就能看到更多」。
         // 所以这里不再按 spanY 砍行数（砍过之后「已取」被挤掉，看着像数据丢了）。
         int shown = 0;
-        addPreviewRow(shown++, false, "12-3-4567", "菜鸟驿站 · 1 号柜");
-        addPreviewRow(shown++, false, "58-2-9041", "顺丰速运 · 望江路驿站");
+        addPreviewRow(shown++, false, "12-3-4567", "西溪蓝海 6 幢店");
+        addPreviewRow(shown++, false, "58-2-9041", "望江路驿站");
         if (showAll) {
             // 全部信息模式：已取的也画出来（划掉 + 变灰 + 无 ✓）
-            addPreviewRow(shown++, true, "09-8-7654", "中通快递 · 已取");
+            addPreviewRow(shown++, true, "09-8-7654", "1 号柜");
         }
         previewCount.setText(showAll ? "2 待取 · 1 已取" : "2 个待取");
         // 字号缩放（预览里的行是新建的，所以要在这里统一设）

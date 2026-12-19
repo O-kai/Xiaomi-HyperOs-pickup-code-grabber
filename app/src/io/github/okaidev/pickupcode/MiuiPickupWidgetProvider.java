@@ -484,7 +484,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
         rv.setTextColor(R.id.widget_count, accentColor(context, 0xFF));
         rv.setTextViewText(R.id.widget_title, "取件记录已关闭");
-        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
+        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 15f);
         rv.setTextViewText(R.id.widget_count, "");
         for (int i = 0; i < MAX_ROWS; i++) {
             rv.setViewVisibility(ROW_IDS[i], View.GONE);
@@ -582,8 +582,10 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             rv.setTextViewText(R.id.widget_title, "取件码");
             rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取");
         }
-        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
-        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 12f);
+        // 与 widget_miui_*.xml / 设置页预览同一套字号：标题 15sp、件数 11sp。
+        // 之前这里把标题改写成 18sp，比预览大一号，挤在 8dp 内边距里显得突兀。
+        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 15f);
+        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 11f);
 
         boolean empty = items == null || items.isEmpty();
 
@@ -668,15 +670,11 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
                 rv.setTextColor(CODE_IDS[i], fg(context, 0xFF));
             }
 
-            String sourceText = record.source == null || record.source.trim().isEmpty()
-                    ? "取件记录" : record.source.trim();
             String placeText = record.place == null || record.place.trim().isEmpty()
                     ? "—" : record.place.trim();
-            // 横向结构：取件码 左 · 来源/地点 中 · ✓ 右（与桌面组件同一阅读方式）
-            String detailText = sourceText;
-            if (showPlace && !"—".equals(placeText)) {
-                detailText = sourceText + " · " + placeText;
-            }
+            // 横向结构：取件码 左 · 取件地址 中 · ✓ 右（与桌面组件同一阅读方式）
+            // 只展示取件地址，不展示数据来源：卡片宽度有限，来源会把地址挤到只剩两三个字。
+            String detailText = showPlace ? placeText : "";
             rv.setViewVisibility(PLACE_IDS[i], View.VISIBLE);
             rv.setTextViewText(PLACE_IDS[i], strike ? strikeText(detailText) : detailText);
             rv.setTextViewTextSize(PLACE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 11f * scale);
