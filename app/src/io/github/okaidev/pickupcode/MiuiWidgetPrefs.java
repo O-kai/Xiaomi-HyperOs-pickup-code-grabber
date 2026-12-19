@@ -246,10 +246,29 @@ public final class MiuiWidgetPrefs {
      * @return 实际显示的行数
      */
     public static int rowsForHeight(int heightDp, int widthDp, int maxRows) {
+        return rowsForHeight(heightDp, widthDp, maxRows, PAD_DP, HEADER_DP, ROW_DP);
+    }
+
+    /**
+     * 桌面宿主（4x2 实际视图 355×227dp）使用与标准桌面组件同一套尺寸：
+     * padding 10dp ×2 · 标题 26dp · 行高 36dp；211dp 高度可放 4 行，227dp 可放 5 行。
+     */
+    public static final int STANDARD_PAD_DP = 20;
+    public static final int STANDARD_PAD_V_DP = 10;
+    public static final int STANDARD_HEADER_DP = 26;
+    public static final int STANDARD_ROW_DP = 36;
+
+    public static int rowsForStandardHeight(int heightDp, int widthDp, int maxRows) {
+        return rowsForHeight(heightDp, widthDp, maxRows,
+                STANDARD_PAD_DP, STANDARD_HEADER_DP, STANDARD_ROW_DP);
+    }
+
+    private static int rowsForHeight(int heightDp, int widthDp, int maxRows,
+                                     int padDp, int headerDp, int rowDp) {
         if (heightDp <= 0) return 3;                       // 拿不到尺寸时的保守值
-        int avail = heightDp - PAD_DP - HEADER_DP;
+        int avail = heightDp - padDp - headerDp;
         if (avail <= 0) return 1;                          // 极小高度：至少留一行
-        int rows = avail / ROW_DP;
+        int rows = avail / rowDp;
         rows = Math.min(rows, Math.max(1, maxRows));
         if (widthDp > 0 && widthDp < 150) rows = Math.min(rows, 3);
         return Math.max(1, rows);

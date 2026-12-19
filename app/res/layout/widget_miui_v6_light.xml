@@ -9,8 +9,7 @@
     <LinearLayout
         android:id="@+id/widget_card"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
+        android:layout_height="match_parent"
         android:background="@drawable/widget_bg_miui_light_solid"
         android:clipToPadding="false"
         android:orientation="vertical"

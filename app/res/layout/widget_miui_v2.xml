@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 占位布局（永不被引用）：让 widget_miui_* 的资源 ID 发生一次位移，
+     促使桌面 AppWidgetHostView 判定布局变化并重新 inflate 新结构。 -->
+<View xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="1dp"
+    android:layout_height="1dp" />

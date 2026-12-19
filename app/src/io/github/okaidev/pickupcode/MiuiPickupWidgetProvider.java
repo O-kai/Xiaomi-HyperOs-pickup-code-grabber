@@ -61,8 +61,6 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
 
     /** 每行的固定高度（dp）。与布局里的 minHeight 保持一致，用于补位动画的位移量。 */
     static final float ROW_HEIGHT_DP = 28f;
-    /** 负一屏紧凑布局的行高（dp 设计值），桌面宿主会按比例乘 hostVisualScale。 */
-    static final float ROW_DP_UI = 28f;
 
     /** 布局里的最大行数。组件拉到最大时按高度取用。 */
     static final int MAX_ROWS = 12;
@@ -534,19 +532,18 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     }
 
     /**
-     * 负一屏组件被两个宿主复用：桌面（标准 4x2 格位，实际视图比 options 宽约 1.3 倍）
-     * 与负一屏（273×123dp）。MIUI 对两者上报的 options 都是 273×123，
-     * 但负一屏宿主会额外带 miuiNewIds / miuiIdChanged 标记。
-     * 桌面按 1.3 倍渲染，视觉比例与设置页预览一致；负一屏保持 1:1。
+     * 负一屏组件被两个宿主复用：
+     *  - 桌面 4x2 格位：实际视图约 355×227dp，但 MIUI 的 options 仍上报 273×123；
+     *  - 负一屏宿主：273×123dp，options 额外带 miuiNewIds / miuiIdChanged。
+     * 桌面按与标准桌面组件一致的大尺寸规格渲染，负一屏保持 273×123 紧凑规格。
      */
-    static float hostVisualScale(Context context, int widgetId) {
+    static boolean isDesktopHost(Context context, int widgetId) {
         try {
             Bundle o = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId);
-            if (o == null) return 1f;
-            if (o.containsKey("miuiNewIds") || o.containsKey("miuiIdChanged")) return 1f;
-            return 1.3f;
+            if (o == null) return false;
+            return !(o.containsKey("miuiNewIds") || o.containsKey("miuiIdChanged"));
         } catch (Throwable t) {
-            return 1f;
+            return false;
         }
     }
 
@@ -583,20 +580,18 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         boolean showCode = MiuiWidgetPrefs.showCode(context);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(context);
         boolean showAll = snap != null && snap.showAll;
-        float ui = hostVisualScale(context, widgetId);
-        float scale = MiuiWidgetPrefs.fontScale(context) * ui;
-        // 桌面宿主比负一屏卡片宽：同步放大内边距、标题行与行高，保持与预览同一比例。
-        if (ui != 1f) {
-            float d = context.getResources().getDisplayMetrics().density;
-            int padH = Math.round(8f * ui * d);
-            int padV = Math.round(5f * ui * d);
-            rv.setViewPadding(R.id.widget_card, padH, padV, padH, padV);
-            rv.setViewLayoutHeight(R.id.widget_header, 22f * ui, TypedValue.COMPLEX_UNIT_DIP);
-            int box = Math.round(20f * ui);
+        boolean desktop = isDesktopHost(context, widgetId);
+        float scale = MiuiWidgetPrefs.fontScale(context);
+        if (desktop) {
+            // 与标准桌面组件（PickupWidgetProvider）同一套尺寸：
+            // padding 10dp、标题行 26dp、行高 36dp、✓ 28dp，卡片铺满 355×227 宿主。
+            int pad = Math.round(10f * context.getResources().getDisplayMetrics().density);
+            rv.setViewPadding(R.id.widget_card, pad, pad, pad, pad);
+            rv.setViewLayoutHeight(R.id.widget_header, 26f, TypedValue.COMPLEX_UNIT_DIP);
             for (int i = 0; i < MAX_ROWS; i++) {
-                rv.setViewLayoutHeight(ROW_IDS[i], ROW_DP_UI * ui, TypedValue.COMPLEX_UNIT_DIP);
-                rv.setViewLayoutWidth(DONE_IDS[i], box, TypedValue.COMPLEX_UNIT_DIP);
-                rv.setViewLayoutHeight(DONE_IDS[i], box, TypedValue.COMPLEX_UNIT_DIP);
+                rv.setViewLayoutHeight(ROW_IDS[i], 36f, TypedValue.COMPLEX_UNIT_DIP);
+                rv.setViewLayoutWidth(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
+                rv.setViewLayoutHeight(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
             }
         }
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
@@ -620,8 +615,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         }
         // 与 widget_miui_*.xml / 设置页预览同一套字号：标题 15sp、件数 11sp。
         // 之前这里把标题改写成 18sp，比预览大一号，挤在 8dp 内边距里显得突兀。
-        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 15f * ui);
-        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 11f * ui);
+        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, desktop ? 18f : 15f);
+        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, desktop ? 12f : 11f);
 
         boolean empty = items == null || items.isEmpty();
 
@@ -645,7 +640,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
                     : (pendingTotal + " 件待取");
             rv.setViewVisibility(R.id.widget_empty, View.VISIBLE);
             rv.setTextViewText(R.id.widget_empty, summary);
-            rv.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 16f * ui);
+            rv.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 16f);
             // 标题右侧不再重复数字——展示区已经直说了
             rv.setTextViewText(R.id.widget_count, "");
             PendingIntent openPrivacy = openApp(context);
@@ -733,7 +728,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
                 rv.setTextColor(DONE_IDS[i], accentColor(context, 0xFF));
-                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 13f * scale);
+                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP,
+                        (desktop ? 16f : 13f) * scale);
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
                 rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);
@@ -797,12 +793,16 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             AppWidgetManager mgr = AppWidgetManager.getInstance(context);
             int[] ids = mgr.getAppWidgetIds(new ComponentName(context, MiuiPickupWidgetProvider.class));
             if (ids == null || ids.length == 0) return null;
-            Bundle o = mgr.getAppWidgetOptions(ids[0]);
-            if (o == null) return null;
-            int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-            int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
-            if (w <= 0) return null;
-            return new int[]{w, h};
+            int bestW = 0, bestH = 0;
+            for (int id : ids) {
+                Bundle o = mgr.getAppWidgetOptions(id);
+                if (o == null) continue;
+                int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+                int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+                if (w > 0 && h > 0 && w * h > bestW * bestH) { bestW = w; bestH = h; }
+            }
+            if (bestW <= 0) return null;
+            return new int[]{bestW, bestH};
         } catch (Throwable t) {
             return null;
         }
@@ -828,8 +828,11 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         } catch (Throwable t) {
             Log.w(TAG, "widget options failed: " + t);
         }
-        int rows = MiuiWidgetPrefs.rowsForHeight(heightDp, widthDp, MAX_ROWS);
-        int rowDp = MiuiWidgetPrefs.ROW_DP;
+        boolean desktop = isDesktopHost(context, widgetId);
+        int rows = desktop
+                ? MiuiWidgetPrefs.rowsForStandardHeight(heightDp, widthDp, MAX_ROWS)
+                : MiuiWidgetPrefs.rowsForHeight(heightDp, widthDp, MAX_ROWS);
+        int rowDp = desktop ? MiuiWidgetPrefs.STANDARD_ROW_DP : MiuiWidgetPrefs.ROW_DP;
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "WIDGET size: id=" + widgetId + " h=" + heightDp + "dp w=" + widthDp
                     + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");

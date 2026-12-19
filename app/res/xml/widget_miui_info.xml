@@ -15,9 +15,9 @@
   补上 maxResize 之后，尺寸列表才会变成多个值，拖动才真的会触发
   重新布局与 onAppWidgetOptionsChanged。
 
-  仍然【不写】targetCellWidth / targetCellHeight：Android 12+ 用格数
-  换算建议尺寸，4x2 在 HyperOS 上被算成 640dp × 460dp（比屏还宽），
-  结果 MIUI 的「添加小部件」列表里直接查不到本 App。
+  targetCellWidth/Height 只给 MIUI Widget 用：实测 5×3 可让负一屏组件
+  在桌面占到与标准桌面组件相同的 5 列 × 3 行格位（349×198dp），
+  不再被限制在 4×2（273×123dp）。标准桌面组件仍保持不写。
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/widget_miui_v4"
@@ -25,6 +25,8 @@
     android:previewImage="@drawable/widget_preview"
     android:description="@string/widget_description"
     android:minWidth="250dp"
+    android:targetCellWidth="5"
+    android:targetCellHeight="3"
     android:minHeight="110dp"
     android:minResizeWidth="200dp"
     android:minResizeHeight="110dp"
