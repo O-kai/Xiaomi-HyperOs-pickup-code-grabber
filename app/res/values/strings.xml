@@ -13,6 +13,6 @@
     <string name="shortcut_add_miui_long">添加 4×2 取件码大组件到桌面，可拖入负一屏</string>
     <string name="shortcut_add_miui_small_short">添加负一屏小组件</string>
     <string name="shortcut_add_miui_small_long">添加 2×2 取件码小组件到桌面，可拖入负一屏</string>
-    <string name="widget_description_small">2×2 取件码小组件：显示最新待取件码与地址，最多同时展示三条。</string>
+    <string name="widget_description_small">2×2 取件码小组件：只显示取件码清单，一行一条，可同时展示 3~4 条。</string>
     <string name="module_description">从短信、通知和 App 包裹数据提取取件码，支持小米超级岛与背屏提醒。</string>
 </resources>

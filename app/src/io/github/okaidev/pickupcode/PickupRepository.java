@@ -329,6 +329,19 @@ public final class PickupRepository {
     }
 
     /**
+     * 已取件总数（真实条数，不受小组件一次拉取的显示条数上限影响）。
+     *
+     * <p>4×2 与 2×2 共用这一个口径，件数显示不再依赖 items 被 LIMIT 截了多少条。
+     */
+    public int countPickedSync() {
+        try {
+            return dao.countPicked();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /**
      * 导入一条外部已有的取件记录（例如从小米笔记导入的历史待办）。
      *
      * <p>eventHash 由调用方给出（形如 "notes:&lt;id&gt;"），同一个来源 ID 只会导入一次，
@@ -382,6 +395,7 @@ public final class PickupRepository {
     /** 小组件用：一次拿到「前 N 条 + 待取总数」，避免两次异步查询对不齐。 */
     public static final class PendingSnapshot {
         public final List<PickupRecord> items;
+        /** 全部有效记录总数（待取 + 已取，真实计数，不受 items 的 limit 影响） */
         public final int total;
         /** 待取件总数（无论是否显示全部模式，这个数字始终是「还有几件没取」） */
         public final int pendingTotal;
@@ -409,14 +423,15 @@ public final class PickupRepository {
                                      Callback<PendingSnapshot> callback) {
         io.execute(() -> {
             final List<PickupRecord> items;
-            final int total;
             final int pendingTotal = countPendingSync();
+            final int pickedTotal = countPickedSync();
+            // 两个组件共用同一份真实计数：绝不拿 limit 截断后的 items.size() 当总数，
+            // 否则 4×2 拉 12 条、2×2 拉 50 条会算出不同的「已取件数」。
+            final int total = pendingTotal + pickedTotal;
             if (showAll) {
                 items = allForWidgetSync(limit);
-                total = items.size();
             } else {
                 items = pendingSync(limit);
-                total = pendingTotal;
             }
             main.post(() -> callback.onResult(
                     new PendingSnapshot(items, total, pendingTotal, showAll)));

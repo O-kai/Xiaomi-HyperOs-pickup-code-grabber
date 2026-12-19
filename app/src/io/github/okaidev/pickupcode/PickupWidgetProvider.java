@@ -545,9 +545,7 @@ public class PickupWidgetProvider extends AppWidgetProvider {
         int pickedTotal = Math.max(0, totalCount - pendingTotal);
         if (showAll) {
             rv.setTextViewText(R.id.widget_title, "取件记录");
-            int shownPending = pendingShown(items, items == null ? 0 : items.size());
-            int shownPicked = (items == null ? 0 : items.size()) - shownPending;
-            rv.setTextViewText(R.id.widget_count, pendingTotal + " 待取 · " + shownPicked + " 已取");
+            rv.setTextViewText(R.id.widget_count, pendingTotal + " 待取 · " + pickedTotal + " 已取");
         } else {
             rv.setTextViewText(R.id.widget_title, "待取件");
             rv.setTextViewText(R.id.widget_count, pendingTotal + " 个待取");

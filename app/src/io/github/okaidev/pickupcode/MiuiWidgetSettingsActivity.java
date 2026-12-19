@@ -1,14 +1,19 @@
 package io.github.okaidev.pickupcode;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,12 +28,12 @@ public class MiuiWidgetSettingsActivity extends Activity {
     private UiKit.Palette P;
     private LinearLayout fontSeg;
     private LinearLayout rowsSeg;
-    /** v4.0.2：预览改成动态行列表（支持「全部信息」模式下多画一行已取的） */
-    private LinearLayout previewRows;
-    /** 预览的外框：主题/透明度变化时要换背景 */
-    private LinearLayout previewBox;
-    private TextView previewTitle;
-    private ImageView previewMark;
+    /** 底部预览的两页：4×2 与 2×2，左右滑动切换 */
+    private PreviewPage previewLarge;
+    private PreviewPage previewSmall;
+    private PreviewPager previewPager;
+    private final View[] previewDots = new View[2];
+    private int previewPageIndex = 0;
 
     /**
      * 挑颜色时的临时配色：只影响预览，不写盘。
@@ -55,8 +60,6 @@ public class MiuiWidgetSettingsActivity extends Activity {
     private LinearLayout alphaStrip;
     /** 「透明度」标题右边那行当前档位（实底/微透…），改档位时要就地改字 */
     private TextView alphaHeadValue;
-    /** 预览里那张卡片：主题/透明度一变就换背景 drawable */
-    private android.widget.FrameLayout previewCard;
 
     /** 「配色」行右边那行小字（色点 + 名称/色值），选色时要实时改 */
     private TextView paletteValueText;
@@ -67,9 +70,6 @@ public class MiuiWidgetSettingsActivity extends Activity {
     private final java.util.List<TextView> alphaChips = new java.util.ArrayList<>();
     private TextView paletteArrow;
     private boolean paletteOpen;
-    private TextView previewCount;
-    /** 预览是否按负一屏（344×154dp）标准比例渲染；桌面 4×2 仍走紧凑比例 */
-    private boolean previewStandard;
     private UiKit.Switch placeSwitch;
     private UiKit.Switch codeSwitch;
     /** 下级的整行容器——上级关掉时要整行变淡 */
@@ -81,16 +81,16 @@ public class MiuiWidgetSettingsActivity extends Activity {
     private int screenW, screenH;
     /** 组件在桌面上的位置（v4.1.0）：预览卡片按它的宽高比渲染 */
     private WidgetPlacement placement;
-    /** 预览内容相对真实组件的缩放系数 */
-    private float previewScale = 1f;
-    /**
-     * 预览里「行」的缩放（v4.2.1）。
-     *
-     * <p>预览固定画三条示例（2 待取 + 1 已取），但组件高度只够两行时，
-     * 三条会顶出卡片底边（真机上第三条被裁掉一半）。所以按「可用高度 ÷ 3 行」
-     * 反推一个行高比例，行高和字号一起缩，三条稳稳塞进去。
-     */
-    private float previewRowScale = 1f;
+    /** 单个预览页的视图句柄（4×2 或 2×2）。 */
+    private static final class PreviewPage {
+        boolean small;
+        float scale = 1f;
+        FrameLayout card;
+        LinearLayout rows;
+        TextView title;
+        TextView count;
+        ImageView mark;
+    }
     /** 「重新对齐」进行中：连点会连开抓取页，用标志位挡住 */
     private boolean realigning = false;
     /** 桌面上到底有没有组件。示例预览要覆盖待取 + 已取，和真实组件分开算。 */
@@ -383,8 +383,13 @@ public class MiuiWidgetSettingsActivity extends Activity {
 
     /** 预览卡片换背景（深/浅 × 七档透明度，全在 drawable 里） */
     private void applyPreviewCardBackground() {
-        if (previewCard == null) return;
-        previewCard.setBackgroundResource(MiuiPickupWidgetProvider.backgroundRes(this));
+        int res = MiuiPickupWidgetProvider.backgroundRes(this);
+        if (previewLarge != null && previewLarge.card != null) {
+            previewLarge.card.setBackgroundResource(res);
+        }
+        if (previewSmall != null && previewSmall.card != null) {
+            previewSmall.card.setBackgroundResource(res);
+        }
     }
 
     /** 色阶块本身的底色：就是该档不透明度叠在主题底色上的样子 */
@@ -1031,113 +1036,360 @@ public class MiuiWidgetSettingsActivity extends Activity {
         action.setOnClickListener(v -> showMiuiGuide());
         head.addView(action);
 
-        // 负一屏组件没有桌面格子框可对齐：预览按「实例实际尺寸」定宽，
-        // 高度随内容自然撑开——不再套固定比例框，也不会因为预览比真机宽而高估可显示字数。
+        // 4×2 沿用原来的实例尺寸 / 缩放；2×2 用实测卡片尺寸 121×110dp。
+        // 两页并排放进横向滑动容器，固定区高度取两页中较大的那张卡片。
         int availW = screenW - dp(18) * 2;
         float density = getResources().getDisplayMetrics().density;
         int[] size = MiuiPickupWidgetProvider.existingWidgetSizeDp(this);
         int sizeW = size != null ? size[0] : 0;
         int sizeH = size != null ? size[1] : 0;
-        int cardW = sizeW > 0
+        int largeW = sizeW > 0
                 ? Math.min(availW, Math.round(sizeW * density))
                 : Math.min(availW, Math.round(dp(349)));
-        float k = sizeW > 0
-                ? Math.max(0.4f, Math.min(1f, cardW / Math.max(1f, sizeW * density)))
+        float largeScale = sizeW > 0
+                ? Math.max(0.4f, Math.min(1f, largeW / Math.max(1f, sizeW * density)))
                 : 1f;
-        previewStandard = true;
-        // 卡片按内容定高：3 行标准行高 + 标题行 + 上下 8dp + 分隔线 = 151dp；
-        // 负一屏实例 options 154dp 则直接用 154，桌面 options 123dp 用 151。
         int contentH = 16 + MiuiWidgetPrefs.STANDARD_HEADER_DP + 1
                 + MiuiWidgetPrefs.STANDARD_ROW_DP * 3;
         int effectiveH = Math.max(sizeH, contentH);
-        int cardH = Math.round(dp(effectiveH) * k);
+        int largeH = Math.round(dp(effectiveH) * largeScale);
+        int smallW = Math.min(availW, dp(121));
+        int smallH = dp(110);
+        int pagerH = Math.max(largeH, smallH);
 
-        android.widget.FrameLayout card = new android.widget.FrameLayout(this);
+        PreviewPager pager = new PreviewPager(this, availW, pagerH);
+        previewPager = pager;
+        previewLarge = createLargePreviewPage(pager, largeW, largeH, largeScale);
+        previewSmall = createSmallPreviewPage(pager, smallW, smallH);
+        pager.setOnPageChanged(() -> {
+            previewPageIndex = pager.page();
+            updatePreviewDots();
+        });
+        dock.addView(pager, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, pagerH));
+
+        LinearLayout dots = new LinearLayout(this);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setGravity(Gravity.CENTER);
+        for (int i = 0; i < previewDots.length; i++) {
+            View dot = new View(this);
+            previewDots[i] = dot;
+            dots.addView(dot, new LinearLayout.LayoutParams(dp(6), dp(5)));
+        }
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dotLp.setMargins(0, dp(6), 0, 0);
+        dock.addView(dots, dotLp);
+        pager.setPage(Math.min(previewPageIndex, 1), false);
+        updatePreviewDots();
+
+        TextView hint = UiKit.text(this,
+                "左右滑动切换 4×2 / 2×2 预览 · 实际尺寸由系统按组件规格决定",
+                11.5f, P.muteInk);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.setMargins(0, dp(4), 0, 0);
+        dock.addView(hint, hintLp);
+        applyDockInsets(dock);
+        return dock;
+    }
+
+    /** 统一创建圆角预览卡片：主题/透明度变了只换背景，不重建整页。 */
+    private FrameLayout makePreviewCard(int cardW, int cardH, float cornerDp) {
+        FrameLayout card = new FrameLayout(this);
         card.setBackgroundResource(MiuiPickupWidgetProvider.backgroundRes(this));
-        previewCard = card;   // 主题/透明度变了就地换背景，不用重建整页
-        final float corner = Math.max(4f, dp(16) * k);
+        final float corner = Math.max(4f, cornerDp);
         card.setClipToOutline(true);
         card.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
-            public void getOutline(android.view.View v, android.graphics.Outline o) {
+            public void getOutline(View v, android.graphics.Outline o) {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), corner);
             }
         });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(cardW, cardH);
-        slp.gravity = Gravity.CENTER_HORIZONTAL;
-        dock.addView(card, slp);
+        return card;
+    }
 
-        // 负一屏视口 344×154dp：左右 10dp、上下 8dp、标题 26dp、行高 36dp；
-        // 桌面 4×2 视口 273×123dp：左右 8dp、上下 5dp、标题 22dp、行高 28dp。
-        int padH = Math.round(dp(previewStandard ? 10 : MiuiWidgetPrefs.PAD_H_DP) * k);
-        int padV = Math.round(dp(previewStandard ? 8 : MiuiWidgetPrefs.PAD_V_DP) * k);
+    /** 4×2 预览页：沿用与真实组件一致的负一屏标准排版。 */
+    private PreviewPage createLargePreviewPage(PreviewPager pager, int cardW, int cardH, float k) {
+        FrameLayout page = new FrameLayout(this);
+        FrameLayout card = makePreviewCard(cardW, cardH, dp(16) * k);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, cardH);
+        clp.gravity = Gravity.CENTER;
+        page.addView(card, clp);
+
+        int padH = Math.round(dp(10) * k);
+        int padV = Math.round(dp(8) * k);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(padH, padV, padH, padV);
-        card.addView(content, new android.widget.FrameLayout.LayoutParams(
+        card.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        previewBox = content;
-        previewScale = k;
-        previewRowScale = k;
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        previewMark = new ImageView(this);
-        previewMark.setImageResource(MiuiPickupWidgetProvider.isLightTheme(this)
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(MiuiPickupWidgetProvider.isLightTheme(this)
                 ? R.drawable.widget_mark_light : R.drawable.widget_mark_dark);
-        previewMark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(
                 Math.round(dp(18) * k), Math.round(dp(18) * k));
         markLp.setMargins(Math.round(dp(1) * k), 0, Math.round(dp(6) * k), 0);
-        row.addView(previewMark, markLp);
-
-        previewTitle = UiKit.text(this, "取件记录", (previewStandard ? 18f : 15f) * k,
-                previewRowColor(0, 0xFF));
-        previewTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        previewTitle.setGravity(Gravity.CENTER_VERTICAL);
-        previewTitle.setIncludeFontPadding(false);
-        row.addView(previewTitle, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        previewCount = UiKit.text(this, "", (previewStandard ? 12f : 11f) * k,
-                previewAccentColor(0xFF));
-        previewCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        previewCount.setGravity(Gravity.CENTER_VERTICAL);
-        previewCount.setIncludeFontPadding(false);
-        row.addView(previewCount);
-        content.addView(row, new LinearLayout.LayoutParams(
+        head.addView(mark, markLp);
+        TextView title = UiKit.text(this, "取件记录", 18f * k, previewRowColor(0, 0xFF));
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setIncludeFontPadding(false);
+        head.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView count = UiKit.text(this, "", 12f * k, previewAccentColor(0xFF));
+        count.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        count.setGravity(Gravity.CENTER_VERTICAL);
+        count.setIncludeFontPadding(false);
+        head.addView(count);
+        content.addView(head, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp(previewStandard ? MiuiWidgetPrefs.STANDARD_HEADER_DP
-                        : MiuiWidgetPrefs.HEADER_DP) * k)));
+                Math.round(dp(MiuiWidgetPrefs.STANDARD_HEADER_DP) * k)));
 
         TextView divider = new TextView(this);
         divider.setBackgroundColor(MiuiPickupWidgetProvider.fg(this, 0x1A));
         content.addView(divider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) (dp(1) * k))));
 
-        previewRows = new LinearLayout(this);
-        previewRows.setOrientation(LinearLayout.VERTICAL);
-        // 与桌面设置页同思路：预览区高度固定按「全部信息」3 行预留，
-        // 切「只看待取件」只少画一行内容，卡片尺寸不跟着缩。
-        content.addView(previewRows, new LinearLayout.LayoutParams(
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        content.addView(rows, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp((previewStandard ? MiuiWidgetPrefs.STANDARD_ROW_DP
-                        : MiuiWidgetPrefs.ROW_DP) * 3) * k)));
+                Math.round(dp(MiuiWidgetPrefs.STANDARD_ROW_DP * 3) * k)));
 
-        // 一行说明，只在「画面不是真桌面」时出现。
-        // 放在卡片**外面**：示例有 3 行，压在里面会把第三行挡住（真机上出现过）。
-        String hintText = "示例预览 · 负一屏实际尺寸由系统按组件规格决定";
-        if (hintText != null) {
-            TextView hint = UiKit.text(this, hintText, 11.5f, P.muteInk);
-            hint.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams hlp2 = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            hlp2.setMargins(0, dp(8), 0, 0);
-            dock.addView(hint, hlp2);
-        }
-        applyDockInsets(dock);
-        return dock;
+        PreviewPage pp = new PreviewPage();
+        pp.small = false;
+        pp.scale = k;
+        pp.card = card;
+        pp.rows = rows;
+        pp.title = title;
+        pp.count = count;
+        pp.mark = mark;
+        pager.addPage(page);
+        return pp;
     }
+
+    /** 2×2 预览页：只画取件码清单，与新版 2×2 组件同一结构和字号。 */
+    private PreviewPage createSmallPreviewPage(PreviewPager pager, int cardW, int cardH) {
+        FrameLayout page = new FrameLayout(this);
+        FrameLayout card = makePreviewCard(cardW, cardH, dp(16));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, cardH);
+        clp.gravity = Gravity.CENTER;
+        page.addView(card, clp);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(7), dp(5), dp(7), dp(5));
+        card.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(MiuiPickupWidgetProvider.isLightTheme(this)
+                ? R.drawable.widget_mark_light : R.drawable.widget_mark_dark);
+        mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        markLp.setMargins(0, 0, dp(3), 0);
+        head.addView(mark, markLp);
+        TextView title = UiKit.text(this, "取件码", 15.5f, previewRowColor(0, 0xFF));
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setIncludeFontPadding(false);
+        head.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView count = UiKit.text(this, "", 8.5f, previewAccentColor(0xFF));
+        count.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        count.setGravity(Gravity.CENTER_VERTICAL);
+        count.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        countLp.setMargins(dp(3), 0, 0, 0);
+        head.addView(count, countLp);
+        content.addView(head, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
+
+        TextView divider = new TextView(this);
+        divider.setBackgroundColor(MiuiPickupWidgetProvider.fg(this, 0x24));
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dividerLp.setMargins(0, dp(3), 0, 0);
+        content.addView(divider, dividerLp);
+
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        content.addView(rows, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        PreviewPage pp = new PreviewPage();
+        pp.small = true;
+        pp.scale = 1f;
+        pp.card = card;
+        pp.rows = rows;
+        pp.title = title;
+        pp.count = count;
+        pp.mark = mark;
+        pager.addPage(page);
+        return pp;
+    }
+
+    /** 两个小圆点只表示当前页，滑动后跟随切换。 */
+    private void updatePreviewDots() {
+        for (int i = 0; i < previewDots.length; i++) {
+            View dot = previewDots[i];
+            if (dot == null) continue;
+            boolean on = i == previewPageIndex;
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(3));
+            g.setColor(on ? P.accent : 0x33888888);
+            dot.setBackground(g);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dot.getLayoutParams();
+            lp.width = dp(on ? 18 : 6);
+            lp.height = dp(5);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            dot.setLayoutParams(lp);
+        }
+    }
+
+    /** 底部预览的横向分页器：不依赖 AndroidX，左右拖动松手吸附到最近一页。 */
+    private final class PreviewPager extends FrameLayout {
+        private final LinearLayout track;
+        private final int pageW;
+        private final int slop;
+        private int page = 0;
+        private float downX, downY, startTrans;
+        private boolean dragging;
+        private Runnable onPageChanged;
+
+        PreviewPager(Context context, int width, int height) {
+            super(context);
+            pageW = Math.max(1, width);
+            slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            // 页面靠 translationX 位移；让分页器自己不裁剪，否则第二页会被裁掉。
+            setClipChildren(false);
+            setClipToPadding(true);
+            track = new LinearLayout(context);
+            track.setOrientation(LinearLayout.HORIZONTAL);
+            track.setClipChildren(false);
+            addView(track, new LayoutParams(LayoutParams.WRAP_CONTENT,
+                    LayoutParams.MATCH_PARENT));
+            setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, height));
+        }
+
+        void addPage(View child) {
+            if (child instanceof ViewGroup) ((ViewGroup) child).setClipChildren(false);
+            track.addView(child, new LinearLayout.LayoutParams(pageW,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        void setOnPageChanged(Runnable r) {
+            onPageChanged = r;
+        }
+
+        int page() {
+            return page;
+        }
+
+        void setPage(int target, boolean animate) {
+            int n = track.getChildCount();
+            if (n == 0) return;
+            page = Math.max(0, Math.min(n - 1, target));
+            float to = -page * pageW;
+            track.animate().cancel();
+            if (animate) {
+                track.animate().translationX(to).setDuration(220)
+                        .setInterpolator(new DecelerateInterpolator()).start();
+            } else {
+                track.setTranslationX(to);
+            }
+            if (onPageChanged != null) onPageChanged.run();
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    startTrans = track.getTranslationX();
+                    dragging = false;
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                        dragging = true;
+                        if (getParent() != null) {
+                            getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        return true;
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    startTrans = track.getTranslationX();
+                    dragging = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                        dragging = true;
+                        startTrans = track.getTranslationX();
+                    }
+                    if (dragging) {
+                        float min = -(track.getChildCount() - 1) * pageW;
+                        track.setTranslationX(Math.max(min,
+                                Math.min(0f, startTrans + dx)));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (dragging) {
+                        float dx = ev.getX() - downX;
+                        int target = page;
+                        if (dx < -pageW * 0.14f) target = page + 1;
+                        else if (dx > pageW * 0.14f) target = page - 1;
+                        dragging = false;
+                        if (getParent() != null) {
+                            getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        setPage(target, true);
+                    } else {
+                        dragging = false;
+                    }
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        }
+    }
+
 
     /**
      * 底部让出系统手势条 / 导航栏。
@@ -1321,27 +1573,19 @@ public class MiuiWidgetSettingsActivity extends Activity {
         return dp(28);
     }
 
-    /** 预览里加一行（picked = true 表示已取件那一行：划掉 + 变灰 + 无 ✓） */
-    private void addPreviewRow(int index, boolean picked) {
-        addPreviewRow(index, picked, picked ? "09-8-7654" : "12-3-4567",
-                picked ? "中通快递 · 已取" : "菜鸟驿站 · 1 号柜");
-    }
-
-    /** 预览里加一行（横向：取件码 左 · 取件地址 中 · ✓ 右，与真实组件同一结构） */
-    private void addPreviewRow(int index, boolean picked, String codeText, String placeText) {
+    /** 4×2 预览加一行：取件码 左 · 取件地址 中 · ✓ 右。 */
+    private void addLargePreviewRow(PreviewPage page, int index, boolean picked,
+                                    String codeText, String placeText) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        float k = previewRowScale;
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+        float k = page.scale;
+        page.rows.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp((previewStandard ? MiuiWidgetPrefs.STANDARD_ROW_DP
-                        : MiuiWidgetPrefs.ROW_DP) * k)));
-        previewRows.addView(row, rlp);
+                Math.round(dp(MiuiWidgetPrefs.STANDARD_ROW_DP * k))));
 
         boolean showCode = MiuiWidgetPrefs.showCode(this);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(this);
-
         CharSequence codeLabel = picked
                 ? MiuiPickupWidgetProvider.strikeText(codeText) : codeText;
         TextView code = UiKit.text(this, "", 17f * k,
@@ -1357,7 +1601,6 @@ public class MiuiWidgetSettingsActivity extends Activity {
         codeLp.setMargins(Math.round(dp(8) * k), 0, 0, 0);
         row.addView(code, codeLp);
 
-        // 只展示取件地址，不展示数据来源（与真实组件一致）
         String detailText = showPlace ? placeText : "";
         TextView place = UiKit.text(this, "", 11f * k,
                 previewRowColor(index, picked ? 0x66 : 0x99));
@@ -1371,20 +1614,33 @@ public class MiuiWidgetSettingsActivity extends Activity {
         placeLp.setMargins(Math.round(dp(8) * k), 0, Math.round(dp(6) * k), 0);
         row.addView(place, placeLp);
 
-        TextView check = UiKit.text(this, "✓", (previewStandard ? 16f : 13f) * k,
-                previewAccentColor(0xFF));
+        TextView check = UiKit.text(this, "✓", 16f * k, previewAccentColor(0xFF));
         check.setGravity(Gravity.CENTER);
         check.setIncludeFontPadding(false);
         check.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         check.setBackgroundResource(MiuiPickupWidgetProvider.isLightTheme(this)
                 ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark);
-        if (picked) {
-            check.setVisibility(View.INVISIBLE);
-        }
-        int box = Math.round(dp((previewStandard ? 28 : 20) * k));
+        if (picked) check.setVisibility(View.INVISIBLE);
+        int box = Math.round(dp(28) * k);
         LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(box, box);
         checkLp.setMargins(0, 0, Math.round(dp(2) * k), 0);
         row.addView(check, checkLp);
+    }
+
+    /** 2×2 预览加一行：只有取件码，行高按权重铺满正文（与真实组件一致）。 */
+    private void addSmallPreviewRow(PreviewPage page, int index, boolean picked,
+                                    String codeText) {
+        float scale = MiuiWidgetPrefs.fontScale(this);
+        float codeScale = Math.min(scale, 1f);
+        TextView code = UiKit.text(this, "", 17f * codeScale,
+                previewRowColor(index, picked ? 0x66 : 0xFF));
+        code.setTypeface(Typeface.create("monospace", Typeface.BOLD));
+        code.setIncludeFontPadding(false);
+        code.setGravity(Gravity.CENTER_VERTICAL);
+        code.setMaxLines(1);
+        code.setText(picked ? MiuiPickupWidgetProvider.strikeText(codeText) : codeText);
+        page.rows.addView(code, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
     private void rebuildSegments() {
@@ -1474,60 +1730,89 @@ public class MiuiWidgetSettingsActivity extends Activity {
     }
 
     private void refreshPreview() {
-        if (previewRows == null) return;
+        if (previewLarge == null || previewSmall == null) return;
+        refreshLargePreview(previewLarge);
+        refreshSmallPreview(previewSmall);
+    }
+
+    /** 4×2 预览：字号、地点、显示内容、隐藏取件码、配色全部跟随上方设置。 */
+    private void refreshLargePreview(PreviewPage page) {
         float scale = MiuiWidgetPrefs.fontScale(this);
-        // 与真实组件一致：尊重「显示内容」的选择（只看待取件 → 只有待取示例；
-        // 全部信息 → 多画一条已取的划掉），不再固定画「全部信息」。
         boolean showAll = MiuiWidgetPrefs.showAll(this);
         boolean showCode = MiuiWidgetPrefs.showCode(this);
 
-        previewTitle.setTextColor(previewRowColor(0, 0xFF));
-        if (previewMark != null) {
-            previewMark.setImageResource(MiuiPickupWidgetProvider.isLightTheme(this)
+        page.title.setTextColor(previewRowColor(0, 0xFF));
+        if (page.mark != null) {
+            page.mark.setImageResource(MiuiPickupWidgetProvider.isLightTheme(this)
                     ? R.drawable.widget_mark_light : R.drawable.widget_mark_dark);
         }
-        previewCount.setTextColor(previewAccentColor(0xFF));
-        previewTitle.setText(showAll ? "取件记录" : "取件码");
-
-        previewRows.removeAllViews();
-        // v4.0.2 第四轮：隐私模式（关掉「显示取件码」）与真实组件保持一致——
-        // 不逐条显示，码/地点/✓ 全部取消，改在展示区直白给出汇总。
+        page.count.setTextColor(previewAccentColor(0xFF));
+        page.title.setText(showAll ? "取件记录" : "取件码");
+        page.rows.removeAllViews();
         if (!showCode) {
-            previewCount.setText("");
+            page.count.setText("");
             TextView sum = UiKit.text(this,
                     showAll ? "2 件待取 · 1 件已取" : "2 件待取",
-                    16f * previewScale, previewRowColor(0, 0xFF));
+                    16f * scale * page.scale, previewRowColor(0, 0xFF));
             sum.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            previewRows.addView(sum, slp);
+            page.rows.addView(sum, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
             return;
         }
-        // 固定三条示例：两个待取 + 一个已取（用户 2026-11-19 明确要求）。
-        // 预览的作用是让人看清三种状态长什么样，不是 1:1 复刻当前组件高度——
-        // 到底能放几行，说明文字里已经讲了「把组件拉大就能看到更多」。
-        // 所以这里不再按 spanY 砍行数（砍过之后「已取」被挤掉，看着像数据丢了）。
         int shown = 0;
-        addPreviewRow(shown++, false, "12-3-4567", "西溪蓝海 6 幢店");
-        addPreviewRow(shown++, false, "58-2-9041", "望江路驿站");
-        if (showAll) {
-            // 全部信息模式：已取的也画出来（划掉 + 变灰 + 无 ✓）
-            addPreviewRow(shown++, true, "09-8-7654", "1 号柜");
-        }
-        previewCount.setText(showAll ? "2 件待取 · 1 件已取" : "2 件待取");
-        // 字号缩放（预览里的行是新建的，所以要在这里统一设）
-        for (int i = 0; i < previewRows.getChildCount(); i++) {
-            View row = previewRows.getChildAt(i);
+        addLargePreviewRow(page, shown++, false, "12-3-4567", "西溪蓝海 6 幢店");
+        addLargePreviewRow(page, shown++, false, "58-2-9041", "望江路驿站");
+        if (showAll) addLargePreviewRow(page, shown++, true, "09-8-7654", "1 号柜");
+        page.count.setText(showAll ? "2 件待取 · 1 件已取" : "2 件待取");
+        for (int i = 0; i < page.rows.getChildCount(); i++) {
+            View row = page.rows.getChildAt(i);
             if (!(row instanceof LinearLayout)) continue;
             LinearLayout r = (LinearLayout) row;
             if (r.getChildCount() < 3) continue;
             TextView c = (TextView) r.getChildAt(0);
-            TextView p = (TextView) r.getChildAt(1);
+            TextView pl = (TextView) r.getChildAt(1);
             TextView check = (TextView) r.getChildAt(2);
-            c.setTextSize(17f * scale * previewRowScale);
-            p.setTextSize(11f * scale * previewRowScale);
-            check.setTextSize((previewStandard ? 16f : 13f) * scale * previewRowScale);
+            c.setTextSize(17f * scale * page.scale);
+            pl.setTextSize(11f * scale * page.scale);
+            check.setTextSize(16f * scale * page.scale);
         }
+    }
+
+    /** 2×2 预览：纯取件码清单，页头固定字号防止裁切，码按实际宽度上限缩放。 */
+    private void refreshSmallPreview(PreviewPage page) {
+        float scale = MiuiWidgetPrefs.fontScale(this);
+        boolean showAll = MiuiWidgetPrefs.showAll(this);
+        boolean showCode = MiuiWidgetPrefs.showCode(this);
+
+        page.title.setTextColor(previewRowColor(0, 0xFF));
+        if (page.mark != null) {
+            page.mark.setImageResource(MiuiPickupWidgetProvider.isLightTheme(this)
+                    ? R.drawable.widget_mark_light : R.drawable.widget_mark_dark);
+        }
+        page.title.setText(showAll ? "取件记录" : "取件码");
+        page.title.setTextSize(15.5f);
+        page.count.setTextSize(8.5f);
+        page.count.setTextColor(previewAccentColor(0xFF));
+        page.rows.removeAllViews();
+        if (!showCode) {
+            page.count.setText("");
+            TextView sum = UiKit.text(this,
+                    showAll ? "2 件待取\n1 件已取" : "2 件待取",
+                    16f * scale, previewAccentColor(0xFF));
+            sum.setGravity(Gravity.CENTER);
+            sum.setIncludeFontPadding(false);
+            sum.setMaxLines(2);
+            page.rows.addView(sum, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            return;
+        }
+        page.count.setText(showAll ? "2 待取" : "2 件待取");
+        int shown = 0;
+        addSmallPreviewRow(page, shown++, false, "12-3-4567");
+        addSmallPreviewRow(page, shown++, false, "58-2-9041");
+        if (showAll) addSmallPreviewRow(page, shown++, true, "09-8-7654");
     }
 
     private void applyToWidget() {

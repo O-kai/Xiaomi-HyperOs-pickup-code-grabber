@@ -5,8 +5,8 @@
   显示待取件速览：标题 + 件数，1 条时大字展示码与地址，2~3 条时列出多条取件码。
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:initialLayout="@layout/widget_small_2x2_v2"
-    android:previewLayout="@layout/widget_small_2x2_v2"
+    android:initialLayout="@layout/widget_small_2x2_v3"
+    android:previewLayout="@layout/widget_small_2x2_v3"
     android:previewImage="@drawable/widget_preview"
     android:description="@string/widget_description_small"
     android:minWidth="110dp"

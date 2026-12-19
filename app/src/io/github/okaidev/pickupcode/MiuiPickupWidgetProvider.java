@@ -610,9 +610,9 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         int pickedTotal = Math.max(0, totalCount - pendingTotal);
         if (showAll) {
             rv.setTextViewText(R.id.widget_title, "取件记录");
-            int shownPending = pendingShown(items, items == null ? 0 : items.size());
-            int shownPicked = (items == null ? 0 : items.size()) - shownPending;
-            rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取 · " + shownPicked + " 件已取");
+            // 显示真实已取件总数（不是当前屏幕能排下的行数，也不是 limit 截断后的数量），
+            // 与 2×2 组件、隐藏取件码汇总保持同一口径。
+            rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取 · " + pickedTotal + " 件已取");
         } else {
             rv.setTextViewText(R.id.widget_title, "取件码");
             rv.setTextViewText(R.id.widget_count, pendingTotal + " 件待取");

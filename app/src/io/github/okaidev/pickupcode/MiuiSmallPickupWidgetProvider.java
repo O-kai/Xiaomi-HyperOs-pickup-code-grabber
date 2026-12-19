@@ -19,17 +19,13 @@ import java.util.List;
 /**
  * 2×2 负一屏小组件（MIUI Widget）。
  *
- * <p>2×2 卡片实际约 121×110dp，宽度只够完整放一个 9 位取件码，行内并排放地址会被截断。
- * 因此改为竖排的待取件速览，并按条数切换正文结构：
- * <ul>
- *   <li>1 条：居中大字展示取件码 + 地址；</li>
- *   <li>2 条：两条「码在上、地址在下」等高铺满；</li>
- *   <li>3 条及以上：首条带地址，后两条精简为取件码，页头显示总待取数；</li>
- *   <li>空 / 隐藏取件码 / 记录已关闭：各有明确的状态文案。</li>
- * </ul>
+ * <p>2×2 卡片很窄（约 121×110dp），只展示最核心的取件码清单：
+ * 页头 26dp 放图标、标题和待取件数；正文一行一条取件码，不显示地址。
+ * 默认保证 3 行，宿主给到更高空间时显示 4 行；1~3 条待取时按实际条数由权重均分铺满，
+ * 不会在底部留出大片空白。
  *
- * <p>外观与 4×2 组件共用同一套偏好（主题 / 透明度 / 配色 / 字号 / 显示地点 /
- * 隐藏取件码 / 显示全部信息），数据也来自同一个本地取件库。
+ * <p>外观与 4×2 组件共用同一套偏好（主题 / 透明度 / 配色 / 字号 / 隐藏取件码 /
+ * 显示全部信息），数据也来自同一个本地取件库。
  */
 public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
 
@@ -38,14 +34,16 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             "miui.appwidget.action.APPWIDGET_UPDATE";
     /** 与 4×2 / 桌面组件一致的合并窗口，避免短信/取件短时间内重复重建。 */
     private static final long REFRESH_DELAY = 120L;
-    /** 2×2 最多展示 3 条，与 4×2 的三行阅读节奏一致。 */
-    private static final int MAX_ROWS = 3;
+    /** 布局里预留的最大行数（实际显示 3 或 4 行，由宿主高度决定）。 */
+    private static final int MAX_ROWS = 4;
+    /** 布局固定尺寸（dp）：上下 5 + 标题 26 + 分隔线 3+1。 */
+    private static final int FIXED_CHROME_DP = 5 * 2 + 26 + 4;
+    /** 显示 4 行所需的至少高度：4 行每行至少约 21dp。 */
+    private static final int FOUR_ROWS_MIN_HEIGHT_DP = 21 * 4 + FIXED_CHROME_DP;
 
-    private static final int[] CODE2_IDS = {
-            R.id.widget_small_code2_1, R.id.widget_small_code2_2
-    };
-    private static final int[] PLACE2_IDS = {
-            R.id.widget_small_place2_1, R.id.widget_small_place2_2
+    private static final int[] CODE_IDS = {
+            R.id.widget_small_code_1, R.id.widget_small_code_2,
+            R.id.widget_small_code_3, R.id.widget_small_code_4
     };
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -116,10 +114,9 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             int limit = showAll ? 50 : MAX_ROWS;
             PickupRepository.get(app).pendingSnapshotAsync(limit, showAll, snap -> {
                 if (gen != generation) return;
-                RemoteViews rv = build(app, snap);
                 for (int id : ids) {
                     try {
-                        mgr.updateAppWidget(id, rv);
+                        mgr.updateAppWidget(id, build(app, snap, rowsFor(app, id)));
                     } catch (Throwable t) {
                         Log.w(TAG, "small widget update failed id=" + id + ": " + t);
                     }
@@ -128,6 +125,28 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
         } catch (Throwable t) {
             Log.w(TAG, "small widget refresh failed: " + t);
         }
+    }
+
+    /**
+     * 2×2 正文显示几行。
+     *
+     * <p>桌面 2×2 卡片约 110dp 高，正文 70dp 放 3 行（每行约 23dp）最舒服；
+     * 负一屏 2×2 视口更高（约 154dp）时正文 114dp，可从容放下 4 行。
+     * 只用宿主上报高度与负一屏判定，拿不到时保守按 3 行（保证不裁切）。
+     */
+    private static int rowsFor(Context app, int widgetId) {
+        int h = 0;
+        boolean negative = false;
+        try {
+            Bundle o = AppWidgetManager.getInstance(app).getAppWidgetOptions(widgetId);
+            if (o != null) h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+            negative = MiuiPickupWidgetProvider.isNegativeHost(app, widgetId);
+        } catch (Throwable ignored) { }
+        Log.i(TAG, "SMALL opts id=" + widgetId + " h=" + h + "dp negative=" + negative);
+        int effective = Math.max(h, 110);
+        // 负一屏 2×2 宿主 options 可能滞后（4×2 实测同样滞后），按已测得的 154dp 视口兜底。
+        if (negative) effective = Math.max(effective, 154);
+        return effective >= FOUR_ROWS_MIN_HEIGHT_DP ? 4 : 3;
     }
 
     /** 「软件内部记录」关闭后的说明态。 */
@@ -149,7 +168,7 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
         RemoteViews rv = newLayout(context);
         applyChrome(rv, context);
         rv.setTextViewText(R.id.widget_small_title, "取件码");
-        rv.setTextViewTextSize(R.id.widget_small_title, TypedValue.COMPLEX_UNIT_SP, 14f);
+        rv.setTextViewTextSize(R.id.widget_small_title, TypedValue.COMPLEX_UNIT_SP, 15.5f);
         rv.setTextViewText(R.id.widget_small_count, "");
         showOnly(rv, R.id.widget_small_empty);
         rv.setTextViewText(R.id.widget_small_empty_title, "取件记录已关闭");
@@ -159,20 +178,20 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
                 MiuiPickupWidgetProvider.rowColor(context, 0, 0xE6));
         rv.setTextViewText(R.id.widget_small_empty_sub, "点此重新打开");
         rv.setTextViewTextSize(R.id.widget_small_empty_sub,
-                TypedValue.COMPLEX_UNIT_SP, 9.5f);
+                TypedValue.COMPLEX_UNIT_SP, 9f);
         rv.setTextColor(R.id.widget_small_empty_sub,
                 MiuiPickupWidgetProvider.fg(context, 0x99));
         bindOpen(rv, context);
         return rv;
     }
 
-    private static RemoteViews build(Context context, PickupRepository.PendingSnapshot snap) {
+    private static RemoteViews build(Context context, PickupRepository.PendingSnapshot snap,
+                                     int maxRows) {
         RemoteViews rv = newLayout(context);
         applyChrome(rv, context);
 
         boolean showAll = snap != null && snap.showAll;
         boolean showCode = MiuiWidgetPrefs.showCode(context);
-        boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(context);
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
         int totalCount = snap == null ? 0 : snap.total;
         int pickedTotal = Math.max(0, totalCount - pendingTotal);
@@ -184,13 +203,13 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
         rv.setTextViewText(R.id.widget_small_title, title);
         // 页头宽度固定且紧凑，字号不随偏好放大，保证标题与件数始终完整可见。
         rv.setTextViewTextSize(R.id.widget_small_title,
-                TypedValue.COMPLEX_UNIT_SP, 14f);
+                TypedValue.COMPLEX_UNIT_SP, 15.5f);
         rv.setTextViewTextSize(R.id.widget_small_count,
-                TypedValue.COMPLEX_UNIT_SP, 9f);
+                TypedValue.COMPLEX_UNIT_SP, 8.5f);
         rv.setTextColor(R.id.widget_small_count,
                 MiuiPickupWidgetProvider.accentColor(context, 0xFF));
 
-        // 隐藏取件码：不逐条列码与地址，正文直接给汇总数字（与 4×2 同一语义）。
+        // 隐藏取件码：不逐条列码，正文直接给汇总数字（与 4×2 同一语义）。
         if (!showCode) {
             rv.setTextViewText(R.id.widget_small_count, "");
             showOnly(rv, R.id.widget_small_summary);
@@ -229,111 +248,38 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             return rv;
         }
 
-        int shown = Math.min(items.size(), MAX_ROWS);
-        if (shown == 1) {
-            showOnly(rv, R.id.widget_small_hero);
-            PickupRecord record = items.get(0);
+        // 正文只列取件码，一行一条；隐藏多余行让权重把现有条目铺满。
+        showOnly(rv, R.id.widget_small_list);
+        int limit = Math.max(1, Math.min(maxRows, MAX_ROWS));
+        int shown = Math.min(items.size(), limit);
+        for (int i = 0; i < MAX_ROWS; i++) {
+            if (i >= shown) {
+                rv.setViewVisibility(CODE_IDS[i], View.GONE);
+                continue;
+            }
+            rv.setViewVisibility(CODE_IDS[i], View.VISIBLE);
+            PickupRecord record = items.get(i);
             boolean strike = showAll && !record.isPending();
             String code = record.code == null ? "" : record.code;
-            rv.setTextViewText(R.id.widget_small_hero_code,
+            rv.setTextViewText(CODE_IDS[i],
                     strike ? MiuiPickupWidgetProvider.strikeText(code) : code);
-            rv.setTextViewTextSize(R.id.widget_small_hero_code,
-                    TypedValue.COMPLEX_UNIT_SP, 17.5f * codeScale);
-            rv.setTextColor(R.id.widget_small_hero_code,
-                    MiuiPickupWidgetProvider.rowColor(context, 0, strike ? 0x66 : 0xFF));
-            String place = placeOf(record);
-            if (showPlace && !place.isEmpty()) {
-                rv.setViewVisibility(R.id.widget_small_hero_place, View.VISIBLE);
-                rv.setTextViewText(R.id.widget_small_hero_place,
-                        strike ? MiuiPickupWidgetProvider.strikeText(place) : place);
-                rv.setTextViewTextSize(R.id.widget_small_hero_place,
-                        TypedValue.COMPLEX_UNIT_SP, 10f * scale);
-                rv.setTextColor(R.id.widget_small_hero_place,
-                        MiuiPickupWidgetProvider.rowColor(context, 0, strike ? 0x66 : 0x99));
-            } else {
-                rv.setViewVisibility(R.id.widget_small_hero_place, View.GONE);
-            }
-        } else if (shown == 2) {
-            // 两条：每条都是「码在上 · 地址在下」，等高铺满正文。
-            showOnly(rv, R.id.widget_small_list2);
-            for (int i = 0; i < 2; i++) {
-                PickupRecord record = items.get(i);
-                boolean strike = showAll && !record.isPending();
-                String code = record.code == null ? "" : record.code;
-                rv.setTextViewText(CODE2_IDS[i],
-                        strike ? MiuiPickupWidgetProvider.strikeText(code) : code);
-                rv.setTextViewTextSize(CODE2_IDS[i],
-                        TypedValue.COMPLEX_UNIT_SP, 17f * codeScale);
-                rv.setTextColor(CODE2_IDS[i],
-                        MiuiPickupWidgetProvider.rowColor(context, i, strike ? 0x66 : 0xFF));
-                String place = placeOf(record);
-                if (showPlace && !place.isEmpty()) {
-                    rv.setViewVisibility(PLACE2_IDS[i], View.VISIBLE);
-                    rv.setTextViewText(PLACE2_IDS[i],
-                            strike ? MiuiPickupWidgetProvider.strikeText(place) : place);
-                    rv.setTextViewTextSize(PLACE2_IDS[i],
-                            TypedValue.COMPLEX_UNIT_SP, 9.5f * scale);
-                    rv.setTextColor(PLACE2_IDS[i],
-                            MiuiPickupWidgetProvider.rowColor(context, i, strike ? 0x66 : 0x99));
-                } else {
-                    rv.setViewVisibility(PLACE2_IDS[i], View.GONE);
-                }
-            }
-        } else {
-            // 三条：首条带地址，后两条精简为取件码，三行按权重铺满。
-            showOnly(rv, R.id.widget_small_list3);
-            PickupRecord first = items.get(0);
-            boolean strike0 = showAll && !first.isPending();
-            String code0 = first.code == null ? "" : first.code;
-            rv.setTextViewText(R.id.widget_small_code3_1,
-                    strike0 ? MiuiPickupWidgetProvider.strikeText(code0) : code0);
-            rv.setTextViewTextSize(R.id.widget_small_code3_1,
-                    TypedValue.COMPLEX_UNIT_SP, 16f * codeScale);
-            rv.setTextColor(R.id.widget_small_code3_1,
-                    MiuiPickupWidgetProvider.rowColor(context, 0, strike0 ? 0x66 : 0xFF));
-            String place0 = placeOf(first);
-            if (showPlace && !place0.isEmpty()) {
-                rv.setViewVisibility(R.id.widget_small_place3_1, View.VISIBLE);
-                rv.setTextViewText(R.id.widget_small_place3_1,
-                        strike0 ? MiuiPickupWidgetProvider.strikeText(place0) : place0);
-                rv.setTextViewTextSize(R.id.widget_small_place3_1,
-                        TypedValue.COMPLEX_UNIT_SP, 9f * scale);
-                rv.setTextColor(R.id.widget_small_place3_1,
-                        MiuiPickupWidgetProvider.rowColor(context, 0, strike0 ? 0x66 : 0x99));
-            } else {
-                rv.setViewVisibility(R.id.widget_small_place3_1, View.GONE);
-            }
-            for (int i = 1; i < 3; i++) {
-                PickupRecord record = items.get(i);
-                boolean strike = showAll && !record.isPending();
-                String code = record.code == null ? "" : record.code;
-                int codeId = i == 1 ? R.id.widget_small_code3_2 : R.id.widget_small_code3_3;
-                rv.setTextViewText(codeId,
-                        strike ? MiuiPickupWidgetProvider.strikeText(code) : code);
-                rv.setTextViewTextSize(codeId, TypedValue.COMPLEX_UNIT_SP, 15f * codeScale);
-                rv.setTextColor(codeId,
-                        MiuiPickupWidgetProvider.rowColor(context, i, strike ? 0x66 : 0xFF));
-            }
+            rv.setTextViewTextSize(CODE_IDS[i],
+                    TypedValue.COMPLEX_UNIT_SP, 17f * codeScale);
+            rv.setTextColor(CODE_IDS[i],
+                    MiuiPickupWidgetProvider.rowColor(context, i, strike ? 0x66 : 0xFF));
         }
         bindOpen(rv, context);
         return rv;
     }
 
-    private static String placeOf(PickupRecord record) {
-        if (record == null || record.place == null) return "";
-        return record.place.trim();
-    }
-
     private static RemoteViews newLayout(Context context) {
-        return new RemoteViews(context.getPackageName(), R.layout.widget_small_2x2_v2);
+        return new RemoteViews(context.getPackageName(), R.layout.widget_small_2x2_v3);
     }
 
     /** 只显示正文中的一种状态，其余容器收起。 */
     private static void showOnly(RemoteViews rv, int visibleId) {
         int[] groups = {
-                R.id.widget_small_list2, R.id.widget_small_list3,
-                R.id.widget_small_hero, R.id.widget_small_empty,
-                R.id.widget_small_summary
+                R.id.widget_small_list, R.id.widget_small_empty, R.id.widget_small_summary
         };
         for (int id : groups) {
             rv.setViewVisibility(id, id == visibleId ? View.VISIBLE : View.GONE);
