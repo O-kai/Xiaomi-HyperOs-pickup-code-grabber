@@ -185,6 +185,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         // 添加、改尺寸、短信和取件操作可能在短时间内连续触发，合并为最后一次渲染。
         MAIN.removeCallbacks(SECOND_PASS);
         MAIN.postDelayed(SECOND_PASS, SECOND_PASS_DELAY);
+        // 2×2 负一屏小组件与 4×2 共用数据与外观偏好，所有触发点统一顺带刷新。
+        try { MiuiSmallPickupWidgetProvider.refresh(context); } catch (Throwable ignored) { }
     }
 
     private static void doRefresh(final Context app, final boolean animate, final long generation) {
@@ -321,6 +323,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         } catch (Throwable t) {
             Log.w(TAG, "widget closed state failed: " + t);
         }
+        try { MiuiSmallPickupWidgetProvider.showClosedState(context); } catch (Throwable ignored) { }
     }
 
     // ==================== 外观（v4.1.0） ====================

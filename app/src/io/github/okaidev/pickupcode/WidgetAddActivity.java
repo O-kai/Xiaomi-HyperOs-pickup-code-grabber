@@ -30,6 +30,10 @@ public class WidgetAddActivity extends Activity {
     /** 传给负一屏组件设置页：打开后弹一次添加步骤 */
     public static final String EXTRA_SHOW_MIUI_GUIDE = "show_miui_guide";
 
+    /** 长按菜单「添加负一屏小组件」（2×2）的 action */
+    public static final String ACTION_ADD_MIUI_SMALL_WIDGET =
+            "io.github.okaidev.pickupcode.action.ADD_MIUI_SMALL_WIDGET";
+
     private boolean fired;
 
     @Override
@@ -60,14 +64,30 @@ public class WidgetAddActivity extends Activity {
         fired = true;
         Intent in = getIntent();
         if (in != null && ACTION_ADD_MIUI_WIDGET.equals(in.getAction())) {
-            // 负一屏组件走 MIUI Widget：先按系统请求放到桌面，用户再长按拖动到负一屏。
+            // 4×2 负一屏大组件走 MIUI Widget：先按系统请求放到桌面，用户再长按拖动到负一屏。
             getWindow().getDecorView().post(() ->
                     WidgetPin.quickPin(this, MiuiPickupWidgetProvider.class,
                             this::finish, this::gotoMiuiSettingsWithGuide));
             return;
         }
+        if (in != null && ACTION_ADD_MIUI_SMALL_WIDGET.equals(in.getAction())) {
+            // 2×2 负一屏小组件：同样先落桌面再拖入负一屏。
+            getWindow().getDecorView().post(() ->
+                    WidgetPin.quickPin(this, MiuiSmallPickupWidgetProvider.class,
+                            this::finish, this::gotoSmallSettings));
+            return;
+        }
         getWindow().getDecorView().post(() ->
                 WidgetPin.quickPin(this, this::finish, this::gotoSettingsWithGuide));
+    }
+
+    /** 2×2 小组件请求失败：送到说明页给手动步骤 */
+    private void gotoSmallSettings() {
+        try {
+            startActivity(new Intent(this, MiuiSmallWidgetSettingsActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable ignored) { }
+        finish();
     }
 
     /** 负一屏组件请求失败：送到负一屏组件设置页弹添加步骤 */

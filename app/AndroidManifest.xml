@@ -119,6 +119,11 @@
             android:exported="false"
             android:theme="@style/AppTheme.NoActionBar" />
 
+        <activity
+            android:name=".MiuiSmallWidgetSettingsActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme.NoActionBar" />
+
         <!-- v4.1.0：一次性的背景抓取页。全屏透明，截完立即关闭，用户只看到闪一下。 -->
         <activity
             android:name=".BackdropCaptureActivity"
@@ -184,6 +189,22 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_miui_info" />
+            <meta-data
+                android:name="miuiWidget"
+                android:value="true" />
+        </receiver>
+
+        <!-- 2×2 负一屏小组件（MIUI Widget）：只展示取件码标题与最新待取码 -->
+        <receiver
+            android:name=".MiuiSmallPickupWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_miui_small_info" />
             <meta-data
                 android:name="miuiWidget"
                 android:value="true" />

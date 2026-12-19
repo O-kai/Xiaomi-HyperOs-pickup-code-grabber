@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 长按图标「添加负一屏小组件」快捷方式：蓝底 + 2×2 小卡片 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#3E6998"
+        android:pathData="M12,4 h24 a8,8 0 0 1 8,8 v24 a8,8 0 0 1 -8,8 h-24 a8,8 0 0 1 -8,-8 v-24 a8,8 0 0 1 8,-8 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15,13 h18 a2,2 0 0 1 2,2 v18 a2,2 0 0 1 -2,2 h-18 a2,2 0 0 1 -2,-2 v-18 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#3E6998"
+        android:pathData="M17,19 h14 v2.5 h-14z M17,24 h10 v2.5 h-10z M17,29 h6 v2.5 h-6z" />
+</vector>

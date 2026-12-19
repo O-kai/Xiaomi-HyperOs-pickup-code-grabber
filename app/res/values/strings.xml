@@ -9,7 +9,10 @@
     <string name="shortcut_add_widget_short">添加桌面小组件</string>
     <string name="shortcut_add_widget_long">把「取件码」桌面小组件添加到桌面</string>
     <string name="shortcut_add_widget_disabled">取件码助手已停用</string>
-    <string name="shortcut_add_miui_short">添加负一屏组件</string>
-    <string name="shortcut_add_miui_long">查看把「取件码」组件添加到负一屏的步骤</string>
+    <string name="shortcut_add_miui_short">添加负一屏大组件</string>
+    <string name="shortcut_add_miui_long">添加 4×2 取件码大组件到桌面，可拖入负一屏</string>
+    <string name="shortcut_add_miui_small_short">添加负一屏小组件</string>
+    <string name="shortcut_add_miui_small_long">添加 2×2 取件码小组件到桌面，可拖入负一屏</string>
+    <string name="widget_description_small">2×2 取件码小组件，只显示取件码标题和最新一条待取件码。</string>
     <string name="module_description">从短信、通知和 App 包裹数据提取取件码，支持小米超级岛与背屏提醒。</string>
 </resources>

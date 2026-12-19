@@ -26,9 +26,13 @@ public final class WidgetPresence {
     public static final String PROVIDER_CLASS =
             "io.github.okaidev.pickupcode.PickupWidgetProvider";
 
-    /** 负一屏 MIUI 小组件 Provider 的全限定类名 */
+    /** 负一屏 MIUI 小组件（4×2）Provider 的全限定类名 */
     public static final String MIUI_PROVIDER_CLASS =
             "io.github.okaidev.pickupcode.MiuiPickupWidgetProvider";
+
+    /** 负一屏 MIUI 小组件（2×2）Provider 的全限定类名 */
+    public static final String MIUI_SMALL_PROVIDER_CLASS =
+            "io.github.okaidev.pickupcode.MiuiSmallPickupWidgetProvider";
 
     /**
      * 桌面上还有没有本模块的小组件。
@@ -37,7 +41,8 @@ public final class WidgetPresence {
      * 拿不到 AppWidgetManager 时按「没有」处理，不能因此影响写入逻辑。
      */
     public static boolean has(Context context) {
-        return hasProvider(context, PROVIDER_CLASS) || hasProvider(context, MIUI_PROVIDER_CLASS);
+        return hasProvider(context, PROVIDER_CLASS) || hasProvider(context, MIUI_PROVIDER_CLASS)
+                || hasProvider(context, MIUI_SMALL_PROVIDER_CLASS);
     }
 
     private static boolean hasProvider(Context context, String cls) {
@@ -68,7 +73,8 @@ public final class WidgetPresence {
             int state = enabled
                     ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                     : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-            for (String cls : new String[]{PROVIDER_CLASS, MIUI_PROVIDER_CLASS}) {
+            for (String cls : new String[]{PROVIDER_CLASS, MIUI_PROVIDER_CLASS,
+                    MIUI_SMALL_PROVIDER_CLASS}) {
                 ComponentName cn = new ComponentName(context.getPackageName(), cls);
                 context.getPackageManager().setComponentEnabledSetting(cn, state,
                         android.content.pm.PackageManager.DONT_KILL_APP);
