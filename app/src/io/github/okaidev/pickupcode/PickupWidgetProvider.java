@@ -427,20 +427,8 @@ public class PickupWidgetProvider extends AppWidgetProvider {
     static CharSequence strikeText(String text) {
         if (text == null || text.isEmpty()) return text;
 
-        // 取件码是纯 ASCII：用组合字符 U+0336 叠两次，得到**双横线**，
-        // 而且线长天然跟着字数走，不会划过头。
-        boolean ascii = true;
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) >= 128) { ascii = false; break; }
-        }
-        if (ascii) {
-            StringBuilder sb = new StringBuilder(text.length() * 3);
-            for (int i = 0; i < text.length(); i++) {
-                sb.append(text.charAt(i)).append('\u0336').append('\u0336');
-            }
-            return sb.toString();
-        }
-        // 中文：一个删除线 span 就够，跨进程安全（自定义 Span 到桌面进程会认不出来）
+        // 与 4×2 / 2×2 组件统一：用系统 StrikethroughSpan，不再用组合字符 U+0336。
+        // 组合字符会触发 monospace 字体回退，让已取件行的字体/字号看起来和正常行不同。
         SpannableString sp = new SpannableString(text);
         sp.setSpan(new android.text.style.StrikethroughSpan(), 0, text.length(),
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
