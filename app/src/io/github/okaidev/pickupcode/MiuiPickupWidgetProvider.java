@@ -579,11 +579,11 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         boolean showCode = MiuiWidgetPrefs.showCode(context);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(context);
         boolean showAll = snap != null && snap.showAll;
-        boolean negative = isNegativeHost(context, widgetId);
         float scale = MiuiWidgetPrefs.fontScale(context);
-        if (negative) {
-            // 344×154dp 视口：左右 10dp、上下 8dp、标题行 26dp、行高 36dp、✓ 28dp，
-            // 标题 26 + 3 行 × 36 + 上下 16 + 分隔 1 = 151dp，刚好铺满且不挤压。
+        // 统一标准阅读比例：左右 10dp、上下 8dp、标题行 26dp、行高 36dp、✓ 28dp。
+        // 卡片按内容定高（3 行 + 标题 = 151dp），无论直接添加到桌面、从负一屏拖回桌面，
+        // 还是停靠在负一屏，排版与舒展程度完全一致。
+        {
             float d = context.getResources().getDisplayMetrics().density;
             int hPad = Math.round(10f * d);
             int vPad = Math.round(8f * d);
@@ -616,8 +616,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         }
         // 与 widget_miui_*.xml / 设置页预览同一套字号：标题 15sp、件数 11sp。
         // 之前这里把标题改写成 18sp，比预览大一号，挤在 8dp 内边距里显得突兀。
-        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, negative ? 18f : 15f);
-        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, negative ? 12f : 11f);
+        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 18f);
+        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 12f);
 
         boolean empty = items == null || items.isEmpty();
 
@@ -729,8 +729,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
                 rv.setTextColor(DONE_IDS[i], accentColor(context, 0xFF));
-                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP,
-                        (negative ? 16f : 13f) * scale);
+                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 16f * scale);
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
                 rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);
@@ -834,14 +833,11 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         } catch (Throwable t) {
             Log.w(TAG, "widget options failed: " + t);
         }
-        boolean negative = isNegativeHost(context, widgetId);
-        // 负一屏真实视口 344×154dp，options 可能滞后为 123/162；至少按 154dp 计算，
-        // 才能得到 3 行（(154 - 16 - 26 - 1) / 36 = 3），不会白留一行空白。
-        int effectiveHeight = negative ? Math.max(heightDp, 154) : heightDp;
-        int rows = negative
-                ? MiuiWidgetPrefs.rowsForStandardHeight(effectiveHeight, widthDp, MAX_ROWS)
-                : MiuiWidgetPrefs.rowsForHeight(effectiveHeight, widthDp, MAX_ROWS);
-        int rowDp = negative ? MiuiWidgetPrefs.STANDARD_ROW_DP : MiuiWidgetPrefs.ROW_DP;
+        // 桌面与负一屏的 options 都停留在 123dp，而卡片按内容实际约 151~154dp；
+        // 统一至少按 154dp 计算（(154 - 20 - 26) / 36 = 3 行），不再因宿主不同出现两套观感。
+        int effectiveHeight = Math.max(heightDp, 154);
+        int rows = MiuiWidgetPrefs.rowsForStandardHeight(effectiveHeight, widthDp, MAX_ROWS);
+        int rowDp = MiuiWidgetPrefs.STANDARD_ROW_DP;
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "WIDGET size: id=" + widgetId + " h=" + heightDp + "dp w=" + widthDp
                     + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");

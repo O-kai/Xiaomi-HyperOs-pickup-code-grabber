@@ -1044,14 +1044,13 @@ public class MiuiWidgetSettingsActivity extends Activity {
         float k = sizeW > 0
                 ? Math.max(0.4f, Math.min(1f, cardW / Math.max(1f, sizeW * density)))
                 : 1f;
-        previewStandard = sizeW >= 300;
-        int cardH = sizeH > 0
-                ? Math.round(sizeH * density * k)
-                : Math.round(dp(previewStandard
-                        ? (16 + MiuiWidgetPrefs.STANDARD_HEADER_DP + 1
-                                + MiuiWidgetPrefs.STANDARD_ROW_DP * 3)
-                        : (MiuiWidgetPrefs.PAD_DP + MiuiWidgetPrefs.HEADER_DP
-                                + MiuiWidgetPrefs.ROW_DP * 3)) * k);
+        previewStandard = true;
+        // 卡片按内容定高：3 行标准行高 + 标题行 + 上下 8dp + 分隔线 = 151dp；
+        // 负一屏实例 options 154dp 则直接用 154，桌面 options 123dp 用 151。
+        int contentH = 16 + MiuiWidgetPrefs.STANDARD_HEADER_DP + 1
+                + MiuiWidgetPrefs.STANDARD_ROW_DP * 3;
+        int effectiveH = Math.max(sizeH, contentH);
+        int cardH = Math.round(dp(effectiveH) * k);
 
         android.widget.FrameLayout card = new android.widget.FrameLayout(this);
         card.setBackgroundResource(MiuiPickupWidgetProvider.backgroundRes(this));
