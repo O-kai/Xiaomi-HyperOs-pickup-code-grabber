@@ -309,10 +309,10 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             int[] ids = mgr.getAppWidgetIds(
                     new ComponentName(context, MiuiPickupWidgetProvider.class));
             if (ids == null || ids.length == 0) return;
+            RemoteViews rv = buildClosed(context);
             for (int id : ids) {
                 try {
-                    mgr.updateAppWidget(id, buildClosed(context,
-                            MiuiPickupWidgetProvider.isNegativeHost(context, id)));
+                    mgr.updateAppWidget(id, rv);
                 } catch (Throwable t) {
                     Log.w(TAG, "widget closed-state update failed id=" + id + ": " + t);
                 }
@@ -349,19 +349,9 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         return MiuiWidgetPrefs.alpha(ctx);
     }
 
+    /** 桌面与负一屏统一固定 4 行槽位（v8）：不足 4 条停在前几行，不改字号和位置。 */
     static int layoutId(Context ctx) {
-        return layoutId(ctx, false);
-    }
-
-    /**
-     * 负一屏用固定 4 行槽位（v8）：不足 4 条时停在前几行，不改字号和位置；
-     * 桌面继续用权重铺满（v7），保持用户已满意的效果。
-     */
-    static int layoutId(Context ctx, boolean negative) {
-        if (negative) {
-            return isLightTheme(ctx) ? R.layout.widget_miui_v8_light : R.layout.widget_miui_v8;
-        }
-        return isLightTheme(ctx) ? R.layout.widget_miui_v7_light : R.layout.widget_miui_v7;
+        return isLightTheme(ctx) ? R.layout.widget_miui_v8_light : R.layout.widget_miui_v8;
     }
 
     /** 背景：深/浅 × 七档透明度 */
@@ -465,8 +455,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         return WidgetText.strike(text);
     }
 
-    private static RemoteViews buildClosed(Context context, boolean negative) {
-        RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context, negative));
+    private static RemoteViews buildClosed(Context context) {
+        RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(R.id.widget_card, "setBackgroundResource", backgroundRes(context));
         rv.setTextColor(R.id.widget_title, fg(context, 0xFF));
@@ -543,14 +533,13 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         // 正常情况下 Provider 已经被停用、实例也随系统摘掉了；这里兜的是
         // 「停用还没生效」或「个别 ROM 没摘」的极短窗口——此时必须给出准确说明，
         // 显示「暂无待取件」会让人以为功能还在正常工作。
-        boolean negative = isNegativeHost(context, widgetId);
         if (!forceNormal && !NotesBackend.localSelected(context)) {
-            return buildClosed(context, negative);
+            return buildClosed(context);
         }
 
         // 换资源 id 是让 AppWidgetHostView 重新 inflate 的唯一手段；
-        // 负一屏与桌面按宿主选不同排版（见 layoutId）。
-        RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context, negative));
+        // 桌面与负一屏统一使用 v8 固定 4 行槽位。
+        RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(R.id.widget_card, "setBackgroundResource", backgroundRes(context));
         // 标题 / 件数：单色沿用中性字色，选了配色后跟随色板主色

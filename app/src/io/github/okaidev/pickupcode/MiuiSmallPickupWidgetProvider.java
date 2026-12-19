@@ -104,11 +104,9 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             int[] ids = mgr.getAppWidgetIds(cn);
             if (ids == null || ids.length == 0) return;
             if (!NotesBackend.localSelected(app)) {
+                RemoteViews closed = buildClosed(app);
                 for (int id : ids) {
-                    try {
-                        mgr.updateAppWidget(id,
-                                buildClosed(app, MiuiPickupWidgetProvider.isNegativeHost(app, id)));
-                    } catch (Throwable ignored) { }
+                    try { mgr.updateAppWidget(id, closed); } catch (Throwable ignored) { }
                 }
                 return;
             }
@@ -118,8 +116,8 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
                 if (gen != generation) return;
                 for (int id : ids) {
                     try {
-                        boolean negative = MiuiPickupWidgetProvider.isNegativeHost(app, id);
-                        mgr.updateAppWidget(id, build(app, snap, rowsFor(app, id), negative));
+                        int[] m = metricsFor(app, id);
+                        mgr.updateAppWidget(id, build(app, snap, m[0], m[1]));
                     } catch (Throwable t) {
                         Log.w(TAG, "small widget update failed id=" + id + ": " + t);
                     }
@@ -131,13 +129,11 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
     }
 
     /**
-     * 2×2 正文显示几行。
+     * 2×2 统一固定 4 行槽位；行高按卡片可用高度反推，桌面与负一屏同一套规则。
      *
-     * <p>桌面 2×2 卡片约 110dp 高，正文 70dp 放 3 行（每行约 23dp）最舒服；
-     * 负一屏 2×2 视口更高（约 154dp）时正文 114dp，可从容放下 4 行。
-     * 只用宿主上报高度与负一屏判定，拿不到时保守按 3 行（保证不裁切）。
+     * @return {固定行数 4, 每行高度 dp}
      */
-    private static int rowsFor(Context app, int widgetId) {
+    private static int[] metricsFor(Context app, int widgetId) {
         int h = 0;
         boolean negative = false;
         try {
@@ -146,10 +142,10 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             negative = MiuiPickupWidgetProvider.isNegativeHost(app, widgetId);
         } catch (Throwable ignored) { }
         Log.i(TAG, "SMALL opts id=" + widgetId + " h=" + h + "dp negative=" + negative);
-        int effective = Math.max(h, 110);
-        // 负一屏 2×2 宿主 options 可能滞后（4×2 实测同样滞后），按已测得的 154dp 视口兜底。
-        if (negative) effective = Math.max(effective, 154);
-        return effective >= FOUR_ROWS_MIN_HEIGHT_DP ? 4 : 3;
+        // 桌面卡片约 110dp，负一屏约 154dp；宿主 options 在负一屏会滞后，按实测兜底。
+        int effective = negative ? Math.max(h, 154) : Math.max(h, 110);
+        int rowDp = Math.max(16, (effective - FIXED_CHROME_DP) / MAX_ROWS);
+        return new int[]{MAX_ROWS, rowDp};
     }
 
     /** 「软件内部记录」关闭后的说明态。 */
@@ -160,17 +156,15 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             int[] ids = mgr.getAppWidgetIds(
                     new ComponentName(context, MiuiSmallPickupWidgetProvider.class));
             if (ids == null || ids.length == 0) return;
+            RemoteViews rv = buildClosed(context);
             for (int id : ids) {
-                try {
-                    mgr.updateAppWidget(id, buildClosed(context,
-                            MiuiPickupWidgetProvider.isNegativeHost(context, id)));
-                } catch (Throwable ignored) { }
+                try { mgr.updateAppWidget(id, rv); } catch (Throwable ignored) { }
             }
         } catch (Throwable ignored) { }
     }
 
-    private static RemoteViews buildClosed(Context context, boolean negative) {
-        RemoteViews rv = newLayout(context, negative);
+    private static RemoteViews buildClosed(Context context) {
+        RemoteViews rv = newLayout(context);
         applyChrome(rv, context);
         rv.setTextViewText(R.id.widget_small_title, "取件码");
         rv.setTextViewTextSize(R.id.widget_small_title, TypedValue.COMPLEX_UNIT_SP, 15.5f);
@@ -191,8 +185,8 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
     }
 
     private static RemoteViews build(Context context, PickupRepository.PendingSnapshot snap,
-                                     int maxRows, boolean negative) {
-        RemoteViews rv = newLayout(context, negative);
+                                     int maxRows, int rowDp) {
+        RemoteViews rv = newLayout(context);
         applyChrome(rv, context);
 
         boolean showAll = snap != null && snap.showAll;
@@ -253,8 +247,12 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             return rv;
         }
 
-        // 正文只列取件码，一行一条；隐藏多余行让权重把现有条目铺满。
+        // 正文只列取件码，固定 4 行槽位；行数不足只占前几行，不改字号和位置。
         showOnly(rv, R.id.widget_small_list);
+        float codeSp = Math.min(17f, Math.max(13f, rowDp - 3f));
+        for (int i = 0; i < MAX_ROWS; i++) {
+            rv.setViewLayoutHeight(CODE_IDS[i], rowDp, TypedValue.COMPLEX_UNIT_DIP);
+        }
         int limit = Math.max(1, Math.min(maxRows, MAX_ROWS));
         int shown = Math.min(items.size(), limit);
         for (int i = 0; i < MAX_ROWS; i++) {
@@ -269,7 +267,7 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             rv.setTextViewText(CODE_IDS[i],
                     strike ? MiuiPickupWidgetProvider.strikeText(code) : code);
             rv.setTextViewTextSize(CODE_IDS[i],
-                    TypedValue.COMPLEX_UNIT_SP, 17f * codeScale);
+                    TypedValue.COMPLEX_UNIT_SP, codeSp * codeScale);
             rv.setTextColor(CODE_IDS[i],
                     MiuiPickupWidgetProvider.rowColor(context, i, strike ? 0x66 : 0xFF));
         }
@@ -277,13 +275,9 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
         return rv;
     }
 
-    /**
-     * 负一屏用固定 4 行槽位（v4）：不足 4 条时内容停在第一、二行，不拉伸字号和位置；
-     * 桌面仍用权重铺满（v3），与用户已满意的效果一致。
-     */
-    private static RemoteViews newLayout(Context context, boolean negative) {
-        return new RemoteViews(context.getPackageName(),
-                negative ? R.layout.widget_small_2x2_v4 : R.layout.widget_small_2x2_v3);
+    /** 桌面与负一屏统一固定 4 行槽位（v4）。 */
+    private static RemoteViews newLayout(Context context) {
+        return new RemoteViews(context.getPackageName(), R.layout.widget_small_2x2_v4);
     }
 
     /** 只显示正文中的一种状态，其余容器收起。 */
