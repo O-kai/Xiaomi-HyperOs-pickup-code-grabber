@@ -1044,9 +1044,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
                 : 1f;
         int cardH = sizeH > 0
                 ? Math.round(sizeH * density * k)
-                : Math.round(dp(MiuiWidgetPrefs.STANDARD_PAD_DP
-                        + MiuiWidgetPrefs.STANDARD_HEADER_DP
-                        + MiuiWidgetPrefs.STANDARD_ROW_DP * 4) * k);
+                : Math.round(dp(MiuiWidgetPrefs.PAD_DP
+                        + MiuiWidgetPrefs.HEADER_DP
+                        + MiuiWidgetPrefs.ROW_DP * 3) * k);
 
         android.widget.FrameLayout card = new android.widget.FrameLayout(this);
         card.setBackgroundResource(MiuiPickupWidgetProvider.backgroundRes(this));
@@ -1063,9 +1063,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
         slp.gravity = Gravity.CENTER_HORIZONTAL;
         dock.addView(card, slp);
 
-        // 与桌面 MIUI 组件同一套标准规格：padding 10dp、标题行 26dp、行高 36dp
-        int padH = Math.round(dp(MiuiWidgetPrefs.STANDARD_PAD_V_DP) * k);
-        int padV = Math.round(dp(MiuiWidgetPrefs.STANDARD_PAD_V_DP) * k);
+        // 与 4×2 负一屏组件同一套紧凑规格：左右 8dp、上下 5dp、标题行 22dp、行高 28dp
+        int padH = Math.round(dp(MiuiWidgetPrefs.PAD_H_DP) * k);
+        int padV = Math.round(dp(MiuiWidgetPrefs.PAD_V_DP) * k);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(padH, padV, padH, padV);
@@ -1087,14 +1087,14 @@ public class MiuiWidgetSettingsActivity extends Activity {
         markLp.setMargins(Math.round(dp(1) * k), 0, Math.round(dp(6) * k), 0);
         row.addView(previewMark, markLp);
 
-        previewTitle = UiKit.text(this, "取件记录", 18f * k,
+        previewTitle = UiKit.text(this, "取件记录", 15f * k,
                 previewRowColor(0, 0xFF));
         previewTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         previewTitle.setGravity(Gravity.CENTER_VERTICAL);
         previewTitle.setIncludeFontPadding(false);
         row.addView(previewTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        previewCount = UiKit.text(this, "", 12f * k,
+        previewCount = UiKit.text(this, "", 11f * k,
                 previewAccentColor(0xFF));
         previewCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         previewCount.setGravity(Gravity.CENTER_VERTICAL);
@@ -1102,7 +1102,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         row.addView(previewCount);
         content.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp(MiuiWidgetPrefs.STANDARD_HEADER_DP) * k)));
+                Math.round(dp(MiuiWidgetPrefs.HEADER_DP) * k)));
 
         TextView divider = new TextView(this);
         divider.setBackgroundColor(MiuiPickupWidgetProvider.fg(this, 0x1A));
@@ -1115,7 +1115,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         // 切「只看待取件」只少画一行内容，卡片尺寸不跟着缩。
         content.addView(previewRows, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp(MiuiWidgetPrefs.STANDARD_ROW_DP * 3) * k)));
+                Math.round(dp(MiuiWidgetPrefs.ROW_DP * 3) * k)));
 
         // 一行说明，只在「画面不是真桌面」时出现。
         // 放在卡片**外面**：示例有 3 行，压在里面会把第三行挡住（真机上出现过）。
@@ -1328,7 +1328,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         float k = previewRowScale;
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(dp(MiuiWidgetPrefs.STANDARD_ROW_DP) * k));
+                Math.round(dp(MiuiWidgetPrefs.ROW_DP) * k));
         previewRows.addView(row, rlp);
 
         boolean showCode = MiuiWidgetPrefs.showCode(this);
@@ -1363,7 +1363,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         placeLp.setMargins(Math.round(dp(8) * k), 0, Math.round(dp(6) * k), 0);
         row.addView(place, placeLp);
 
-        TextView check = UiKit.text(this, "✓", 16f * k, previewAccentColor(0xFF));
+        TextView check = UiKit.text(this, "✓", 13f * k, previewAccentColor(0xFF));
         check.setGravity(Gravity.CENTER);
         check.setIncludeFontPadding(false);
         check.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1372,7 +1372,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         if (picked) {
             check.setVisibility(View.INVISIBLE);
         }
-        int box = Math.round(dp(28) * k);
+        int box = Math.round(dp(20) * k);
         LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(box, box);
         checkLp.setMargins(0, 0, Math.round(dp(2) * k), 0);
         row.addView(check, checkLp);
@@ -1517,7 +1517,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
             TextView check = (TextView) r.getChildAt(2);
             c.setTextSize(17f * scale * previewRowScale);
             p.setTextSize(11f * scale * previewRowScale);
-            check.setTextSize(16f * scale * previewRowScale);
+            check.setTextSize(13f * scale * previewRowScale);
         }
     }
 

@@ -532,22 +532,6 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     }
 
     /**
-     * 负一屏组件被两个宿主复用：
-     *  - 桌面 4x2 格位：实际视图约 355×227dp，但 MIUI 的 options 仍上报 273×123；
-     *  - 负一屏宿主：273×123dp，options 额外带 miuiNewIds / miuiIdChanged。
-     * 桌面按与标准桌面组件一致的大尺寸规格渲染，负一屏保持 273×123 紧凑规格。
-     */
-    static boolean isDesktopHost(Context context, int widgetId) {
-        try {
-            Bundle o = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId);
-            if (o == null) return false;
-            return !(o.containsKey("miuiNewIds") || o.containsKey("miuiIdChanged"));
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /**
      * @param forceNormal true = 不管「内部记录」开关，一律按正常布局渲染
      *                    （自检页要用它验证真实布局，不能被关闭态挡住）
      */
@@ -580,20 +564,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         boolean showCode = MiuiWidgetPrefs.showCode(context);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(context);
         boolean showAll = snap != null && snap.showAll;
-        boolean desktop = isDesktopHost(context, widgetId);
         float scale = MiuiWidgetPrefs.fontScale(context);
-        if (desktop) {
-            // 与标准桌面组件（PickupWidgetProvider）同一套尺寸：
-            // padding 10dp、标题行 26dp、行高 36dp、✓ 28dp，卡片铺满 355×227 宿主。
-            int pad = Math.round(10f * context.getResources().getDisplayMetrics().density);
-            rv.setViewPadding(R.id.widget_card, pad, pad, pad, pad);
-            rv.setViewLayoutHeight(R.id.widget_header, 26f, TypedValue.COMPLEX_UNIT_DIP);
-            for (int i = 0; i < MAX_ROWS; i++) {
-                rv.setViewLayoutHeight(ROW_IDS[i], 36f, TypedValue.COMPLEX_UNIT_DIP);
-                rv.setViewLayoutWidth(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
-                rv.setViewLayoutHeight(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
-            }
-        }
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
         List<PickupRecord> items = snap == null ? null : snap.items;
 
@@ -615,8 +586,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         }
         // 与 widget_miui_*.xml / 设置页预览同一套字号：标题 15sp、件数 11sp。
         // 之前这里把标题改写成 18sp，比预览大一号，挤在 8dp 内边距里显得突兀。
-        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, desktop ? 18f : 15f);
-        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, desktop ? 12f : 11f);
+        rv.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, 15f);
+        rv.setTextViewTextSize(R.id.widget_count, TypedValue.COMPLEX_UNIT_SP, 11f);
 
         boolean empty = items == null || items.isEmpty();
 
@@ -728,8 +699,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
                 rv.setTextColor(DONE_IDS[i], accentColor(context, 0xFF));
-                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP,
-                        (desktop ? 16f : 13f) * scale);
+                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 13f * scale);
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
                 rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);
@@ -828,11 +798,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         } catch (Throwable t) {
             Log.w(TAG, "widget options failed: " + t);
         }
-        boolean desktop = isDesktopHost(context, widgetId);
-        int rows = desktop
-                ? MiuiWidgetPrefs.rowsForStandardHeight(heightDp, widthDp, MAX_ROWS)
-                : MiuiWidgetPrefs.rowsForHeight(heightDp, widthDp, MAX_ROWS);
-        int rowDp = desktop ? MiuiWidgetPrefs.STANDARD_ROW_DP : MiuiWidgetPrefs.ROW_DP;
+        int rows = MiuiWidgetPrefs.rowsForHeight(heightDp, widthDp, MAX_ROWS);
+        int rowDp = MiuiWidgetPrefs.ROW_DP;
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "WIDGET size: id=" + widgetId + " h=" + heightDp + "dp w=" + widthDp
                     + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
