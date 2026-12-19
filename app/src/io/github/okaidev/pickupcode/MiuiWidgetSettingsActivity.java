@@ -1049,7 +1049,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         float largeScale = sizeW > 0
                 ? Math.max(0.4f, Math.min(1f, largeW / Math.max(1f, sizeW * density)))
                 : 1f;
-        int contentH = 16 + 32 + 1 + MiuiWidgetPrefs.STANDARD_ROW_DP * 3;
+        int contentH = 16 + 32 + 1 + 28 * 4;
         int effectiveH = Math.max(sizeH, contentH);
         int largeH = Math.round(dp(effectiveH) * largeScale);
         int smallW = Math.min(availW, dp(121));
@@ -1157,8 +1157,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
 
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
+        // 负一屏 4×2 固定 4 行槽位：不足 4 条停在前几行，不拉伸字号和位置。
         content.addView(rows, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28) * 4));
 
         PreviewPage pp = new PreviewPage();
         pp.small = false;
@@ -1579,7 +1580,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         float k = page.scale;
         page.rows.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
 
         boolean showCode = MiuiWidgetPrefs.showCode(this);
         boolean showPlace = showCode && MiuiWidgetPrefs.showPlace(this);
