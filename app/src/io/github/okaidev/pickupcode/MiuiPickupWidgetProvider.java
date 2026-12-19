@@ -462,20 +462,9 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     static CharSequence strikeText(String text) {
         if (text == null || text.isEmpty()) return text;
 
-        // 取件码是纯 ASCII：用组合字符 U+0336 叠两次，得到**双横线**，
-        // 而且线长天然跟着字数走，不会划过头。
-        boolean ascii = true;
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) >= 128) { ascii = false; break; }
-        }
-        if (ascii) {
-            StringBuilder sb = new StringBuilder(text.length() * 3);
-            for (int i = 0; i < text.length(); i++) {
-                sb.append(text.charAt(i)).append('\u0336').append('\u0336');
-            }
-            return sb.toString();
-        }
-        // 中文：一个删除线 span 就够，跨进程安全（自定义 Span 到桌面进程会认不出来）
+        // 统一用系统 StrikethroughSpan：跨进程安全，且不会像组合字符 U+0336
+        // 那样触发字体回退——之前 ASCII 码叠 U+0336 后，已取件那行会换成另一套字体、
+        // 字号看起来也和正常行不一样，甚至把底部行高撑出卡片。
         SpannableString sp = new SpannableString(text);
         sp.setSpan(new android.text.style.StrikethroughSpan(), 0, text.length(),
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -592,8 +581,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             int vPad = Math.round(8f * d);
             rv.setViewPadding(R.id.widget_card, hPad, vPad, hPad, vPad);
             for (int i = 0; i < MAX_ROWS; i++) {
-                rv.setViewLayoutWidth(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
-                rv.setViewLayoutHeight(DONE_IDS[i], 28f, TypedValue.COMPLEX_UNIT_DIP);
+                rv.setViewLayoutWidth(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
+                rv.setViewLayoutHeight(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
             }
         }
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
