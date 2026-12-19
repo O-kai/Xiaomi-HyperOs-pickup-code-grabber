@@ -540,12 +540,13 @@ public class MiuiWidgetSettingsActivity extends Activity {
         return "深色";
     }
 
-    /** 负一屏没有公开的直达添加 API，只能给出系统入口步骤。 */
+    /** 负一屏入口：先在桌面添加 MIUI 组件，再长按拖到负一屏。 */
     private void showMiuiGuide() {
-        String steps = "1. 进入负一屏，点右上角「+」\n"
-                + "2. 在小部件中心搜索「取件码助手」或「安卓小部件」\n"
-                + "3. 选择「取件码助手」并添加到负一屏\n\n"
-                + "如果列表里暂时看不到：先从负一屏小部件中心退出重进，或重启一次桌面。";
+        String steps = "1. 在桌面长按「取件码助手」图标 → 点「添加负一屏组件」\n"
+                + "2. 组件会先出现在桌面上（系统确认框点允许）\n"
+                + "3. 回到桌面，长按这个组件并拖到负一屏上松手\n\n"
+                + "说明：负一屏的小部件中心里可能搜不到本应用，这是系统的入口差异；"
+                + "组件外观与桌面小组件独立设置。";
         UiKit.dialog(this, P, R.drawable.ic_home, "添加到负一屏", steps, null,
                 UiKit.primary("知道了", null));
     }
@@ -1332,18 +1333,15 @@ public class MiuiWidgetSettingsActivity extends Activity {
                 picked ? "中通快递 · 已取" : "菜鸟驿站 · 1 号柜");
     }
 
-    /** 预览里加一行（可指定码、来源与地点） */
+    /** 预览里加一行（横向：取件码 左 · 来源/地点 中 · ✓ 右） */
     private void addPreviewRow(int index, boolean picked, String codeText, String placeText) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        // 行高与真实布局保持一致，来源和地点各占一层，避免预览退化成单行文本。
-        // v4.1.0：再乘预览缩放系数——预览比真实组件小时，行高和字号要同步缩，
-        // 否则会出现「字小了、行没小」的错位。
         float k = previewRowScale;
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.max(dp(18), (int) (dp(MiuiWidgetPrefs.ROW_DP) * k)));
+                Math.max(dp(16), (int) (dp(MiuiWidgetPrefs.ROW_DP) * k)));
         previewRows.addView(row, rlp);
 
         boolean showCode = MiuiWidgetPrefs.showCode(this);
@@ -1352,65 +1350,49 @@ public class MiuiWidgetSettingsActivity extends Activity {
         int separator = placeText.indexOf(" · ");
         String sourceText = separator > 0 ? placeText.substring(0, separator) : placeText;
         String locationText = separator > 0 ? placeText.substring(separator + 3) : "";
+        String detailText = showPlace && !locationText.isEmpty()
+                ? sourceText + " · " + locationText : sourceText;
 
-        LinearLayout detail = new LinearLayout(this);
-        detail.setOrientation(LinearLayout.VERTICAL);
-        detail.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(detail, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-
-        // 已取的用与组件同一套「双横线」实现，避免预览和实际长得不一样
         CharSequence codeLabel = picked
                 ? MiuiPickupWidgetProvider.strikeText(codeText) : codeText;
         TextView code = UiKit.text(this, "", 17f * k,
                 previewRowColor(index, picked ? 0x99 : 0xFF));
         code.setIncludeFontPadding(false);
         code.setGravity(Gravity.CENTER_VERTICAL);
-        code.setText(codeLabel);   // 保留 Html 的删除线 span
+        code.setText(codeLabel);
         code.setTypeface(Typeface.create("monospace", Typeface.BOLD));
+        code.setMaxLines(1);
         if (!showCode) code.setText("");
         LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         codeLp.setMargins(dp(4), 0, 0, 0);
-        detail.addView(code, codeLp);
+        row.addView(code, codeLp);
 
-        TextView source = UiKit.text(this, "", 10f * k,
-                previewRowColor(index, picked ? 0x80 : 0x99));
-        source.setText(picked ? MiuiPickupWidgetProvider.strikeText(sourceText) : sourceText);
-        source.setMaxLines(1);
-        source.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams sourceLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sourceLp.setMargins(dp(4), 0, 0, 0);
-        detail.addView(source, sourceLp);
-
-        TextView place = UiKit.text(this, "", 10f * k,
-                previewRowColor(index, picked ? 0x80 : 0xB3));
+        TextView place = UiKit.text(this, "", 11f * k,
+                previewRowColor(index, picked ? 0x66 : 0x99));
         place.setText(picked
-                ? MiuiPickupWidgetProvider.strikeText(locationText) : locationText);
+                ? MiuiPickupWidgetProvider.strikeText(detailText) : detailText);
         place.setMaxLines(1);
+        place.setEllipsize(android.text.TextUtils.TruncateAt.END);
         place.setIncludeFontPadding(false);
         LinearLayout.LayoutParams placeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        placeLp.setMargins(dp(4), 0, 0, 0);
-        detail.addView(place, placeLp);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        placeLp.setMargins(dp(8), 0, dp(6), 0);
+        row.addView(place, placeLp);
 
-        TextView check = UiKit.text(this, "✓", 16f * k,
+        TextView check = UiKit.text(this, "✓", 13f * k,
                 MiuiPickupWidgetProvider.accentColor(this, 0xFF));
         check.setGravity(Gravity.CENTER);
+        check.setIncludeFontPadding(false);
         check.setBackgroundResource(MiuiPickupWidgetProvider.isLightTheme(this)
                 ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark);
         if (picked) {
-            // 已取的不再显示 ✓（小组件里也是这样）
             check.setVisibility(View.INVISIBLE);
         }
-        int box = Math.max(dp(16), (int) (dp(26) * k));
-        row.addView(check, new LinearLayout.LayoutParams(box, box));
-
-        // 「显示取件地点」关掉时只隐藏地点层，来源仍然保留。
-        if (!showPlace) {
-            place.setVisibility(View.GONE);
-        }
+        int box = Math.max(dp(14), (int) (dp(22) * k));
+        LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(box, box);
+        checkLp.setMargins(0, 0, dp(2), 0);
+        row.addView(check, checkLp);
     }
 
     private void rebuildSegments() {
@@ -1549,13 +1531,13 @@ public class MiuiWidgetSettingsActivity extends Activity {
             View row = previewRows.getChildAt(i);
             if (!(row instanceof LinearLayout)) continue;
             LinearLayout r = (LinearLayout) row;
-            LinearLayout detail = (LinearLayout) r.getChildAt(0);
-            TextView c = (TextView) detail.getChildAt(0);
-            TextView source = (TextView) detail.getChildAt(1);
-            TextView p = (TextView) detail.getChildAt(2);
+            if (r.getChildCount() < 3) continue;
+            TextView c = (TextView) r.getChildAt(0);
+            TextView p = (TextView) r.getChildAt(1);
+            TextView check = (TextView) r.getChildAt(2);
             c.setTextSize(17f * scale * previewRowScale);
-            source.setTextSize(10f * scale * previewRowScale);
-            p.setTextSize(10f * scale * previewRowScale);
+            p.setTextSize(11f * scale * previewRowScale);
+            check.setTextSize(13f * scale * previewRowScale);
         }
     }
 

@@ -183,9 +183,8 @@ public class LauncherActivity extends Activity {
     private LinearLayout pickupNotifyRow;
     /** 「外观」行（主题/配色变化后要刷新副标题） */
     private LinearLayout appearanceRow;
-    /** 「超级岛与背屏」行：默认关闭的独立开关 */
-    private LinearLayout xiaomiSurfacesRow;
-    private String xiaomiSurfacesSub;
+    /** 「超级岛」「背屏」两行：两个独立开关（默认都关） */
+    private LinearLayout islandRow, rearRow;
     /** 「允许联网检查」行（开关变化后要刷新副标题） */
     private LinearLayout updateRow;
     /** 「官方规则集」行（联网开关变化后要刷新副标题/徽标） */
@@ -2038,6 +2037,12 @@ public class LauncherActivity extends Activity {
         appearanceRow.setOnClickListener(v -> showAppearanceDialog());
         perCard.addView(appearanceRow);
 
+        // 字号两档对比开关（大=旧版 / 小=新版；发布前定稿后可去掉）
+        perCard.addView(UiKit.divider(this, P));
+        perCard.addView(UiKit.row(this, P, R.drawable.ic_template, "界面字号",
+                UiKit.largeFont(this) ? "大（旧版字号）· 用于对比" : "小（新版字号）· 用于对比",
+                buildFontSizeSegments()));
+
         // v4.2.1：取件码通知开关（用户要求，默认开，可手动关）。
         // 副标题按开关状态实时切一行，跟其他开关行等高，不让两三行说明把设置页撑臃肿。
         perCard.addView(UiKit.divider(this, P));
@@ -2055,7 +2060,7 @@ public class LauncherActivity extends Activity {
         perCard.addView(pickupNotifyRow);
 
         perCard.addView(UiKit.divider(this, P));
-        perCard.addView(buildXiaomiSurfacesRow());
+        perCard.addView(buildXiaomiSurfaceRows());
 
         // 4.4.0：允许联网检查（默认关；开=3天自动+点行在线查，关=说明框引导去夸克）
         perCard.addView(UiKit.divider(this, P));
@@ -2367,7 +2372,36 @@ public class LauncherActivity extends Activity {
     /** 「外观」行的副标题：主题 + 底栏效果 */
     private String appearanceLabel() {
         return UiKit.themeModeLabel(this)
+                + " · " + P.name
                 + " · " + (UiKit.navBlur(this) ? "半透明底栏" : "实底栏");
+    }
+
+    /** 「界面字号」两档：小=新版、大=旧版（仅用于对比，定稿后可移除） */
+    private View buildFontSizeSegments() {
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(UiKit.bg(P.track, this, 13));
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        String[] labels = {"小", "大"};
+        boolean large = UiKit.largeFont(this);
+        for (int i = 0; i < 2; i++) {
+            final boolean wantLarge = (i == 1);
+            boolean sel = wantLarge == large;
+            TextView b = UiKit.text(this, labels[i], 12.5f, sel ? P.onAccent : UiKit.INK2);
+            b.setGravity(Gravity.CENTER);
+            b.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+            b.setPadding(dp(14), dp(6), dp(14), dp(6));
+            b.setBackground(sel ? UiKit.bg(P.accent, this, 10) : UiKit.bg(0, this, 10));
+            b.setOnClickListener(v -> {
+                if (wantLarge == UiKit.largeFont(this)) return;
+                UiKit.setLargeFont(this, wantLarge);
+                Toast.makeText(this, wantLarge ? "已切到大字号（旧版字号）" : "已切到小字号（新版字号）",
+                        Toast.LENGTH_SHORT).show();
+                rebuildUi();
+            });
+            seg.addView(b);
+        }
+        return seg;
     }
 
     /** 「允许联网检查」行的副标题：说明范围与当前状态 */
@@ -2876,7 +2910,7 @@ public class LauncherActivity extends Activity {
 
         wrap.addView(buildAppParcelRow());
         wrap.addView(UiKit.divider(this, P));
-        wrap.addView(buildXiaomiSurfacesRow());
+        wrap.addView(buildXiaomiSurfaceRows());
         wrap.addView(UiKit.divider(this, P));
 
         wrap.addView(toolRow(R.drawable.ic_heart, "打赏作者",
@@ -2939,34 +2973,82 @@ public class LauncherActivity extends Activity {
         return row;
     }
 
-    private View buildXiaomiSurfacesRow() {
-        UiKit.Switch sw = new UiKit.Switch(this, P, XiaomiSurfaces.isEnabled(this));
-        sw.setOnToggle(on -> {
-            XiaomiSurfaces.setEnabled(this, on);
-            refreshXiaomiSurfacesSub();
-            Toast.makeText(this, on
-                    ? "已开启超级岛与背屏（测试功能）\n通知改为聚合形式，开启后下一条取件码生效"
-                    : "已关闭超级岛与背屏\n已恢复按取件码分条通知", Toast.LENGTH_LONG).show();
-        });
-        xiaomiSurfacesSub = "默认关闭：按取件码分条通知";
-        xiaomiSurfacesRow = UiKit.row(this, P, R.drawable.ic_bell, "超级岛与背屏",
-                xiaomiSurfacesSub, sw);
-        xiaomiSurfacesRow.setOnClickListener(v -> XiaomiSurfaces.prompt(this));
-        refreshXiaomiSurfacesSub();
-        return xiaomiSurfacesRow;
+    private View buildXiaomiSurfaceRows() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        boolean islandCapable = HyperIsland.protocol(this) >= 2;
+        UiKit.Switch islandSw = new UiKit.Switch(this, P, XiaomiSurfaces.islandEnabled(this));
+        if (!islandCapable) {
+            islandSw.setAlpha(0.38f);
+            islandSw.setEnabled(false);
+        } else {
+            islandSw.setOnToggle(on -> {
+                XiaomiSurfaces.setIslandEnabled(this, on);
+                refreshXiaomiSurfaceSubs();
+                Toast.makeText(this, on
+                        ? "已开启超级岛（测试）\n通知将合并为聚合提醒，下一条取件码生效"
+                        : (XiaomiSurfaces.active(this)
+                                ? "已关闭超级岛\n背屏仍开启，通知保持聚合"
+                                : "已关闭超级岛\n已恢复按取件码分条通知"),
+                        Toast.LENGTH_LONG).show();
+            });
+        }
+        islandRow = UiKit.row(this, P, R.drawable.ic_sparkle, "超级岛",
+                islandSubtitle(islandCapable), islandSw);
+        islandRow.setOnClickListener(v -> XiaomiSurfaces.prompt(this));
+        box.addView(islandRow);
+
+        box.addView(UiKit.divider(this, P));
+
+        boolean rearCapable = RearScreen.available(this);
+        UiKit.Switch rearSw = new UiKit.Switch(this, P, XiaomiSurfaces.rearEnabled(this));
+        if (!rearCapable) {
+            rearSw.setAlpha(0.38f);
+            rearSw.setEnabled(false);
+        } else {
+            rearSw.setOnToggle(on -> {
+                XiaomiSurfaces.setRearEnabled(this, on);
+                refreshXiaomiSurfaceSubs();
+                Toast.makeText(this, on
+                        ? "已开启背屏（测试）\n如未生效请在说明里点「启用背屏」并重启一次"
+                        : "已关闭背屏",
+                        Toast.LENGTH_LONG).show();
+            });
+        }
+        rearRow = UiKit.row(this, P, R.drawable.ic_pickup_card, "背屏",
+                rearSubtitle(rearCapable), rearSw);
+        rearRow.setOnClickListener(v -> XiaomiSurfaces.prompt(this));
+        box.addView(rearRow);
+        return box;
     }
 
-    private void refreshXiaomiSurfacesSub() {
-        if (xiaomiSurfacesRow == null) return;
+    private String islandSubtitle(boolean capable) {
+        if (!capable) return "当前系统未提供超级岛（焦点通知）能力";
+        return XiaomiSurfaces.islandEnabled(this)
+                ? "已开启（测试）：聚合通知 + 超级岛卡片"
+                : "默认关闭：按取件码分条通知";
+    }
+
+    private String rearSubtitle(boolean capable) {
+        if (!capable) return "当前设备未检测到背屏支持";
+        return XiaomiSurfaces.rearEnabled(this)
+                ? "已开启（测试）：背屏显示取件卡片"
+                : "默认关闭：背屏不显示取件卡片";
+    }
+
+    private void refreshXiaomiSurfaceSubs() {
+        setSurfaceSub(islandRow, islandSubtitle(HyperIsland.protocol(this) >= 2));
+        setSurfaceSub(rearRow, rearSubtitle(RearScreen.available(this)));
+    }
+
+    private void setSurfaceSub(LinearLayout row, String text) {
+        if (row == null) return;
         try {
-            LinearLayout col = (LinearLayout) xiaomiSurfacesRow.getChildAt(1);
+            LinearLayout col = (LinearLayout) row.getChildAt(1);
             if (col != null && col.getChildCount() > 1) {
                 View sub = col.getChildAt(1);
-                if (sub instanceof TextView) {
-                    ((TextView) sub).setText(XiaomiSurfaces.isEnabled(this)
-                            ? "已开启（测试）：聚合通知 / 超级岛 / 背屏"
-                            : "默认关闭：按取件码分条通知 · 点此看说明");
-                }
+                if (sub instanceof TextView) ((TextView) sub).setText(text);
             }
         } catch (Throwable ignored) { }
     }

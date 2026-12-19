@@ -128,9 +128,15 @@ public final class WidgetPin {
      *                    由调用方跳到正常页面再弹。
      */
     public static void quickPin(Activity a, Runnable whenDone, Runnable onNeedGuide) {
+        quickPin(a, PickupWidgetProvider.class, whenDone, onNeedGuide);
+    }
+
+    /** 按指定 Provider 发起「添加到桌面」请求（桌面标准组件 / 负一屏 MIUI 组件）。 */
+    public static void quickPin(Activity a, Class<? extends android.appwidget.AppWidgetProvider> providerClass,
+                                Runnable whenDone, Runnable onNeedGuide) {
         if (a == null) return;
         AppWidgetManager mgr = AppWidgetManager.getInstance(a);
-        ComponentName provider = new ComponentName(a, PickupWidgetProvider.class);
+        ComponentName provider = new ComponentName(a, providerClass);
 
         if (!mgr.isRequestPinAppWidgetSupported()) {
             // 明确不支持（个别 ROM / 桌面），别装作成功
@@ -141,8 +147,9 @@ public final class WidgetPin {
 
         final long seq = ++requestSeq;
         pinned = false;
-        Log.i(TAG, "PIN enter from " + a.getClass().getSimpleName() + " widgets=" + countWidgets(a));
-        final int before = countWidgets(a);
+        Log.i(TAG, "PIN enter from " + a.getClass().getSimpleName() + " provider="
+                + providerClass.getSimpleName() + " widgets=" + countWidgets(a, providerClass));
+        final int before = countWidgets(a, providerClass);
         try {
             Intent cb = new Intent(a, WidgetPinReceiver.class)
                     .setAction(WidgetPinReceiver.ACTION_PINNED);
@@ -157,7 +164,7 @@ public final class WidgetPin {
         }
 
         Toast.makeText(a, "正在请求系统放到桌面…", Toast.LENGTH_SHORT).show();
-        watchPin(a, seq, before, 0, whenDone, onNeedGuide);
+        watchPin(a, seq, providerClass, before, 0, whenDone, onNeedGuide);
     }
 
     /**
@@ -175,11 +182,13 @@ public final class WidgetPin {
      * <p>等待窗口：{@link #PIN_POLLS} × {@link #PIN_POLL_MS}（400ms）；
      * ColorOS 的系统确认框更慢，单独放宽到 15 次（1.5s）。
      */
-    private static void watchPin(Activity a, long seq, int before, int step,
+    private static void watchPin(Activity a, long seq,
+                                 Class<? extends android.appwidget.AppWidgetProvider> providerClass,
+                                 int before, int step,
                                  Runnable whenDone, Runnable onNeedGuide) {
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             Log.i(TAG, "PIN watch step=" + step + " focus=" + a.hasWindowFocus()
-                    + " widgets=" + countWidgets(a) + " finishing=" + a.isFinishing());
+                    + " widgets=" + countWidgets(a, providerClass) + " finishing=" + a.isFinishing());
             if (pinned || seq != requestSeq) {               // 已经加上了 / 又发起了新请求
                 done(whenDone);
                 return;
@@ -188,7 +197,7 @@ public final class WidgetPin {
                 done(whenDone);
                 return;
             }
-            if (countWidgets(a) > before) {                  // 桌面上真的多了一个
+            if (countWidgets(a, providerClass) > before) {    // 桌面上真的多了一个
                 done(whenDone);
                 return;
             }
@@ -200,7 +209,7 @@ public final class WidgetPin {
             // isColorOs() 内部有缓存，递归里反复调用不会重复反射。
             int pollLimit = isColorOs() ? COLOROS_PIN_POLLS : PIN_POLLS;
             if (step < pollLimit) {
-                watchPin(a, seq, before, step + 1, whenDone, onNeedGuide);
+                watchPin(a, seq, providerClass, before, step + 1, whenDone, onNeedGuide);
                 return;
             }
             // 等待窗口内既没新增组件、本页又一直握着焦点 → 系统把请求吞了
@@ -231,10 +240,11 @@ public final class WidgetPin {
     }
 
     /** 本 App 当前有几个组件实例（用来判断「这次到底加上没有」） */
-    private static int countWidgets(android.content.Context ctx) {
+    private static int countWidgets(android.content.Context ctx,
+                                    Class<? extends android.appwidget.AppWidgetProvider> providerClass) {
         try {
             return AppWidgetManager.getInstance(ctx).getAppWidgetIds(
-                    new ComponentName(ctx, PickupWidgetProvider.class)).length;
+                    new ComponentName(ctx, providerClass)).length;
         } catch (Throwable t) {
             return 0;
         }

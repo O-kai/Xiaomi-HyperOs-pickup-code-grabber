@@ -175,6 +175,21 @@ public final class UiKit {
     private static final String PREFS = "dedup";
     private static final String KEY_PALETTE = "ui_palette";
     private static final String KEY_BLUR = "ui_nav_blur";
+    private static final String KEY_LARGE_FONT = "ui_font_large";
+
+    /** 界面字号两档：小=新版（1.0），大=旧版（约旧版 15.5/12.5 对 15/12 的比例） */
+    public static boolean largeFont(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_LARGE_FONT, false);
+    }
+
+    public static void setLargeFont(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_LARGE_FONT, on).apply();
+    }
+
+    /** 字号档位倍率：大档按旧版字号比例 +4% */
+    private static float fontScale(Context ctx) {
+        return largeFont(ctx) ? 1.04f : 1f;
+    }
 
     public static Palette palette(Context ctx) {
         String id = prefs(ctx).getString(KEY_PALETTE, MIST.id);
@@ -345,7 +360,7 @@ public final class UiKit {
     public static TextView text(Context ctx, String s, float sp, int color) {
         TextView t = new TextView(ctx);
         t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * fontScale(ctx));
         t.setTextColor(color);
         return t;
     }
@@ -736,7 +751,7 @@ public final class UiKit {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(UiKit.dp(ctx, 8), 0, UiKit.dp(ctx, 8), 0);
-        int fill = blur ? alpha(p.card, 0.94f) : p.card;
+        int fill = blur ? alpha(p.card, 0.86f) : p.card;
         bar.setBackground(bg(fill, ctx, 0, p.line, 1f));
         bar.setElevation(0f);
 

@@ -170,7 +170,7 @@ public class PickupListActivity extends Activity {
         push.setMinHeight(dp(44));
         push.setGravity(Gravity.CENTER);
         push.setOnClickListener(v -> chooseNotificationParcels());
-        if (XiaomiSurfaces.isEnabled(this) && HyperIsland.protocol(this) >= 2) header.addView(push);
+        if (XiaomiSurfaces.islandEnabled(this) && HyperIsland.protocol(this) >= 2) header.addView(push);
 
         TextView manage = UiKit.text(this, "管理", 13, p.accentInk);
         manage.setGravity(Gravity.CENTER);

@@ -260,7 +260,7 @@ public final class MiuiWidgetPrefs {
     /** 标题行高度（dp） */
     public static final int HEADER_DP = 27;
     /** 单行高度（dp）——固定值，取件码与来源地点压成两层信息 */
-    public static final int ROW_DP = 39;
+    public static final int ROW_DP = 36;
     /** 兼容旧名（补位动画位移量要用） */
     public static final int ROW_MIN_DP = ROW_DP;
 

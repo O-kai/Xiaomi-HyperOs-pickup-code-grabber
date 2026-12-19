@@ -262,7 +262,7 @@ public class Notifier {
         List<PickupRecord> selected = NotificationSelection.filter(ctx, snapshot.items);
         List<String> codes = new ArrayList<>();
         for (PickupRecord item : selected) if (codes.size() < 12) codes.add(item.code);
-        if (codes.isEmpty() || !isEnabled(ctx) || (HyperIsland.protocol(ctx) < 2 && !RearScreen.available(ctx))) {
+        if (codes.isEmpty() || !isEnabled(ctx) || !XiaomiSurfaces.active(ctx)) {
             ctx.getSystemService(NotificationManager.class).cancel(PICKUP_ID);
             return;
         }
@@ -314,7 +314,7 @@ public class Notifier {
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
                 .setOnlyAlertOnce(!alert).setAutoCancel(false)
                 .addAction(doneAction).addAction(openAction);
-        if (XiaomiSurfaces.isEnabled(ctx) && HyperIsland.protocol(ctx) >= 2) {
+        if (XiaomiSurfaces.islandEnabled(ctx) && HyperIsland.protocol(ctx) >= 2) {
             try {
                 builder.addExtras(HyperIsland.extras(ctx, first,
                         place == null || place.isEmpty() ? "点击查看取件记录" : place,
@@ -323,7 +323,7 @@ public class Notifier {
                 Log.w(TAG, "island parameters unavailable");
             }
         }
-        if (XiaomiSurfaces.isEnabled(ctx) && pending != null && !pending.items.isEmpty()
+        if (XiaomiSurfaces.rearEnabled(ctx) && pending != null && !pending.items.isEmpty()
                 && RearScreen.available(ctx)) {
             // The rear card counts every parcel. Its first code may differ from the island selection.
             PickupRecord rear = pending.items.get(0);

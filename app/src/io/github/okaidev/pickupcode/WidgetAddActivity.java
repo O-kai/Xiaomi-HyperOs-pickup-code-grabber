@@ -60,17 +60,24 @@ public class WidgetAddActivity extends Activity {
         fired = true;
         Intent in = getIntent();
         if (in != null && ACTION_ADD_MIUI_WIDGET.equals(in.getAction())) {
-            // 负一屏没有 requestPinAppWidget 这类直达 API，只能给出系统入口步骤。
-            try {
-                startActivity(new Intent(this, MiuiWidgetSettingsActivity.class)
-                        .putExtra(EXTRA_SHOW_MIUI_GUIDE, true)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Throwable ignored) { }
-            finish();
+            // 负一屏组件走 MIUI Widget：先按系统请求放到桌面，用户再长按拖动到负一屏。
+            getWindow().getDecorView().post(() ->
+                    WidgetPin.quickPin(this, MiuiPickupWidgetProvider.class,
+                            this::finish, this::gotoMiuiSettingsWithGuide));
             return;
         }
         getWindow().getDecorView().post(() ->
                 WidgetPin.quickPin(this, this::finish, this::gotoSettingsWithGuide));
+    }
+
+    /** 负一屏组件请求失败：送到负一屏组件设置页弹添加步骤 */
+    private void gotoMiuiSettingsWithGuide() {
+        try {
+            startActivity(new Intent(this, MiuiWidgetSettingsActivity.class)
+                    .putExtra(EXTRA_SHOW_MIUI_GUIDE, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable ignored) { }
+        finish();
     }
 
     /** 没权限 / 系统没响应：把用户送到正常页面，由那里弹引导 */
