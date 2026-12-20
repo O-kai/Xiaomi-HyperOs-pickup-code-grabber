@@ -186,6 +186,7 @@ public class Diagnostics {
             }
         } catch (Throwable ignored) { }
         if (su.ok) {
+            try { SmsAudit.prepareTraceFiles(); } catch (Throwable ignored) { }
             // v4.3.2：未适配的 ROM 上顺手清掉旧版本留下的空 tasks.db
             // （0 张表 + root 属主才删，有表的一律不碰）。只在这里做，不在启动时做——
             // 打开 App 不调 su 是硬规矩。

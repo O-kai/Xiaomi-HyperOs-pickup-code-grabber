@@ -82,6 +82,23 @@ final class SmsAudit {
         boolean rcs;
     }
 
+    /** 准备两份 Hook 轨迹文件（root 只创建/授权，不读内容）。 */
+    private static String tracePrepSh() {
+        return "mkdir -p " + RuntimePaths.SYNC_DIR + " 2>/dev/null; "
+                + "touch " + RuntimePaths.HOOK_TRACE_FILE + " 2>/dev/null; "
+                + "chmod 666 " + RuntimePaths.HOOK_TRACE_FILE + " 2>/dev/null; "
+                + "chcon u:object_r:radio_data_file:s0 " + RuntimePaths.HOOK_TRACE_FILE + " 2>/dev/null; "
+                + "mkdir -p /data/misc/radio 2>/dev/null; "
+                + "touch " + RuntimePaths.HOOK_TRACE_RADIO_FILE + " 2>/dev/null; "
+                + "chmod 666 " + RuntimePaths.HOOK_TRACE_RADIO_FILE + " 2>/dev/null; "
+                + "chcon u:object_r:radio_data_file:s0 " + RuntimePaths.HOOK_TRACE_RADIO_FILE + " 2>/dev/null; ";
+    }
+
+    /** 体检 / 链路测试时提前准备轨迹文件，避免漏识别短信发生在首次导出之前。 */
+    static void prepareTraceFiles() {
+        Diagnostics.suExecPublic(tracePrepSh() + "echo " + Diagnostics.PROBE_MARK, 10);
+    }
+
     static Result run(Context ctx) {
         Result result = new Result();
         long now = System.currentTimeMillis();
@@ -105,18 +122,9 @@ final class SmsAudit {
             cb.append("if [ -f ").append(rdb).append(" ]; then echo RCSEXIST ").append(rdb).append("; fi; ");
         }
         cb.append("echo '").append(TRACE_MARK).append("'; ")
-                .append("mkdir -p ").append(RuntimePaths.SYNC_DIR).append(" 2>/dev/null; ")
-                .append("touch ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
-                .append("chmod 666 ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
-                .append("chcon u:object_r:radio_data_file:s0 ")
-                .append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
+                .append(tracePrepSh())
                 .append("tail -n 60 ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
                 .append("echo '").append(TRACE_RADIO_MARK).append("'; ")
-                .append("mkdir -p /data/misc/radio 2>/dev/null; ")
-                .append("touch ").append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
-                .append("chmod 666 ").append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
-                .append("chcon u:object_r:radio_data_file:s0 ")
-                .append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
                 .append("tail -n 60 ").append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
                 .append("echo ").append(Diagnostics.PROBE_MARK);
         String cmd = cb.toString();
@@ -289,7 +297,8 @@ final class SmsAudit {
                 .append(rcsDb == null ? "（未找到）" : rcsDb)
                 .append("（复制快照到私有缓存后只读查询，原库零改动）\n");
         sb.append("说明: 这是模块之外的独立证据；普通短信取 mmssms.db，"
-                + "RCS/5G 取小米短信应用 bugle.messages（type=2、box_type=1）。\n");
+                + "RCS/5G 取小米短信应用 bugle.messages（type=2、box_type=1）；"
+                + "不含系统拦截/垃圾箱/回收站与彩信（尚未适配）。\n");
 
         List<JSONObject> events = DiagEvents.recent(ctx, 0);
         long eventsStart = 0;
@@ -318,7 +327,7 @@ final class SmsAudit {
             failedRead++;
         }
 
-        int rows = 0;
+        int rows = 0, weakMatches = 0, multiMatches = 0;
         for (int allIdx = 0; allIdx < allRows.size(); allIdx++) {
             Row row = allRows.get(allIdx);
             // 排序后：前 30 条无条件保留（至少回溯最近 30 条），其后只保留 24 小时内的。
@@ -353,6 +362,9 @@ final class SmsAudit {
             if (codeCount > 0) offlineOk++;
 
             JSONObject ev = findEvent(events, smsTime, sender);
+            String matchFlag = matchFlagOf(events, smsTime, sender, ev);
+            if (matchFlag.contains("仅按时间") || matchFlag.contains("弱匹配")) weakMatches++;
+            if (matchFlag.contains("多候选")) multiMatches++;
             boolean localHas = hasTime(localTimes, smsTime);
             boolean handled = ev != null && isRecognized(ev);
             if (ev != null) withEvent++; else withoutEvent++;
@@ -363,7 +375,7 @@ final class SmsAudit {
                 String kind = ev.optString("kind", "短信");
                 String stage = ev.optString("stage", "");
                 if (stage.isEmpty()) stage = ev.optString("outcome", "");
-                eventLabel = kind + "·" + DiagEvents.stageLabelOf(stage);
+                eventLabel = kind + "·" + DiagEvents.stageLabelOf(stage) + matchFlag;
                 if ("not_pickup".equals(stage)) {
                     verdict = "被特征词拦截" + (codeCount > 0 ? "（离线可解析 " + codeCount + " 码）" : "");
                 } else if ("no_code".equals(stage)) {
@@ -435,6 +447,11 @@ final class SmsAudit {
         if (eventsStart <= 0) {
             sb.append("注意：模块侧事件记录为空，无法区分「未进模块」与「事件尚未开始记录」；"
                     + "请按下面的校准流程复现一次。\n");
+        }
+        if (weakMatches > 0 || multiMatches > 0) {
+            sb.append("注意：有 ").append(weakMatches)
+                    .append(" 条事件为弱匹配（仅按时间兜底），").append(multiMatches)
+                    .append(" 条存在多个候选；可能串行，请结合来源/发件人/正文预览核对。\n");
         }
         if (failedRead > 0) sb.append("（查询过程中出现 ").append(failedRead).append(" 条 sqlite 提示）\n");
         if (rows == 0) {
@@ -519,6 +536,39 @@ final class SmsAudit {
         return bestSms != null ? bestSms : bestNoti;
     }
 
+    private static String matchFlagOf(List<JSONObject> events, long smsTime, String sender, JSONObject ev) {
+        if (ev == null) return "";
+        String kind = ev.optString("kind", "短信");
+        String ns = normSender(sender);
+        int cands = 0;
+        boolean weak;
+        if ("通知".equals(kind)) {
+            weak = true;
+            for (JSONObject o : events) {
+                if (Math.abs(o.optLong("t", 0) - smsTime) <= MATCH_WINDOW_MS
+                        && "通知".equals(o.optString("kind", "短信"))) cands++;
+            }
+        } else {
+            String es = normSender(ev.optString("sender", ""));
+            boolean same = !ns.isEmpty() && ns.equals(es);
+            weak = !same;
+            for (JSONObject o : events) {
+                if (!"短信".equals(o.optString("kind", "短信"))) continue;
+                long dt = Math.abs(o.optLong("t", 0) - smsTime);
+                if (dt > MATCH_WINDOW_MS) continue;
+                if (same) {
+                    if (ns.equals(normSender(o.optString("sender", "")))) cands++;
+                } else if (dt <= 5000L) {
+                    cands++;
+                }
+            }
+        }
+        if (weak && cands > 1) return "（弱匹配·多候选" + cands + "）";
+        if (weak) return "（仅按时间匹配）";
+        if (cands > 1) return "（多候选" + cands + "）";
+        return "";
+    }
+
     private static String normSender(String s) {
         if (s == null) return "";
         String x = s.replaceAll("[\\s\\-]", "");
@@ -566,6 +616,7 @@ final class SmsAudit {
                 .append("（Hook 进程追加，各最多约 32KB；只记长度/哈希，不记正文）\n");
         Map<String, String> hooks = new LinkedHashMap<>();
         List<String> events = new ArrayList<>();
+        List<String> notiEvents = new ArrayList<>();
         SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
         // 合并两份文件后按时间戳排序（同一行可能两边都写，先保留，展示时自然去重不明显也无妨）
         List<String> rawLines = new ArrayList<>();
@@ -588,6 +639,10 @@ final class SmsAudit {
                 String type = p[1], a = p[2], b = p[3];
                 if ("hook".equals(type)) {
                     hooks.put(a, "[" + sdf.format(new Date(ts)) + "] " + a + " " + b);
+                } else if ("noti".equals(type)) {
+                    notiEvents.add("[" + sdf.format(new Date(ts)) + "] 通知候选[" + a + "] " + b);
+                } else if ("noti_relay".equals(type)) {
+                    notiEvents.add("[" + sdf.format(new Date(ts)) + "] 通知转发[" + a + "] " + b);
                 } else {
                     String label;
                     if ("sms".equals(type)) label = "短信到达 Hook";
@@ -623,6 +678,15 @@ final class SmsAudit {
             int start = Math.max(0, events.size() - 12);
             for (int i = start; i < events.size(); i++) {
                 sb.append("  ").append(events.get(i)).append("\n");
+            }
+        }
+        if (notiEvents.isEmpty()) {
+            sb.append("通知通道轨迹: （暂无取件相关通知候选）\n");
+        } else {
+            sb.append("通知通道轨迹（最近 ").append(Math.min(8, notiEvents.size())).append(" 条）:\n");
+            int nstart = Math.max(0, notiEvents.size() - 8);
+            for (int ni = nstart; ni < notiEvents.size(); ni++) {
+                sb.append("  ").append(notiEvents.get(ni)).append("\n");
             }
         }
         return sb.toString().trim();

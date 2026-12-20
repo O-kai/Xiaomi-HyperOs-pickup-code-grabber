@@ -31,8 +31,8 @@ final class DiagEvents {
 
     private static final String TAG = "PICKUPDEBUG";
     private static final String FILE = "diag_events.jsonl";
-    private static final int MAX_LINES = 80;
-    private static final int KEEP_LINES = 60;
+    private static final int MAX_LINES = 200;
+    private static final int KEEP_LINES = 160;
     private static final int PREVIEW_CHARS = 160;
     private static final Object LOCK = new Object();
 

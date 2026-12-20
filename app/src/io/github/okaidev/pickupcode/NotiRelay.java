@@ -85,9 +85,13 @@ public class NotiRelay {
         try {
             IO.execute(() -> {
                 Bundle result = relayRaw(svc, pkg, text, miss, "onSms");
-                ModuleLog.log(TAG + ": " + logTag + " from " + pkg + " accepted=" + (result != null && result.getInt("rc", -1) == 0));
+                int rc = result != null ? result.getInt("rc", -1) : -1;
+                HookTrace.note("noti_relay", pkg,
+                        (rc == 0 ? "ok" : "fail") + " miss=" + (miss ? 1 : 0) + " rc=" + rc);
+                ModuleLog.log(TAG + ": " + logTag + " from " + pkg + " accepted=" + (rc == 0));
             });
         } catch (Throwable t) {
+            HookTrace.note("noti_relay", pkg, "fail miss=" + (miss ? 1 : 0) + " err=" + t.getClass().getSimpleName());
             ModuleLog.log("Notification relay unavailable: " + t.getClass().getSimpleName());
         }
     }

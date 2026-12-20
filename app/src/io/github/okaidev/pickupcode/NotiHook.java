@@ -171,8 +171,11 @@ public class NotiHook {
             // 语义排除（URL/手机号/单号/量词/时间），空结果不会写入任何待办。
             List<String> codes = PickupExtractor.extract(notiSender, text);
             if (codes.isEmpty()) {
-                // 提取为空：仅在「含特征词」时才记错题本，避免把纯广告通知也记进去
+                // 提取为空：仅在「含特征词」时才记错题本，避免把纯广告通知也记进去；
+                // 同时写一行轻量轨迹，区分「看到了取件候选但规则没提取到码」与「没看到通知」。
                 if (PickupExtractor.hasFeatureWords(notiSender, text)) {
+                    HookTrace.note("noti", pkg, "missed len=" + text.length()
+                            + " hash=" + text.hashCode());
                     NotiRelay.relayMissed(receiver, pkg, text);
                 }
                 return;
@@ -182,6 +185,8 @@ public class NotiHook {
             if (!NotiEventWindow.accept(pkg, text, android.os.SystemClock.elapsedRealtime())) {
                 return;
             }
+            HookTrace.note("noti", pkg, "hit codes=" + codes.size()
+                    + " len=" + text.length() + " hash=" + text.hashCode());
             // 提取成功：转发模块 App（与短信通道共用 TodoWriter.handle 的去重与写入）
             NotiRelay.relayHit(receiver, pkg, text, codes);
         } catch (Throwable t) {
