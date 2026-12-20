@@ -28,31 +28,41 @@ final class HookTrace {
             String line = System.currentTimeMillis() + "|" + clean(type) + "|"
                     + clean(a) + "|" + clean(b) + "\n";
             synchronized (LOCK) {
-                File f = new File(RuntimePaths.HOOK_TRACE_FILE);
-                try {
-                    if (f.exists() && f.length() > MAX_BYTES) {
-                        FileOutputStream reset = new FileOutputStream(f, false);
-                        try {
-                            reset.write(line.getBytes("UTF-8"));
-                            reset.flush();
-                        } finally {
-                            reset.close();
-                        }
-                        return;
-                    }
-                } catch (Throwable ignored) {
-                    // 超过上限重置失败时，退回普通追加
-                }
-                FileOutputStream fo = new FileOutputStream(f, true);
-                try {
-                    fo.write(line.getBytes("UTF-8"));
-                    fo.flush();
-                } finally {
-                    fo.close();
-                }
+                writeLine(RuntimePaths.HOOK_TRACE_FILE, line);
+                writeLine(RuntimePaths.HOOK_TRACE_RADIO_FILE, line);
             }
         } catch (Throwable ignored) {
             // 诊断轨迹永远不能影响短信处理；失败时只靠 logcat
+        }
+    }
+
+    /** 写一份轨迹文件；某一份不可写（目录权限/SELinux）时静默跳过，不影响另一份。 */
+    private static void writeLine(String path, String line) {
+        try {
+            File f = new File(path);
+            try {
+                if (f.exists() && f.length() > MAX_BYTES) {
+                    FileOutputStream reset = new FileOutputStream(f, false);
+                    try {
+                        reset.write(line.getBytes("UTF-8"));
+                        reset.flush();
+                    } finally {
+                        reset.close();
+                    }
+                    return;
+                }
+            } catch (Throwable ignored) {
+                // 超过上限重置失败时，退回普通追加
+            }
+            FileOutputStream fo = new FileOutputStream(f, true);
+            try {
+                fo.write(line.getBytes("UTF-8"));
+                fo.flush();
+            } finally {
+                fo.close();
+            }
+        } catch (Throwable ignored) {
+            // 这一份不可写就跳过
         }
     }
 

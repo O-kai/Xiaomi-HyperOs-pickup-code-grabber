@@ -72,6 +72,16 @@ public final class RuntimePaths {
     public static final String HOOK_TRACE_FILE = SYNC_DIR + "/hook_trace.log";
 
     /**
+     * 第二份 Hook 轨迹：放在 radio 进程可写、可穿越的目录，文件须 chcon 成
+     * {@code radio_data_file}（实测 radio_core_data_file 写不进去）。
+     *
+     * <p>实测 `com.android.phone`（uid 1001 / radio）无法写入 SYNC_DIR
+     * （父目录是 system_data_file，SELinux 不允许 radio 穿越/写入），
+     * 只有 system_server 能写；这份用来接住短信存储/电话/短信 App 的心跳与轨迹。
+     */
+    public static final String HOOK_TRACE_RADIO_FILE = "/data/misc/radio/pickup_hook_trace.log";
+
+    /**
      * 需要「让 system_server 读得到」的全部配置文件。
      *
      * <p>App 用 root 写进 {@link #SYNC_DIR} 的文件，SELinux 标签默认是

@@ -1246,14 +1246,16 @@ public class Diagnostics {
 
         // 系统短信库对账（独立地面真相）：回答「系统确实收到了，但模块完全没识别」。
         SmsAudit.Result auditRes = null;
+        Throwable auditErr = null;
         try {
             auditRes = SmsAudit.run(ctx);
         } catch (Throwable t) {
+            auditErr = t;
             Log.w(TAG, "SmsAudit failed: " + t);
         }
-        sb.append("---- 系统短信库对账（最近 ").append(SmsAudit.WINDOW_LABEL).append("，只读）----\n");
+        sb.append("---- 系统短信库对账（").append(SmsAudit.RANGE_LABEL).append("，只读）----\n");
         if (auditRes == null) {
-            sb.append("（对账执行异常，详见 logcat）\n");
+            sb.append("（对账执行异常：").append(auditErr == null ? "未知" : auditErr).append("）\n");
         } else {
             sb.append(auditRes.audit).append("\n");
         }
@@ -1278,7 +1280,8 @@ public class Diagnostics {
         sb.append("1. 本报告生成时已尝试准备好 Hook 轨迹文件；请用另一台手机给本机发一条【普通短信】"
                 + "（不要用 RCS/5G 消息），正文里带一个按当前规则格式编写的取件码"
                 + "（报告导出时会自动脱敏，不必担心明文）。\n");
-        sb.append("2. 收到后 1 分钟内再导出一次报告，对照上面的「系统短信库对账」：\n");
+        sb.append("2. 收到后 1 分钟内再导出一次报告，对照上面的「系统短信库对账」"
+                + "（范围：" + SmsAudit.RANGE_LABEL + "）：\n");
         sb.append("   · 库里有这条 + 模块事件有 → 链路正常；\n");
         sb.append("   · 库里有这条 + 模块事件无 → 再看「Hook 侧轨迹」：有「短信到达 Hook」说明转发失败，"
                 + "完全没有则说明 Hook 未注入/未触发；\n");

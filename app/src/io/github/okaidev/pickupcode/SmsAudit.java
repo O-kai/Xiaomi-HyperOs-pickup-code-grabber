@@ -24,8 +24,8 @@ import java.util.Map;
  * 和「根本没有收到短信」看起来完全一样。这里用 root 只读查询系统短信库，
  * 把「系统确实收到了什么」与「模块看到了什么」按时间放在一起对账。
  *
- * <p>隐私：只读、只在导出诊断时运行、最多比对最近 30 条收件短信；
- * 不落盘、不修改系统库。导出的整份报告末尾仍会统一脱敏。
+ * <p>隐私：只读、只在导出诊断时运行、最多比对 120 条收件短信；
+ * 不落盘（查询用私有缓存临时副本并随即删除）、不修改系统库。导出的整份报告末尾仍会统一脱敏。
  */
 final class SmsAudit {
 
@@ -33,9 +33,14 @@ final class SmsAudit {
     static final int WINDOW_HOURS = 24;
     static final String WINDOW_LABEL = WINDOW_HOURS + " 小时";
     private static final long WINDOW_MS = WINDOW_HOURS * 60L * 60L * 1000L;
-    private static final int LIMIT = 30;
+    /** 24 小时内不足时，至少回溯最近 30 条收件短信（两者并集）。 */
+    private static final int MIN_RECENT = 30;
+    /** 防止 24 小时内异常大量短信把报告撑爆的上限。 */
+    private static final int MAX_ROWS = 120;
+    static final String RANGE_LABEL = "最近 " + WINDOW_LABEL + "且至少回溯最近 " + MIN_RECENT + " 条收件短信";
     private static final long MATCH_WINDOW_MS = 120_000L;
     private static final String TRACE_MARK = "__PICKUP_TRACE_BEGIN__";
+    private static final String TRACE_RADIO_MARK = "__PICKUP_TRACE_RADIO__";
     private static final String TOTAL_MARK = "__PICKUP_SMS_TOTAL__";
     private static final String ROWS_MARK = "__PICKUP_SMS_ROWS__";
     /** 临时快照目录：在 App 私有缓存里，查完立刻删除（绝不直接打开系统原库）。 */
@@ -82,7 +87,14 @@ final class SmsAudit {
                 .append("chmod 666 ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
                 .append("chcon u:object_r:radio_data_file:s0 ")
                 .append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
-                .append("tail -n 80 ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
+                .append("tail -n 60 ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
+                .append("echo '").append(TRACE_RADIO_MARK).append("'; ")
+                .append("mkdir -p /data/misc/radio 2>/dev/null; ")
+                .append("touch ").append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
+                .append("chmod 666 ").append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
+                .append("chcon u:object_r:radio_data_file:s0 ")
+                .append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
+                .append("tail -n 60 ").append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append(" 2>/dev/null; ")
                 .append("echo ").append(Diagnostics.PROBE_MARK);
         String cmd = cb.toString();
 
@@ -100,6 +112,11 @@ final class SmsAudit {
         if (mark >= 0) {
             dbPart = out.substring(0, mark);
             traceRaw = out.substring(mark + TRACE_MARK.length());
+        }
+        // 两份轨迹文件（system_server 一份、radio 进程一份）合并后按时间排序显示。
+        int radioMark = traceRaw.indexOf(TRACE_RADIO_MARK);
+        if (radioMark >= 0) {
+            traceRaw = traceRaw.substring(0, radioMark) + "\n" + traceRaw.substring(radioMark + TRACE_RADIO_MARK.length());
         }
         result.trace = formatTrace(traceRaw, now);
 
@@ -140,8 +157,11 @@ final class SmsAudit {
         SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
 
         String countSql = "select count(*) from sms where date >= " + cutoff + " and type = 1";
+        // 最近 24 小时内的全部收件短信，并至少回溯最近 30 条收件短信（两者并集）。
         String sql = "select date, hex(address), hex(body), length(body) from sms "
-                + "where date >= " + cutoff + " and type = 1 order by date desc limit " + LIMIT;
+                + "where type = 1 and (date >= " + cutoff
+                + " or _id in (select _id from sms where type = 1 order by date desc limit " + MIN_RECENT + ")) "
+                + "order by date desc limit " + MAX_ROWS;
         // 先复制 db/-wal/-shm 到 App 私有缓存目录再查，查完立刻删除；绝不直接打开原库。
         String qcmd = "rm -rf " + SNAP_DIR + "; mkdir -p " + SNAP_DIR + "; "
                 + "cp " + chosen + " " + SNAP_DIR + "/m.db 2>/dev/null; "
@@ -180,25 +200,25 @@ final class SmsAudit {
             if (firstLine.matches("\\d+")) totalCount = Long.parseLong(firstLine);
         } catch (Throwable ignored) { }
 
+        sb.append("范围: ").append(RANGE_LABEL).append("（最多比对 ").append(MAX_ROWS).append(" 条）\n");
         sb.append("窗口: ").append(df.format(new Date(cutoff))).append(" ~ ")
                 .append(df.format(new Date(now)))
-                .append(" | 系统收件短信 ").append(Math.max(0, totalCount)).append(" 条")
-                .append(" | 比对最近 ").append(LIMIT).append(" 条\n");
+                .append(" | ").append(WINDOW_LABEL).append("内收件 ").append(Math.max(0, totalCount)).append(" 条\n");
         sb.append("库文件: ").append(chosen).append("（复制快照到私有缓存后只读查询，原库零改动）\n");
         sb.append("说明: 这是模块之外的独立证据；若用户看到短信但这里显示 0 条，"
                 + "可能是 RCS/5G 消息、智能短信卡片，或不在普通短信库里。\n");
 
-        if (totalCount <= 0) {
-            sb.append("（最近 ").append(WINDOW_LABEL).append("没有读到收件短信）\n");
-            result.audit = sb.toString().trim();
-            return result;
+        List<JSONObject> events = DiagEvents.recent(ctx, 0);
+        long eventsStart = 0;
+        for (JSONObject o : events) {
+            long at = o.optLong("at", 0);
+            if (at > 0 && (eventsStart == 0 || at < eventsStart)) eventsStart = at;
         }
-
-        List<JSONObject> events = DiagEvents.recent(ctx, cutoff - MATCH_WINDOW_MS);
-        List<Long> localTimes = localTimes(ctx, cutoff - MATCH_WINDOW_MS);
+        List<Long> localTimes = localTimes(ctx, 0);
         SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
 
         int rows = 0, withEvent = 0, withoutEvent = 0, offlineOk = 0, failedRead = 0;
+        int inWindow = 0, olderFallback = 0, beforeCoverage = 0;
         StringBuilder lines = new StringBuilder();
         StringBuilder previews = new StringBuilder();
         int previewBudget = 6;
@@ -220,6 +240,7 @@ final class SmsAudit {
             String body = fromHex(p[2]);
             int len = (int) parseLong(p[3], body.length());
             rows++;
+            if (smsTime >= cutoff) inWindow++; else olderFallback++;
 
             boolean feature = false;
             List<String> codes = null;
@@ -265,6 +286,11 @@ final class SmsAudit {
                 eventLabel = "无";
                 if (localHas) {
                     verdict = "已入库（事件记录可能已轮转）";
+                } else if (eventsStart <= 0) {
+                    verdict = "未见模块事件（事件记录为空，无法判断）";
+                } else if (smsTime < eventsStart - MATCH_WINDOW_MS) {
+                    verdict = "未见模块事件（早于事件记录起点，无法判断）";
+                    beforeCoverage++;
                 } else if (codeCount > 0) {
                     verdict = "未进模块链路（离线可识别 " + codeCount + " 码）";
                 } else if (feature) {
@@ -292,12 +318,26 @@ final class SmsAudit {
             }
         }
 
-        sb.append("小计: 系统短信 ").append(rows).append(" 条 | 模块有事件 ").append(withEvent)
+        sb.append("小计: 实际比对 ").append(rows).append(" 条（").append(WINDOW_LABEL).append("内 ")
+                .append(inWindow).append(" + 回溯更早 ").append(olderFallback).append("）")
+                .append(" | 模块有事件 ").append(withEvent)
                 .append(" | 模块无事件 ").append(withoutEvent)
                 .append(" | 离线可识别 ").append(offlineOk).append(" 条\n");
+        if (totalCount > MAX_ROWS) {
+            sb.append("注意：").append(WINDOW_LABEL).append("内收件 ").append(totalCount)
+                    .append(" 条，超过显示上限，仅比对了最近 ").append(MAX_ROWS).append(" 条。\n");
+        }
+        if (eventsStart > 0 && beforeCoverage > 0) {
+            sb.append("注意：有 ").append(beforeCoverage)
+                    .append(" 条早于模块事件记录起点（重启/升级/清空后可能重新开始），无法仅凭事件判断是否进过模块。\n");
+        }
+        if (eventsStart <= 0) {
+            sb.append("注意：模块侧事件记录为空，无法区分「未进模块」与「事件尚未开始记录」；"
+                    + "请按下面的校准流程复现一次。\n");
+        }
         if (failedRead > 0) sb.append("（查询过程中出现 ").append(failedRead).append(" 条 sqlite 提示）\n");
         if (rows == 0) {
-            sb.append("（最近 ").append(WINDOW_LABEL).append("没有读到可解析的收件短信）\n");
+            sb.append("（比对范围内没有读到收件短信）\n");
         } else {
             sb.append(lines);
             if (previews.length() > 0) sb.append("需关注短信的正文预览（用于判断规则/特征词）：\n").append(previews);
@@ -396,16 +436,25 @@ final class SmsAudit {
     /** 解析 Hook 侧轨迹文件（ts|type|a|b）。 */
     private static String formatTrace(String raw, long now) {
         StringBuilder sb = new StringBuilder();
-        sb.append("轨迹文件: ").append(RuntimePaths.HOOK_TRACE_FILE)
-                .append("（Hook 进程追加，最多约 32KB；只记长度/哈希，不记正文）\n");
+        sb.append("轨迹文件: ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 与 ")
+                .append(RuntimePaths.HOOK_TRACE_RADIO_FILE)
+                .append("（Hook 进程追加，各最多约 32KB；只记长度/哈希，不记正文）\n");
         Map<String, String> hooks = new LinkedHashMap<>();
         List<String> events = new ArrayList<>();
         SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
-        int parsed = 0;
+        // 合并两份文件后按时间戳排序（同一行可能两边都写，先保留，展示时自然去重不明显也无妨）
+        List<String> rawLines = new ArrayList<>();
         if (raw != null) {
             for (String line : raw.split("\n")) {
                 line = line.trim();
-                if (line.isEmpty()) continue;
+                if (!line.isEmpty()) rawLines.add(line);
+            }
+        }
+        java.util.Collections.sort(rawLines, (a, b) -> Long.compare(
+                parseLong(a.split("\\|", 2)[0], 0), parseLong(b.split("\\|", 2)[0], 0)));
+        int parsed = 0;
+        if (raw != null) {
+            for (String line : rawLines) {
                 String[] p = line.split("\\|", 4);
                 if (p.length < 4) continue;
                 long ts = parseLong(p[0], 0);
@@ -427,11 +476,12 @@ final class SmsAudit {
             }
         }
         if (parsed == 0) {
-            sb.append("（暂无轨迹：需要先导出一次报告以准备文件；或本机 SELinux 不允许 Hook 进程写入）\n");
+            sb.append("（暂无轨迹：若漏识别短信发生在首次准备文件之前，本次没有轨迹不代表 Hook 未注入，"
+                    + "按下方校准流程再复现一次即可看到；也可能是 SELinux 不允许 Hook 进程写入）\n");
             return sb.toString().trim();
         }
         if (hooks.isEmpty()) {
-            sb.append("Hook 安装心跳: （暂无——可能相关进程还没重启，或 Hook 未注入）\n");
+            sb.append("Hook 安装心跳: （暂无——可能相关进程还没重启 / Hook 未注入 / 该进程无写入权限）\n");
         } else {
             sb.append("Hook 安装心跳:\n");
             int skip = Math.max(0, hooks.size() - 6);
