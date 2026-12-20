@@ -41,6 +41,18 @@ final class SmsAudit {
     private static final long MATCH_WINDOW_MS = 120_000L;
     private static final String TRACE_MARK = "__PICKUP_TRACE_BEGIN__";
     private static final String TRACE_RADIO_MARK = "__PICKUP_TRACE_RADIO__";
+    private static final String RCS_DB_MARK = "__PICKUP_RCS_DB__";
+    private static final String RCS_TOTAL_MARK = "__PICKUP_RCS_TOTAL__";
+    private static final String RCS_ROWS_MARK = "__PICKUP_RCS_ROWS__";
+    /**
+     * RCS / 5G 消息：K90 实测存放于小米短信 App（com.android.mms）的 bugle 库
+     * messages 表，type=2、box_type=1 为收到；sip:...@botplatform.189.cn 也是这类消息。
+     * 仅适配已确认的小米/HyperOS 结构；其它 ROM 找不到时只跳过 RCS，不影响普通短信对账。
+     */
+    private static final String[] RCS_DB_PATHS = {
+            "/data/user/0/com.android.mms/databases/bugle",
+            "/data/user_de/0/com.android.mms/databases/bugle"
+    };
     private static final String TOTAL_MARK = "__PICKUP_SMS_TOTAL__";
     private static final String ROWS_MARK = "__PICKUP_SMS_ROWS__";
     /** 临时快照目录：在 App 私有缓存里，查完立刻删除（绝不直接打开系统原库）。 */
@@ -62,6 +74,14 @@ final class SmsAudit {
         String trace = "";
     }
 
+    private static final class Row {
+        long time;
+        String sender = "";
+        String body = "";
+        int len;
+        boolean rcs;
+    }
+
     static Result run(Context ctx) {
         Result result = new Result();
         long now = System.currentTimeMillis();
@@ -80,6 +100,9 @@ final class SmsAudit {
             cb.append("if [ -f ").append(db).append(" ]; then echo DBCAND ").append(db).append("; ")
                     .append(RuntimePaths.SQLITE).append(" 'file:").append(db)
                     .append("?immutable=1' ").append(probeSql).append(" 2>/dev/null; fi; ");
+        }
+        for (String rdb : RCS_DB_PATHS) {
+            cb.append("if [ -f ").append(rdb).append(" ]; then echo RCSEXIST ").append(rdb).append("; fi; ");
         }
         cb.append("echo '").append(TRACE_MARK).append("'; ")
                 .append("mkdir -p ").append(RuntimePaths.SYNC_DIR).append(" 2>/dev/null; ")
@@ -125,8 +148,13 @@ final class SmsAudit {
         long bestMax = -1;
         boolean sawDb = false;
         String curDb = null;
+        String rcsDb = null;
         for (String line : dbPart.split("\n")) {
             line = line.trim();
+            if (line.startsWith("RCSEXIST ")) {
+                if (rcsDb == null) rcsDb = line.substring(9).trim();
+                continue;
+            }
             if (line.startsWith("DBCAND ")) {
                 curDb = line.substring(7).trim();
                 sawDb = true;
@@ -157,24 +185,48 @@ final class SmsAudit {
         SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
 
         String countSql = "select count(*) from sms where date >= " + cutoff + " and type = 1";
+        String rcsCountSql = "select count(*) from messages where type = 2 and box_type = 1 and date >= " + cutoff;
+        String rcsSql = "select date, hex(address), hex(body), length(body) from messages "
+                + "where type = 2 and box_type = 1 and (date >= " + cutoff
+                + " or _id in (select _id from messages where type = 2 and box_type = 1 order by date desc limit "
+                + MIN_RECENT + ")) order by date desc limit " + MAX_ROWS;
         // 最近 24 小时内的全部收件短信，并至少回溯最近 30 条收件短信（两者并集）。
         String sql = "select date, hex(address), hex(body), length(body) from sms "
                 + "where type = 1 and (date >= " + cutoff
                 + " or _id in (select _id from sms where type = 1 order by date desc limit " + MIN_RECENT + ")) "
                 + "order by date desc limit " + MAX_ROWS;
         // 先复制 db/-wal/-shm 到 App 私有缓存目录再查，查完立刻删除；绝不直接打开原库。
-        String qcmd = "rm -rf " + SNAP_DIR + "; mkdir -p " + SNAP_DIR + "; "
-                + "cp " + chosen + " " + SNAP_DIR + "/m.db 2>/dev/null; "
-                + "[ -f " + chosen + "-wal ] && cp " + chosen + "-wal " + SNAP_DIR + "/m.db-wal 2>/dev/null; "
-                + "[ -f " + chosen + "-shm ] && cp " + chosen + "-shm " + SNAP_DIR + "/m.db-shm 2>/dev/null; "
-                + "echo " + TOTAL_MARK + "; "
-                + "LD_LIBRARY_PATH=" + RuntimePaths.LIBS + " " + RuntimePaths.SQLITE
-                + " -readonly " + SNAP_DIR + "/m.db '" + countSql + "' 2>&1; "
-                + "echo " + ROWS_MARK + "; "
-                + "LD_LIBRARY_PATH=" + RuntimePaths.LIBS + " " + RuntimePaths.SQLITE
-                + " -readonly " + SNAP_DIR + "/m.db '" + sql + "' 2>&1; "
-                + "rm -rf " + SNAP_DIR + "; echo " + Diagnostics.PROBE_MARK;
-        String[] qr = Diagnostics.suExecPublic(qcmd, 30);
+        StringBuilder qb = new StringBuilder();
+        qb.append("rm -rf ").append(SNAP_DIR).append("; mkdir -p ").append(SNAP_DIR).append("; ")
+                .append("cp ").append(chosen).append(" ").append(SNAP_DIR).append("/m.db 2>/dev/null; ")
+                .append("[ -f ").append(chosen).append("-wal ] && cp ").append(chosen).append("-wal ")
+                .append(SNAP_DIR).append("/m.db-wal 2>/dev/null; ")
+                .append("[ -f ").append(chosen).append("-shm ] && cp ").append(chosen).append("-shm ")
+                .append(SNAP_DIR).append("/m.db-shm 2>/dev/null; ");
+        if (rcsDb != null) {
+            qb.append("cp ").append(rcsDb).append(" ").append(SNAP_DIR).append("/m2.db 2>/dev/null; ")
+                    .append("[ -f ").append(rcsDb).append("-wal ] && cp ").append(rcsDb).append("-wal ")
+                    .append(SNAP_DIR).append("/m2.db-wal 2>/dev/null; ")
+                    .append("[ -f ").append(rcsDb).append("-shm ] && cp ").append(rcsDb).append("-shm ")
+                    .append(SNAP_DIR).append("/m2.db-shm 2>/dev/null; ");
+        }
+        qb.append("echo ").append(TOTAL_MARK).append("; ")
+                .append("LD_LIBRARY_PATH=").append(RuntimePaths.LIBS).append(" ").append(RuntimePaths.SQLITE)
+                .append(" -readonly ").append(SNAP_DIR).append("/m.db '").append(countSql).append("' 2>&1; ")
+                .append("echo ").append(ROWS_MARK).append("; ")
+                .append("LD_LIBRARY_PATH=").append(RuntimePaths.LIBS).append(" ").append(RuntimePaths.SQLITE)
+                .append(" -readonly ").append(SNAP_DIR).append("/m.db '").append(sql).append("' 2>&1; ");
+        if (rcsDb != null) {
+            qb.append("echo ").append(RCS_DB_MARK).append("; ")
+                    .append("echo ").append(RCS_TOTAL_MARK).append("; ")
+                    .append("LD_LIBRARY_PATH=").append(RuntimePaths.LIBS).append(" ").append(RuntimePaths.SQLITE)
+                    .append(" -readonly ").append(SNAP_DIR).append("/m2.db '").append(rcsCountSql).append("' 2>&1; ")
+                    .append("echo ").append(RCS_ROWS_MARK).append("; ")
+                    .append("LD_LIBRARY_PATH=").append(RuntimePaths.LIBS).append(" ").append(RuntimePaths.SQLITE)
+                    .append(" -readonly ").append(SNAP_DIR).append("/m2.db '").append(rcsSql).append("' 2>&1; ");
+        }
+        qb.append("rm -rf ").append(SNAP_DIR).append("; echo ").append(Diagnostics.PROBE_MARK);
+        String[] qr = Diagnostics.suExecPublic(qb.toString(), 30);
         if (!Diagnostics.suRan(qr)) {
             sb.append("窗口: ").append(df.format(new Date(cutoff))).append(" ~ ")
                     .append(df.format(new Date(now))).append("\n");
@@ -184,29 +236,60 @@ final class SmsAudit {
             return result;
         }
         String qout = Diagnostics.suStdout(qr);
+        int rcsIdx = qout.indexOf(RCS_DB_MARK);
+        String smsPart = rcsIdx >= 0 ? qout.substring(0, rcsIdx) : qout;
+        String rcsPart = rcsIdx >= 0 ? qout.substring(rcsIdx + RCS_DB_MARK.length()) : "";
         String totalStr = "";
         String rowsOut = "";
-        int tIdx = qout.indexOf(TOTAL_MARK);
-        int rIdx = qout.indexOf(ROWS_MARK);
+        int tIdx = smsPart.indexOf(TOTAL_MARK);
+        int rIdx = smsPart.indexOf(ROWS_MARK);
         if (tIdx >= 0 && rIdx > tIdx) {
-            totalStr = qout.substring(tIdx + TOTAL_MARK.length(), rIdx).trim();
-            rowsOut = qout.substring(rIdx + ROWS_MARK.length());
+            totalStr = smsPart.substring(tIdx + TOTAL_MARK.length(), rIdx).trim();
+            rowsOut = smsPart.substring(rIdx + ROWS_MARK.length());
         } else {
-            rowsOut = qout;
+            rowsOut = smsPart;
         }
-        long totalCount = bestCount;
+        long totalSms24 = bestCount;
         try {
             String firstLine = totalStr.split("\n")[0].trim();
-            if (firstLine.matches("\\d+")) totalCount = Long.parseLong(firstLine);
+            if (firstLine.matches("\\d+")) totalSms24 = Long.parseLong(firstLine);
         } catch (Throwable ignored) { }
 
-        sb.append("范围: ").append(RANGE_LABEL).append("（最多比对 ").append(MAX_ROWS).append(" 条）\n");
+        long totalRcs24 = -1;
+        String rcsRowsOut = "";
+        boolean rcsOk = rcsDb != null;
+        if (rcsDb != null) {
+            int rt = rcsPart.indexOf(RCS_TOTAL_MARK);
+            int rr = rcsPart.indexOf(RCS_ROWS_MARK);
+            if (rt >= 0 && rr > rt) {
+                String rs = rcsPart.substring(rt + RCS_TOTAL_MARK.length(), rr).trim();
+                rcsRowsOut = rcsPart.substring(rr + RCS_ROWS_MARK.length());
+                try {
+                    String firstLine = rs.split("\n")[0].trim();
+                    if (firstLine.matches("\\d+")) totalRcs24 = Long.parseLong(firstLine);
+                } catch (Throwable ignored) { }
+            }
+            if (totalRcs24 < 0) rcsOk = false;
+        }
+
+        sb.append("范围: ").append(RANGE_LABEL).append("（最多比对 ").append(MAX_ROWS).append(" 条；普通短信 + RCS/5G 合并计）\n");
         sb.append("窗口: ").append(df.format(new Date(cutoff))).append(" ~ ")
                 .append(df.format(new Date(now)))
-                .append(" | ").append(WINDOW_LABEL).append("内收件 ").append(Math.max(0, totalCount)).append(" 条\n");
-        sb.append("库文件: ").append(chosen).append("（复制快照到私有缓存后只读查询，原库零改动）\n");
-        sb.append("说明: 这是模块之外的独立证据；若用户看到短信但这里显示 0 条，"
-                + "可能是 RCS/5G 消息、智能短信卡片，或不在普通短信库里。\n");
+                .append(" | ").append(WINDOW_LABEL).append("内收件：普通短信 ")
+                .append(Math.max(0, totalSms24)).append(" 条");
+        if (rcsDb == null) {
+            sb.append("；RCS/5G 未找到已适配的小米 Messages 库");
+        } else if (rcsOk) {
+            sb.append(" + RCS/5G ").append(Math.max(0, totalRcs24)).append(" 条");
+        } else {
+            sb.append("；RCS/5G 查询失败或表结构不匹配");
+        }
+        sb.append("\n");
+        sb.append("库文件: 普通短信 ").append(chosen).append("；RCS/5G ")
+                .append(rcsDb == null ? "（未找到）" : rcsDb)
+                .append("（复制快照到私有缓存后只读查询，原库零改动）\n");
+        sb.append("说明: 这是模块之外的独立证据；普通短信取 mmssms.db，"
+                + "RCS/5G 取小米短信应用 bugle.messages（type=2、box_type=1）。\n");
 
         List<JSONObject> events = DiagEvents.recent(ctx, 0);
         long eventsStart = 0;
@@ -217,29 +300,39 @@ final class SmsAudit {
         List<Long> localTimes = localTimes(ctx, 0);
         SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
 
-        int rows = 0, withEvent = 0, withoutEvent = 0, offlineOk = 0, failedRead = 0;
+        int withEvent = 0, withoutEvent = 0, offlineOk = 0, failedRead = 0;
         int inWindow = 0, olderFallback = 0, beforeCoverage = 0;
+        int smsShown = 0, rcsShown = 0;
+        boolean truncatedRows = false;
         StringBuilder lines = new StringBuilder();
         StringBuilder previews = new StringBuilder();
+        StringBuilder sqliteNotes = new StringBuilder();
         int previewBudget = 6;
 
-        for (String line : rowsOut.split("\n")) {
-            line = line.trim();
-            if (line.isEmpty()) continue;
-            String[] p = line.split("\\|", 4);
-            if (p.length < 4) {
-                // sqlite 的报错行（例如 no such column）原样保留一句，避免静默失败
-                if (line.contains("Error") || line.contains("error") || line.contains("no such")) {
-                    failedRead++;
-                    lines.append("（查询提示: ").append(clip(line, 140)).append("）\n");
-                }
-                continue;
+        List<Row> allRows = new ArrayList<>();
+        collectRows(rowsOut, false, allRows, sqliteNotes);
+        if (rcsOk) collectRows(rcsRowsOut, true, allRows, sqliteNotes);
+        java.util.Collections.sort(allRows, (a, b) -> Long.compare(b.time, a.time));
+        if (sqliteNotes.length() > 0) {
+            lines.append(sqliteNotes);
+            failedRead++;
+        }
+
+        int rows = 0;
+        for (int allIdx = 0; allIdx < allRows.size(); allIdx++) {
+            Row row = allRows.get(allIdx);
+            // 排序后：前 30 条无条件保留（至少回溯最近 30 条），其后只保留 24 小时内的。
+            if (allIdx >= MIN_RECENT && row.time < cutoff) continue;
+            if (rows >= MAX_ROWS) {
+                truncatedRows = true;
+                break;
             }
-            long smsTime = parseLong(p[0], 0);
-            String sender = fromHex(p[1]);
-            String body = fromHex(p[2]);
-            int len = (int) parseLong(p[3], body.length());
+            long smsTime = row.time;
+            String sender = row.sender;
+            String body = row.body;
+            int len = row.len;
             rows++;
+            if (row.rcs) rcsShown++; else smsShown++;
             if (smsTime >= cutoff) inWindow++; else olderFallback++;
 
             boolean feature = false;
@@ -302,6 +395,7 @@ final class SmsAudit {
             if (localHas) verdict += " · 本地记录=有";
 
             lines.append("[").append(sdf.format(new Date(smsTime))).append("] ")
+                    .append(row.rcs ? "来源=RCS/5G | " : "来源=普通短信 | ")
                     .append("发件人=").append(sender.isEmpty() ? "(空)" : sender)
                     .append(" | 特征词=").append(feature ? "是" : "否")
                     .append(" 离线解析=").append(codeCount).append("码")
@@ -319,13 +413,20 @@ final class SmsAudit {
         }
 
         sb.append("小计: 实际比对 ").append(rows).append(" 条（").append(WINDOW_LABEL).append("内 ")
-                .append(inWindow).append(" + 回溯更早 ").append(olderFallback).append("）")
+                .append(inWindow).append(" + 回溯更早 ").append(olderFallback)
+                .append("；普通短信 ").append(smsShown).append(" / RCS/5G ").append(rcsShown).append("）")
                 .append(" | 模块有事件 ").append(withEvent)
                 .append(" | 模块无事件 ").append(withoutEvent)
                 .append(" | 离线可识别 ").append(offlineOk).append(" 条\n");
-        if (totalCount > MAX_ROWS) {
-            sb.append("注意：").append(WINDOW_LABEL).append("内收件 ").append(totalCount)
+        long totalFor24 = totalSms24 + (rcsOk ? Math.max(0, totalRcs24) : 0);
+        if (totalFor24 > MAX_ROWS || truncatedRows) {
+            sb.append("注意：").append(WINDOW_LABEL).append("内/回溯范围内收件 ").append(totalFor24)
                     .append(" 条，超过显示上限，仅比对了最近 ").append(MAX_ROWS).append(" 条。\n");
+        }
+        if (rcsDb == null) {
+            sb.append("注意：RCS/5G 对账跳过——未找到已适配的小米 Messages bugle 库；普通短信对账不受影响。\n");
+        } else if (!rcsOk) {
+            sb.append("注意：RCS/5G 库存在但查询失败或表结构不匹配；普通短信对账不受影响。\n");
         }
         if (eventsStart > 0 && beforeCoverage > 0) {
             sb.append("注意：有 ").append(beforeCoverage)
@@ -337,13 +438,37 @@ final class SmsAudit {
         }
         if (failedRead > 0) sb.append("（查询过程中出现 ").append(failedRead).append(" 条 sqlite 提示）\n");
         if (rows == 0) {
-            sb.append("（比对范围内没有读到收件短信）\n");
+            sb.append("（比对范围内没有读到收件短信 / RCS）\n");
         } else {
             sb.append(lines);
             if (previews.length() > 0) sb.append("需关注短信的正文预览（用于判断规则/特征词）：\n").append(previews);
         }
         result.audit = sb.toString().trim();
         return result;
+    }
+
+    /** 把 hex 查询输出解析成短信/RCS 行；sqlite 报错行单独留提示，不静默吞掉。 */
+    private static void collectRows(String out, boolean rcs, List<Row> dst, StringBuilder notes) {
+        if (out == null) return;
+        for (String line : out.split("\n")) {
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            String[] p = line.split("\\|", 4);
+            if (p.length < 4) {
+                if (line.contains("Error") || line.contains("error") || line.contains("no such")) {
+                    notes.append("（").append(rcs ? "RCS" : "短信")
+                            .append("查询提示: ").append(clip(line, 140)).append("）\n");
+                }
+                continue;
+            }
+            Row r = new Row();
+            r.rcs = rcs;
+            r.time = parseLong(p[0], 0);
+            r.sender = fromHex(p[1]);
+            r.body = fromHex(p[2]);
+            r.len = (int) parseLong(p[3], r.body.length());
+            dst.add(r);
+        }
     }
 
     /** 有事件且确实解析/入库/去重过，说明模块识别到了这条短信。 */
