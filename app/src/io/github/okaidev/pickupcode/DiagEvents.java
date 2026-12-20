@@ -175,6 +175,20 @@ final class DiagEvents {
         return out;
     }
 
+    /** 诊断对账用：取某时间点之后的持久化事件（按原有顺序返回）。 */
+    static List<JSONObject> recent(Context ctx, long sinceMs) {
+        List<JSONObject> out = new ArrayList<>();
+        for (JSONObject o : load(ctx)) {
+            if (o.optLong("t", 0) >= sinceMs) out.add(o);
+        }
+        return out;
+    }
+
+    /** 供系统短信库对账复用同一套阶段中文名。 */
+    static String stageLabelOf(String stage) {
+        return stageLabel(stage);
+    }
+
     /** 诊断报告用：最近事件（取最近 max 条，按时间正序展示）。 */
     static String formatRecent(Context ctx, int max) {
         List<JSONObject> all = load(ctx);

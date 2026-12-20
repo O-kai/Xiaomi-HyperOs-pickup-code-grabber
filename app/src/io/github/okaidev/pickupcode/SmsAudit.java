@@ -1,0 +1,451 @@
+package io.github.okaidev.pickupcode;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.util.Log;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 系统短信库对账（模块之外的独立证据）。
+ *
+ * <p>为什么需要它：诊断事件只在短信进入 {@code TodoProvider} 之后才记录。
+ * 如果短信压根没到模块（Hook 未注入 / 未触发 / 转发失败），事件流是空的，
+ * 和「根本没有收到短信」看起来完全一样。这里用 root 只读查询系统短信库，
+ * 把「系统确实收到了什么」与「模块看到了什么」按时间放在一起对账。
+ *
+ * <p>隐私：只读、只在导出诊断时运行、最多比对最近 30 条收件短信；
+ * 不落盘、不修改系统库。导出的整份报告末尾仍会统一脱敏。
+ */
+final class SmsAudit {
+
+    private static final String TAG = "PICKUPDEBUG";
+    private static final long WINDOW_MS = 24L * 60 * 60 * 1000;
+    private static final int LIMIT = 30;
+    private static final long MATCH_WINDOW_MS = 120_000L;
+    private static final String TRACE_MARK = "__PICKUP_TRACE_BEGIN__";
+
+    /** K90 实测：/data/user/0 下的库有 1.5 万条，/data/user_de/0 是空库；两个都探测，取有数据/最新的那个。 */
+    private static final String[] DB_PATHS = {
+            "/data/user/0/com.android.providers.telephony/databases/mmssms.db",
+            "/data/user_de/0/com.android.providers.telephony/databases/mmssms.db",
+            "/data/data/com.android.providers.telephony/databases/mmssms.db"
+    };
+
+    private SmsAudit() {
+    }
+
+    static final class Result {
+        String audit = "";
+        String trace = "";
+    }
+
+    static Result run(Context ctx) {
+        Result result = new Result();
+        long now = System.currentTimeMillis();
+        long cutoff = now - WINDOW_MS;
+
+        // 一次 root 调用：探测所有候选库 + 准备/读取 Hook 轨迹文件（创建后 666，供 radio 进程追加）。
+        // 注意：suExecPublic 会把命令包进双引号并替换双引号，因此这里不能用 shell 变量
+        // （会被外层提前展开成空），也不能出现双引号；路径全部展开成字面量。
+        String probeSql = "'select count(*), coalesce(max(date),0) from sms where date >= "
+                + cutoff + " and type = 1'";
+        StringBuilder cb = new StringBuilder();
+        cb.append("export LD_LIBRARY_PATH=").append(RuntimePaths.LIBS).append("; ");
+        for (String db : DB_PATHS) {
+            cb.append("if [ -f ").append(db).append(" ]; then echo DBCAND ").append(db).append("; ")
+                    .append(RuntimePaths.SQLITE).append(" -readonly ").append(db).append(" ")
+                    .append(probeSql).append(" 2>/dev/null; fi; ");
+        }
+        cb.append("echo '").append(TRACE_MARK).append("'; ")
+                .append("mkdir -p ").append(RuntimePaths.SYNC_DIR).append(" 2>/dev/null; ")
+                .append("touch ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
+                .append("chmod 666 ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
+                .append("chcon u:object_r:radio_data_file:s0 ")
+                .append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
+                .append("tail -n 80 ").append(RuntimePaths.HOOK_TRACE_FILE).append(" 2>/dev/null; ")
+                .append("echo ").append(Diagnostics.PROBE_MARK);
+        String cmd = cb.toString();
+
+        String[] probe = Diagnostics.suExecPublic(cmd, 20);
+        if (!Diagnostics.suRan(probe)) {
+            result.audit = "（root 命令不可用，无法读取系统短信库：" + clip(Diagnostics.suErr(probe), 140) + "）";
+            result.trace = formatTrace("", now);
+            return result;
+        }
+
+        String out = Diagnostics.suStdout(probe);
+        String dbPart = out;
+        String traceRaw = "";
+        int mark = out.indexOf(TRACE_MARK);
+        if (mark >= 0) {
+            dbPart = out.substring(0, mark);
+            traceRaw = out.substring(mark + TRACE_MARK.length());
+        }
+        result.trace = formatTrace(traceRaw, now);
+
+        String chosen = null;
+        long bestCount = -1;
+        long bestMax = -1;
+        boolean sawDb = false;
+        String curDb = null;
+        for (String line : dbPart.split("\n")) {
+            line = line.trim();
+            if (line.startsWith("DBCAND ")) {
+                curDb = line.substring(7).trim();
+                sawDb = true;
+                continue;
+            }
+            if (curDb == null || line.isEmpty()) continue;
+            String[] r = line.split("\\|", 2);
+            long cnt = parseLong(r[0], 0);
+            long mx = r.length > 1 ? parseLong(r[1], 0) : 0;
+            if (chosen == null || cnt > bestCount || (cnt == bestCount && mx > bestMax)) {
+                chosen = curDb;
+                bestCount = cnt;
+                bestMax = mx;
+            }
+            curDb = null;
+        }
+
+        if (chosen == null || chosen.isEmpty()) {
+            result.audit = sawDb
+                    ? "找到系统短信库，但查询失败（可能该 ROM 的表结构/列名不同，详见 logcat）。"
+                    : "未找到可读的系统短信库（已尝试：/data/user/0、/data/user_de/0 下的 "
+                            + "com.android.providers.telephony/databases/mmssms.db）。\n"
+                            + "这不等于没有收到短信：也可能本机把短信放在别的数据库。";
+            return result;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
+        sb.append("窗口: ").append(df.format(new Date(cutoff))).append(" ~ ")
+                .append(df.format(new Date(now)))
+                .append(" | 系统收件短信 ").append(Math.max(0, bestCount)).append(" 条")
+                .append(" | 比对最近 ").append(LIMIT).append(" 条\n");
+        sb.append("库文件: ").append(chosen).append("（只读打开，不复制、不修改）\n");
+        sb.append("说明: 这是模块之外的独立证据；若用户看到短信但这里显示 0 条，"
+                + "可能是 RCS/5G 消息、智能短信卡片，或不在普通短信库里。\n");
+
+        if (bestCount <= 0) {
+            sb.append("（最近 24 小时没有读到收件短信）\n");
+            result.audit = sb.toString().trim();
+            return result;
+        }
+
+        String sql = "select date, hex(address), hex(body), length(body) from sms "
+                + "where date >= " + cutoff + " and type = 1 order by date desc limit " + LIMIT;
+        String qcmd = "LD_LIBRARY_PATH=" + RuntimePaths.LIBS + " " + RuntimePaths.SQLITE
+                + " -readonly " + chosen + " '" + sql + "' 2>&1; echo " + Diagnostics.PROBE_MARK;
+        String[] qr = Diagnostics.suExecPublic(qcmd, 20);
+        if (!Diagnostics.suRan(qr)) {
+            sb.append("查询系统短信库失败: ").append(clip(Diagnostics.suErr(qr), 140)).append("\n");
+            result.audit = sb.toString().trim();
+            return result;
+        }
+        String rowsOut = Diagnostics.suStdout(qr);
+
+        List<JSONObject> events = DiagEvents.recent(ctx, cutoff - MATCH_WINDOW_MS);
+        List<Long> localTimes = localTimes(ctx, cutoff - MATCH_WINDOW_MS);
+        SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
+
+        int rows = 0, withEvent = 0, withoutEvent = 0, offlineOk = 0, failedRead = 0;
+        StringBuilder lines = new StringBuilder();
+        StringBuilder previews = new StringBuilder();
+        int previewBudget = 6;
+
+        for (String line : rowsOut.split("\n")) {
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            String[] p = line.split("\\|", 4);
+            if (p.length < 4) {
+                // sqlite 的报错行（例如 no such column）原样保留一句，避免静默失败
+                if (line.contains("Error") || line.contains("error") || line.contains("no such")) {
+                    failedRead++;
+                    lines.append("（查询提示: ").append(clip(line, 140)).append("）\n");
+                }
+                continue;
+            }
+            long smsTime = parseLong(p[0], 0);
+            String sender = fromHex(p[1]);
+            String body = fromHex(p[2]);
+            int len = (int) parseLong(p[3], body.length());
+            rows++;
+
+            boolean feature = false;
+            List<String> codes = null;
+            boolean black = false;
+            try {
+                feature = PickupExtractor.hasFeatureWords(sender, body);
+            } catch (Throwable ignored) { }
+            try {
+                codes = PickupExtractor.extract(sender, body);
+            } catch (Throwable t) {
+                codes = null;
+            }
+            try {
+                black = TodoWriter.isBlacklisted(ctx, body);
+            } catch (Throwable ignored) { }
+            int codeCount = codes == null ? 0 : codes.size();
+            if (codeCount > 0) offlineOk++;
+
+            JSONObject ev = findEvent(events, smsTime, sender);
+            boolean localHas = hasTime(localTimes, smsTime);
+            boolean handled = ev != null && isRecognized(ev);
+            if (ev != null) withEvent++; else withoutEvent++;
+
+            String verdict;
+            String eventLabel;
+            if (ev != null) {
+                String kind = ev.optString("kind", "短信");
+                String stage = ev.optString("stage", "");
+                if (stage.isEmpty()) stage = ev.optString("outcome", "");
+                eventLabel = kind + "·" + DiagEvents.stageLabelOf(stage);
+                if ("not_pickup".equals(stage)) {
+                    verdict = "被特征词拦截" + (codeCount > 0 ? "（离线可解析 " + codeCount + " 码）" : "");
+                } else if ("no_code".equals(stage)) {
+                    verdict = "规则未提取到取件码";
+                } else if ("blacklisted".equals(stage)) {
+                    verdict = "命中黑名单";
+                } else if (handled) {
+                    verdict = "已识别";
+                } else {
+                    verdict = "未识别（" + DiagEvents.stageLabelOf(stage) + "）";
+                }
+            } else {
+                eventLabel = "无";
+                if (localHas) {
+                    verdict = "已入库（事件记录可能已轮转）";
+                } else if (codeCount > 0) {
+                    verdict = "未进模块链路（离线可识别 " + codeCount + " 码）";
+                } else if (feature) {
+                    verdict = "未进模块链路（特征词命中，离线无码）";
+                } else {
+                    verdict = "未进模块（离线看非取件）";
+                }
+            }
+            if (localHas) verdict += " · 本地记录=有";
+
+            lines.append("[").append(sdf.format(new Date(smsTime))).append("] ")
+                    .append("发件人=").append(sender.isEmpty() ? "(空)" : sender)
+                    .append(" | 特征词=").append(feature ? "是" : "否")
+                    .append(" 离线解析=").append(codeCount).append("码")
+                    .append(" 黑名单=").append(black ? "是" : "否")
+                    .append(" 事件=").append(eventLabel)
+                    .append(" → ").append(verdict).append("\n");
+
+            boolean wantPreview = (ev == null && (feature || codeCount > 0))
+                    || (ev != null && !handled);
+            if (wantPreview && previewBudget > 0) {
+                previewBudget--;
+                previews.append("  [").append(sdf.format(new Date(smsTime))).append("] 正文预览: ")
+                        .append(DiagEvents.snippet(body, 120)).append("\n");
+            }
+        }
+
+        sb.append("小计: 系统短信 ").append(rows).append(" 条 | 模块有事件 ").append(withEvent)
+                .append(" | 模块无事件 ").append(withoutEvent)
+                .append(" | 离线可识别 ").append(offlineOk).append(" 条\n");
+        if (failedRead > 0) sb.append("（查询过程中出现 ").append(failedRead).append(" 条 sqlite 提示）\n");
+        if (rows == 0) {
+            sb.append("（最近 24 小时没有读到可解析的收件短信）\n");
+        } else {
+            sb.append(lines);
+            if (previews.length() > 0) sb.append("需关注短信的正文预览（用于判断规则/特征词）：\n").append(previews);
+        }
+        result.audit = sb.toString().trim();
+        return result;
+    }
+
+    /** 有事件且确实解析/入库/去重过，说明模块识别到了这条短信。 */
+    private static boolean isRecognized(JSONObject ev) {
+        String stage = ev.optString("stage", "");
+        if (stage.isEmpty()) stage = ev.optString("outcome", "");
+        if ("not_pickup".equals(stage) || "no_code".equals(stage) || "blacklisted".equals(stage)
+                || "empty_body".equals(stage) || "body_too_long".equals(stage)) {
+            return false;
+        }
+        return ev.optInt("parsed", 0) > 0
+                || ev.optInt("codeCount", 0) > 0
+                || ev.optInt("written", 0) > 0
+                || ev.optInt("localNew", 0) > 0
+                || "written".equals(stage) || "local_only".equals(stage)
+                || "partial".equals(stage) || "dedup".equals(stage)
+                || "completed_replay".equals(stage);
+    }
+
+    /** 时间窗口内优先匹配短信事件（发件人一致），其次短信事件，再次通知事件。 */
+    private static JSONObject findEvent(List<JSONObject> events, long smsTime, String sender) {
+        JSONObject bestSms = null;
+        JSONObject bestNoti = null;
+        long bestSmsDt = Long.MAX_VALUE;
+        long bestNotiDt = Long.MAX_VALUE;
+        String ns = normSender(sender);
+        for (JSONObject o : events) {
+            long t = o.optLong("t", 0);
+            long dt = Math.abs(t - smsTime);
+            if (dt > MATCH_WINDOW_MS) continue;
+            String kind = o.optString("kind", "短信");
+            if ("通知".equals(kind)) {
+                if (dt < bestNotiDt) { bestNotiDt = dt; bestNoti = o; }
+                continue;
+            }
+            if (!"短信".equals(kind)) continue;
+            String es = normSender(o.optString("sender", ""));
+            boolean same = !ns.isEmpty() && ns.equals(es);
+            // 发件人一致的优先；发件人不同的只在时间几乎完全重合时兜底
+            if (same && (bestSms == null || dt < bestSmsDt)) {
+                bestSms = o;
+                bestSmsDt = dt;
+            } else if (bestSms == null && dt <= 5_000L) {
+                bestSms = o;
+                bestSmsDt = dt;
+            }
+        }
+        return bestSms != null ? bestSms : bestNoti;
+    }
+
+    private static String normSender(String s) {
+        if (s == null) return "";
+        String x = s.replaceAll("[\\s\\-]", "");
+        if (x.startsWith("+86")) x = x.substring(3);
+        else if (x.startsWith("86") && x.length() > 11) x = x.substring(2);
+        return x;
+    }
+
+    private static boolean hasTime(List<Long> times, long target) {
+        for (long t : times) {
+            if (Math.abs(t - target) <= MATCH_WINDOW_MS) return true;
+        }
+        return false;
+    }
+
+    /** 本地取件库里的接收时间（只读，最多 500 条）；失败返回空表，不影响主报告。 */
+    private static List<Long> localTimes(Context ctx, long since) {
+        List<Long> out = new ArrayList<>();
+        if (ctx == null) return out;
+        SQLiteDatabase db = null;
+        Cursor c = null;
+        try {
+            File f = ctx.getDatabasePath("pickup_records.db");
+            if (!f.exists()) return out;
+            db = SQLiteDatabase.openDatabase(f.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+            c = db.rawQuery(
+                    "select received_at from pickup_records where received_at >= ? "
+                            + "order by received_at desc limit 500",
+                    new String[]{Long.toString(since)});
+            while (c.moveToNext()) out.add(c.getLong(0));
+        } catch (Throwable t) {
+            Log.w(TAG, "local record audit read failed: " + t);
+        } finally {
+            try { if (c != null) c.close(); } catch (Throwable ignored) { }
+            try { if (db != null) db.close(); } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    /** 解析 Hook 侧轨迹文件（ts|type|a|b）。 */
+    private static String formatTrace(String raw, long now) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("轨迹文件: ").append(RuntimePaths.HOOK_TRACE_FILE)
+                .append("（Hook 进程追加，最多约 32KB；只记长度/哈希，不记正文）\n");
+        Map<String, String> hooks = new LinkedHashMap<>();
+        List<String> events = new ArrayList<>();
+        SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
+        int parsed = 0;
+        if (raw != null) {
+            for (String line : raw.split("\n")) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                String[] p = line.split("\\|", 4);
+                if (p.length < 4) continue;
+                long ts = parseLong(p[0], 0);
+                if (ts <= 0) continue;
+                parsed++;
+                String type = p[1], a = p[2], b = p[3];
+                if ("hook".equals(type)) {
+                    hooks.put(a, "[" + sdf.format(new Date(ts)) + "] " + a + " " + b);
+                } else {
+                    String label;
+                    if ("sms".equals(type)) label = "短信到达 Hook";
+                    else if ("dispatch".equals(type)) {
+                        if ("ok".equals(a)) label = "转发 Provider 成功（" + b + "）";
+                        else if ("denied".equals(a)) label = "转发被拒（" + b + "）";
+                        else label = "转发失败（" + b + "）";
+                    } else label = type + " " + a + " " + b;
+                    events.add("[" + sdf.format(new Date(ts)) + "] " + label);
+                }
+            }
+        }
+        if (parsed == 0) {
+            sb.append("（暂无轨迹：需要先导出一次报告以准备文件；或本机 SELinux 不允许 Hook 进程写入）\n");
+            return sb.toString().trim();
+        }
+        if (hooks.isEmpty()) {
+            sb.append("Hook 安装心跳: （暂无——可能相关进程还没重启，或 Hook 未注入）\n");
+        } else {
+            sb.append("Hook 安装心跳:\n");
+            int skip = Math.max(0, hooks.size() - 6);
+            int i = 0;
+            for (String h : hooks.values()) {
+                if (i++ < skip) continue;
+                sb.append("  ").append(h).append("\n");
+            }
+        }
+        if (events.isEmpty()) {
+            sb.append("短信/转发轨迹: （暂无——自上次准备文件后还没有短信到达 Hook）\n");
+        } else {
+            sb.append("短信/转发轨迹（最近 ").append(Math.min(12, events.size())).append(" 条）:\n");
+            int start = Math.max(0, events.size() - 12);
+            for (int i = start; i < events.size(); i++) {
+                sb.append("  ").append(events.get(i)).append("\n");
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private static byte[] unhex(String s) {
+        if (s == null) return new byte[0];
+        int n = s.length() / 2;
+        byte[] out = new byte[n];
+        for (int i = 0; i < n; i++) {
+            int hi = Character.digit(s.charAt(i * 2), 16);
+            int lo = Character.digit(s.charAt(i * 2 + 1), 16);
+            if (hi < 0 || lo < 0) return new byte[0];
+            out[i] = (byte) ((hi << 4) | lo);
+        }
+        return out;
+    }
+
+    private static String fromHex(String s) {
+        try {
+            return new String(unhex(s), "UTF-8");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static long parseLong(String s, long def) {
+        try {
+            return Long.parseLong(s.trim());
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    private static String clip(String s, int max) {
+        if (s == null) return "";
+        s = s.replaceAll("\\s+", " ").trim();
+        return s.length() <= max ? s : s.substring(0, max) + "…";
+    }
+}

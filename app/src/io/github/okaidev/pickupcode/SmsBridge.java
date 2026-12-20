@@ -309,6 +309,8 @@ public class SmsBridge {
         // 日志（PICKUPDEBUG 双通道）：只记录长度，不打印短信正文，避免诊断报告泄露地址/姓名。
         ModuleLog.log("SMS: parts=" + part.parts
                 + " | len=" + body.length());
+        // 跨进程诊断轨迹：证明这条短信确实到了 Hook（只记长度与发件人哈希）。
+        HookTrace.note("sms", "len=" + body.length(), "senderHash=" + sender.hashCode());
 
         // 转发给模块自身进程：提取 → 去重 → 写待办 → 通知
         // 4.0 Stage 0：只保留 ContentResolver.call 主通道。
@@ -317,6 +319,7 @@ public class SmsBridge {
         android.content.Context ctx = obtainContext();
         if (ctx == null) {
             ModuleLog.log("EVENT dispatch skipped: no app context");
+            HookTrace.note("dispatch", "fail", "no_context");
             return;
         }
         try {
@@ -329,6 +332,7 @@ public class SmsBridge {
                     "onSms", null, extras);
             int rc = result == null ? 0 : result.getInt("rc", 0);
             ModuleLog.log("EVENT dispatched (provider), rc=" + rc + " accepted=" + (rc == 0));
+            HookTrace.note("dispatch", rc == 0 ? "ok" : "denied", "rc=" + rc);
             if (rc == -3) {
                 // 正常情况下不应出现：说明调用方 UID 白名单与当前 ROM 不匹配。
                 // 只记录，不降级到广播（广播入口已移除）。
@@ -337,6 +341,7 @@ public class SmsBridge {
             return;
         } catch (Throwable t) {
             ModuleLog.log("EVENT provider dispatch err: " + t);
+            HookTrace.note("dispatch", "fail", t.getClass().getSimpleName());
         }
 
         // v2.7.0：模块 App 转发失败（被 ColorOS 冻结 / 进程不可唤醒）→ 本进程内 su 直写兜底

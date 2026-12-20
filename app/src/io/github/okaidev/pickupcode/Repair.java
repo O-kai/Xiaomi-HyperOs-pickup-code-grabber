@@ -277,6 +277,7 @@ public class Repair {
         for (String f : RuntimePaths.CONFIG_FILES) {
             sb.append("rm -f ").append(f).append("; ");
         }
+        sb.append("rm -f ").append(RuntimePaths.HOOK_TRACE_FILE).append("; ");
         sb.append("rmdir ").append(RuntimePaths.SYNC_DIR).append(" 2>/dev/null; ");
         sb.append("ls ").append(RuntimePaths.SYNC_DIR).append(" 2>&1 | head -5; ");
         sb.append("echo PURGE_DONE");

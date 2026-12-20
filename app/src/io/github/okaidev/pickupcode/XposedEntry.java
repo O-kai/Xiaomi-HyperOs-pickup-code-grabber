@@ -9,6 +9,8 @@ public final class XposedEntry extends XposedModule {
     private final java.util.Map<ClassLoader, Set<String>> installed = new java.util.IdentityHashMap<>();
     private String processName;
     private boolean systemServer;
+    private static int hookAttempts;
+    private static int hookOk;
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         processName = param.getProcessName();
@@ -30,6 +32,8 @@ public final class XposedEntry extends XposedModule {
         ClassLoader loader = param.getClassLoader();
         if (!isTarget(pkg) || !installed.computeIfAbsent(loader, ignored -> new java.util.HashSet<>()).add(pkg)) return;
         ModuleLog.log("onPackageReady: pkg=" + pkg + " process=" + processName);
+        hookAttempts = 0;
+        hookOk = 0;
         if (LauncherProbe.supports(pkg)) LauncherProbe.install(param.getApplicationInfo().dataDir, pkg);
         else if (RearHostHook.HOST.equals(pkg)) RearHostHook.install(loader);
         else if (AppParcelData.supports(pkg)) AppParcelHook.install(pkg, loader);
@@ -38,6 +42,15 @@ public final class XposedEntry extends XposedModule {
         else if (Honor.PKG_MMS.equals(pkg)) hookHonorMms(loader);
         else if (NotesBackend.PKG_XIAOMI.equals(pkg)) XiaomiTodoSortHook.install(loader);
         else if ("com.android.mms".equals(pkg) || Flyme.isMmsApp(pkg)) hookMmsApp(loader);
+        boolean smsPkg = "com.android.providers.telephony".equals(pkg)
+                || "com.android.phone".equals(pkg) || Flyme.isPhone(pkg)
+                || "com.android.mms".equals(pkg) || Flyme.isMmsApp(pkg)
+                || Honor.PKG_MMS.equals(pkg);
+        if (smsPkg) {
+            // 轻量心跳：只写一行到轨迹文件；写不进去时静默跳过，不影响 Hook。
+            HookTrace.note("hook", pkg, "ok=" + hookOk + "/" + hookAttempts
+                    + " proc=" + processName);
+        }
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
@@ -46,6 +59,7 @@ public final class XposedEntry extends XposedModule {
         hookTelephony(loader);
         NotiHook.install(loader);
         ColorOsProviderWake.install(loader);
+        HookTrace.note("hook", "system_server", "telephony+noti installed proc=" + processName);
     }
 
     private static boolean isTarget(String pkg) {
@@ -57,10 +71,12 @@ public final class XposedEntry extends XposedModule {
 
     private static int observe(ClassLoader loader, String cls, String method, boolean before,
                                HookRuntime.Observer observer) {
+        hookAttempts++;
         try {
             int count = HookRuntime.hookAllMethods(Reflect.findClass(cls, loader), method,
                     before ? HookRuntime.before(observer) : HookRuntime.after(observer));
             ModuleLog.log("SMS hook " + cls + "#" + method + " count=" + count);
+            if (count > 0) hookOk++;
             return count;
         } catch (Throwable t) {
             ModuleLog.log("SMS hook unavailable " + cls + "#" + method + ": " + t.getClass().getSimpleName());

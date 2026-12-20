@@ -66,6 +66,12 @@ public final class RuntimePaths {
     public static final String USER_RULES_FILE = SYNC_DIR + "/user_rules.json";
 
     /**
+     * Hook 侧诊断轨迹（导出诊断时由 App 用 root 准备为 666 + radio_data_file，
+     * 短信 Hook 进程追加，仅用于「短信到了 Hook 但没到 App」这类定位）。
+     */
+    public static final String HOOK_TRACE_FILE = SYNC_DIR + "/hook_trace.log";
+
+    /**
      * 需要「让 system_server 读得到」的全部配置文件。
      *
      * <p>App 用 root 写进 {@link #SYNC_DIR} 的文件，SELinux 标签默认是

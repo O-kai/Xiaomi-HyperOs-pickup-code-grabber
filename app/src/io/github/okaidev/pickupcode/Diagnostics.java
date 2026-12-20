@@ -1245,12 +1245,45 @@ public class Diagnostics {
         }
         sb.append("\n");
 
+        // 系统短信库对账（独立地面真相）：回答「系统确实收到了，但模块完全没识别」。
+        SmsAudit.Result auditRes = null;
+        try {
+            auditRes = SmsAudit.run(ctx);
+        } catch (Throwable t) {
+            Log.w(TAG, "SmsAudit failed: " + t);
+        }
+        sb.append("---- 系统短信库对账（最近 24 小时，只读）----\n");
+        if (auditRes == null) {
+            sb.append("（对账执行异常，详见 logcat）\n");
+        } else {
+            sb.append(auditRes.audit).append("\n");
+        }
+        sb.append("\n");
+
         sb.append("---- 最近处理事件（持久化，重启/日志滚动不丢）----\n");
         try {
             sb.append(DiagEvents.formatRecent(ctx, 12)).append("\n\n");
         } catch (Throwable t) {
             sb.append("读取持久化事件失败: ").append(t).append("\n\n");
         }
+
+        sb.append("---- Hook 侧轨迹与心跳（文件，只读）----\n");
+        try {
+            sb.append(auditRes == null ? "（轨迹读取未执行）" : auditRes.trace).append("\n\n");
+        } catch (Throwable t) {
+            sb.append("读取 Hook 轨迹失败: ").append(t).append("\n\n");
+        }
+
+        sb.append("---- 短信链路校准（自发短信）----\n");
+        sb.append("想验证「系统收到 → Hook → 模块」整段是否通，可以做一次可控复现：\n");
+        sb.append("1. 本报告生成时已尝试准备好 Hook 轨迹文件；请用另一台手机给本机发一条【普通短信】"
+                + "（不要用 RCS/5G 消息），正文里带一个按当前规则格式编写的取件码"
+                + "（报告导出时会自动脱敏，不必担心明文）。\n");
+        sb.append("2. 收到后 1 分钟内再导出一次报告，对照上面的「系统短信库对账」：\n");
+        sb.append("   · 库里有这条 + 模块事件有 → 链路正常；\n");
+        sb.append("   · 库里有这条 + 模块事件无 → 再看「Hook 侧轨迹」：有「短信到达 Hook」说明转发失败，"
+                + "完全没有则说明 Hook 未注入/未触发；\n");
+        sb.append("   · 库里也没有 → 大概率不是普通短信（RCS/5G、通知或 App 内推送），换个通道查。\n\n");
 
         sb.append("---- 最近一次写库结果 ----\n");
         String lastWrite = "";
