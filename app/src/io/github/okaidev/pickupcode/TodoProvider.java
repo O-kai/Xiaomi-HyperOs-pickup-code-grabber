@@ -272,7 +272,7 @@ public class TodoProvider extends ContentProvider {
             // 不再读进程级的 lastWriteDiag / lastDedupHits——
             // 两条短信并发时那份全局状态会被后一条覆盖，导致误报/漏报。
             TodoWriter.HandleResult outcome = TodoWriter.handleDetailed(ctx, sender, body,
-                    local == null ? java.util.Collections.emptyList() : local.completedReplays);
+                    local == null ? java.util.Collections.emptyList() : local.completedReplays, ts);
             java.util.List<String> wrote = outcome.written;
             boolean localNew = local != null && local.hasNew();
             boolean notified = false;

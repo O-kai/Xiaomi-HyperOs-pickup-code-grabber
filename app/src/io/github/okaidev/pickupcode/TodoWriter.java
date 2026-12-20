@@ -116,6 +116,17 @@ public class TodoWriter {
     }
 
     static HandleResult handleDetailed(Context ctx, String sender, String body, List<String> completedReplays) {
+        return handleDetailed(ctx, sender, body, completedReplays, 0L);
+    }
+
+    /**
+     * 带事件原始时间的入口：短信传短信时间，通知/测试传当前时间（或 0）。
+     *
+     * <p>待办模板里的 {time} 与去重日期都按这个时间算，和本地库 receivedAt 保持同一口径；
+     * 事件时间不会晚于当前时间。用显式参数一路传，不存进程级静态字段，避免并发串时间。
+     */
+    static HandleResult handleDetailed(Context ctx, String sender, String body,
+                                       List<String> completedReplays, long eventTime) {
         // v3.0.0：记录发送方，供用户规则的 senderContains 过滤使用
         // v3.0.0：发送方以显式参数一路传递到提取引擎（避免并发串号）
         // 黑名单预检（12306/银行/广告等）
@@ -145,7 +156,8 @@ public class TodoWriter {
             return new HandleResult(codes, 0, 0, 0, "no_code", "");
         }
 
-        return handleParsedDetailed(ctx, codes, resolveSource(sender, body), extractPlace(sender, body));
+        return handleParsedDetailed(ctx, codes, resolveSource(sender, body),
+                extractPlace(sender, body), eventTime);
     }
 
     /** Structured app data already contains a code and place; do not reparse it as SMS. */
@@ -155,12 +167,14 @@ public class TodoWriter {
             return new HandleResult(new ArrayList<>(), 0, 0, 0, "blacklisted", "");
         }
         return handleParsedDetailed(ctx, java.util.Collections.singletonList(event.code),
-                AppParcelData.label(pkg), event.place);
+                AppParcelData.label(pkg), event.place, 0L);
     }
 
     private static HandleResult handleParsedDetailed(Context ctx, List<String> codes,
-                                                     String source, String place) {
-        String time = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date());
+                                                     String source, String place,
+                                                     long eventTime) {
+        long at = RecordText.effectiveTime(eventTime, System.currentTimeMillis());
+        String time = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date(at));
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         // v4.0.3 第二轮：写入目标 = 系统待办 + 软件内部记录。
         // 这里拿到的是「要写的待办库」列表；空 = 用户把系统待办全关了，

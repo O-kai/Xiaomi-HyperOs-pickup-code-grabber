@@ -721,8 +721,9 @@ public class UserRulesActivity extends Activity {
                     for (UserRules.Rule r : imported) {
                         UserRules.VerifyResult vr = UserRules.verify(r);
                         if (vr.ok) ok.add(r);
-                        else bad.append("· 「").append(UserRules.safeName(r)).append("」：")
-                                .append(vr.message.split("\n")[0]).append("\n");
+                        else bad.append("【").append(UserRules.safeName(r)).append("】\n")
+                                .append(vr.message == null ? "" : vr.message.trim())
+                                .append("\n\n");
                     }
                     if (!ok.isEmpty()) {
                         for (UserRules.Rule r : ok) rules.add(r);
@@ -737,9 +738,14 @@ public class UserRulesActivity extends Activity {
                                 + (err == null ? " ✓" : "（部分保存失败：" + err + "）"), Toast.LENGTH_LONG).show();
                     }
                     if (bad.length() > 0) {
+                        // 每条规则的完整失败原因都展示出来（样本序号、期望值、实际值）；
+                        // 内容较长时放进可滚动区域，避免只看到第一行或被屏幕裁掉。
+                        TextView detail = UiKit.text(this, bad.toString().trim(), 13f, UiKit.INK2);
+                        detail.setLineSpacing(dp(4), 1.0f);
+                        detail.setTextIsSelectable(true);
+                        int pct = bad.length() > 420 ? 60 : 0;
                         UiKit.dialog(this, P, R.drawable.ic_alert, "部分规则未通过自测",
-                                "以下规则被拒绝导入：\n\n" + bad
-                                        + "\n原因通常是分享文本不完整或对方规则本身有问题。", null,
+                                "以下规则被拒绝导入，完整原因如下：", detail, pct,
                                 UiKit.primary("知道了", null));
                     }
                 }),

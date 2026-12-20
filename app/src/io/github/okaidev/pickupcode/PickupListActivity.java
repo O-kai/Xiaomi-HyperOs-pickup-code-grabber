@@ -581,9 +581,7 @@ public class PickupListActivity extends Activity {
         top.addView(state, stp);
         col.addView(top);
 
-        String meta = (empty(record.source) ? "—" : record.source)
-                + " · " + (empty(record.place) ? "—" : record.place)
-                + " · " + format(record.receivedAt);
+        String meta = RecordText.metaLine(record.source, record.place, format(record.receivedAt));
         TextView metaView = UiKit.text(this, meta, 12, UiKit.INK3);
         metaView.setPadding(0, dp(4), 0, dp(10));
         col.addView(metaView);
