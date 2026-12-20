@@ -247,8 +247,8 @@ public class FeatureTest {
         check("同一 hook 纪元内不提示",
                 !RebootNotice.shouldNotify(RebootNotice.HOOK_EPOCH_CODE), "");
 
-        // 当前 441 合入 PR #21 改了系统进程/目标 App Hook，断言明确值——改错了这里会炸
-        check("当前 441 跨 hook 纪元（NEEDS_REBOOT=true）",
+        // 当前 4.5.0(450) 含 PR #21 系统进程/目标 App Hook 改动，断言明确值——改错了这里会炸
+        check("当前 4.5.0(450) 跨 hook 纪元（NEEDS_REBOOT=true）",
                 RebootNotice.NEEDS_REBOOT, "PR #21：API 102、菜鸟/拼多多、背屏等 Hook");
     }
 }

@@ -14,8 +14,8 @@
 ```java
 // app/src/io/github/okaidev/pickupcode/RebootNotice.java
 /** 最近一次改了系统进程/目标 App Hook 的版本码（hook 纪元）。
- *  4.4.0(440)：Flyme 抓取 + 通知钩子自检；441：PR #21（API 102、菜鸟/拼多多、背屏等） */
-public static final int HOOK_EPOCH_CODE = 441;
+ *  4.4.0(440)：Flyme 抓取 + 通知钩子自检；4.5.0(450)：PR #21（API 102、菜鸟/拼多多、背屏等） */
+public static final int HOOK_EPOCH_CODE = 450;
 ```
 
 判定函数：
@@ -27,9 +27,8 @@ public static boolean shouldNotify(int seenCode) {
 }
 ```
 
-例：`4.4.0(440) → 4.4.0.dev(441)` 合入 PR #21 后新增了 API 102 入口与目标 App Hook，
-纪元置 441，`shouldNotify(440)` = true → 装完提示重启；同纪元内（seenCode ≥ 441）升级不提示。
-发版结算为 `4.5.0(450)` 时把 `HOOK_EPOCH_CODE` 改为 `450`。
+例：`4.4.0(440) → 4.5.0(450)` 合入 PR #21 后新增了 API 102 入口与目标 App Hook，
+纪元置 450，`shouldNotify(440)` = true → 装完提示重启；同纪元内（seenCode ≥ 450）升级不提示。
 
 `NEEDS_REBOOT` 仍保留，但改为推导值 `HOOK_EPOCH_CODE == ReleaseNotes.CURRENT_CODE`
 （表示「本版就是改了 hook 的那一版」），不再手写 true/false。
@@ -66,8 +65,8 @@ git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/Xpo
 - **没输出** → 没改 → `HOOK_EPOCH_CODE` 保持不变（同纪元内的补丁版不弹重启提示）
 
 > 4.4.0(440) 改了 system_server 侧的通知自检与 Flyme 抓取 → 纪元 440；
-> 441 合入 PR #21（API 102、菜鸟/拼多多、背屏宿主等 Hook）→ 纪元置 441；
-> 发版结算为 4.5.0(450) 时改为 450，保证从 4.4.0 及更早版本升上来的用户收到提示。
+> 4.5.0(450) 合入 PR #21（API 102、菜鸟/拼多多、背屏宿主等 Hook）→ 纪元置 450，
+> 保证从 4.4.0 及更早版本升上来的用户收到提示。
 > 判断只看「这段代码在不在 system_server / 目标 App 里跑」，不看「这版主要是 UI 还是功能」。
 
 体检里的「通知钩子」那一项会顺带做同一件事的运行时判定：包是这次开机之后装的，
@@ -80,7 +79,7 @@ git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/Xpo
 |---|---|---|
 | 首次安装 / seenCode=0 | **提示** | LSPosed 要重启才注入 |
 | 升级，跨过 hook 纪元（seenCode < HOOK_EPOCH_CODE） | **提示**，点叉后仍会提醒直到重启 | 不重启功能不生效 |
-| 升级，同一 hook 纪元内（seenCode ≥ HOOK_EPOCH_CODE） | 不提示 | 同纪元内补丁/重装（如 441 同版重装） |
+| 升级，同一 hook 纪元内（seenCode ≥ HOOK_EPOCH_CODE） | 不提示 | 同纪元内补丁/重装（如 450 同版重装） |
 | 已重启过（开机晚于安装） | 不提示，并清掉 dismissed | 已经生效了 |
 
 ## 四、校验步骤（每次发版必做）
@@ -97,7 +96,7 @@ bash tools/run_all_tests.sh
 
 `FeatureTest.rebootNoticeTests()` 会断言当前行为：`shouldNotify(0)` 与
 `shouldNotify(HOOK_EPOCH_CODE - 1)` 为 true、`shouldNotify(HOOK_EPOCH_CODE)` 为 false、
-当前 `NEEDS_REBOOT` 为 true（441 合入 PR #21 改了 Hook）。
+当前 `NEEDS_REBOOT` 为 true（4.5.0(450) 含 PR #21 的 Hook 改动）。
 以后哪版改了 hook、把 `HOOK_EPOCH_CODE` 抬到本版 versionCode 时，测试会随常量联动并提醒更新期望。
 
 ### 3. 真机验证

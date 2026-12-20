@@ -30,22 +30,22 @@ package io.github.okaidev.pickupcode;
 final class ReleaseNotes {
 
     /** 与 version.properties 的 VERSION_CODE 一致 */
-    static final int CURRENT_CODE = 441;
+    static final int CURRENT_CODE = 450;
     /** 与 version.properties 的 VERSION_NAME 一致（界面统一带 V 前缀） */
-    static final String CURRENT_VERSION = "V4.4.0.dev";
+    static final String CURRENT_VERSION = "V4.5.0";
 
     static final String QQ_GROUP = "901543676";
 
     /**
      * 每条 = { 关键标题, 说明 }。标题单独放大加粗，说明保持正文。
      *
-     * <p>当前为开发期（V4.4.0.dev，基于 4.4.0 之后的修复）；
+     * <p>当前为 4.5.0 正式版。
      * 随开发进度持续追加，发版前按结算结果统一排版。
      */
     static final String[][] HIGHLIGHTS = {
             { "小米负一屏组件", "基于 PR #21 合并并二次调试：支持 4×2 与 2×2 两种规格，固定四行槽位；长按图标可添加，设置页左右滑动实时预览" },
+            { "菜鸟 / 拼多多 App 内提取", "支持从 App 内直接获取包裹取件码；默认关闭，需在 LSPosed 勾选对应作用域并允许自启动" },
             { "小米超级岛与背屏", "基于 PR #21：待取件通知可显示在超级岛或背屏；两项开关独立，默认关闭，按需开启" },
-            { "菜鸟 / 拼多多包裹提取", "支持从 App 内直接获取取件码；默认关闭，需在 LSPosed 勾选对应作用域并允许自启动" },
             { "努比亚记事本修复", "修复取件码写入失败及写入后记事本无法编辑；保存配置立即刷新，补全与判重不误碰已完成项" },
             { "Obsidian 修复", "分组与判重跳过已完成项；清理同时识别 [X]；每日笔记文件名规则统一" },
     };

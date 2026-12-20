@@ -13,8 +13,8 @@ package io.github.okaidev.pickupcode;
  *
  * <p>例：4.4.0(440) 改了 {@code system_server} 里的通知自检与 Flyme 抓取 → 纪元设为 440；
  * 4.4.0.dev(441) 合入 PR #21（libxposed API 102、菜鸟/拼多多 App 内 Hook、背屏宿主 Hook 等）
- * → 纪元置 441，从 440 升上来 {@code shouldNotify(440) == true}，装完提示重启；
- * 同纪元内（seenCode ≥ 441）不提示。发版结算为 4.5.0(450) 时把纪元改为 450。
+ * → 纪元置 441；4.5.0(450) 正式发布时纪元置 450，从 440 升上来 {@code shouldNotify(440) == true}，装完提示重启；
+ * 同纪元内（seenCode ≥ 450）不提示。
  *
  * <p>所有判断收在独立类里是为了能离线测：这条判断错了，用户要么白重启（烦），
  * 要么漏重启（新功能不生效，以为坏了）。详见 {@code docs/REBOOT-NOTICE.md}。
@@ -29,9 +29,9 @@ public final class RebootNotice {
      *
      * <p>4.4.0(440)：Flyme 抓取、通知钩子自检等 system_server 侧改动。
      * 4.4.0.dev(441)：合入 PR #21——libxposed API 102、菜鸟/拼多多 App 内 Hook、背屏宿主 Hook。
-     * 发版结算为 4.5.0(450) 时改为 450；以后哪版改了系统进程/目标 App Hook 同理。
+     * 4.5.0(450)：正式发布，纪元置 450；以后哪版改了系统进程/目标 App Hook 同理。
      */
-    public static final int HOOK_EPOCH_CODE = 441;
+    public static final int HOOK_EPOCH_CODE = 450;
 
     /** 当前这一版是否改过系统进程代码（epoch 等于本版 versionCode；供单测/文档自检）。 */
     public static final boolean NEEDS_REBOOT = HOOK_EPOCH_CODE == ReleaseNotes.CURRENT_CODE;

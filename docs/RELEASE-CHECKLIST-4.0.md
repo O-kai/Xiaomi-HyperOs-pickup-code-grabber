@@ -12,26 +12,21 @@
 ```bash
 cd D:/project/WorkBuddyData/取件码助手/pickup-code-grabber-4.0
 
-# ① 回归全绿（14 套、511 项断言）
+# ① 回归全绿（全量，以脚本汇总为准）
 bash tools/run_all_tests.sh
 
-# ② 版本号口径核对（必须是 4.0.3 / 403 两个字段，不要单体系推导）
+# ② 版本号口径核对（必须是 4.5.0 / 450 两个字段，不要单体系推导）
 cat version.properties
 
 # ③ 工作区干净、tag 指向 HEAD（本轮已重打，落后提交数应为 0）
 git status --short
-git rev-list --count v4.0.3..HEAD
+git rev-list --count v4.4.0..HEAD
 
 # ④ 真机冒烟（装最新 release 包后冷启动）
 #    期望：0 崩溃、0 次 su、完整体检 7 项全通过
 
-# ⑤ 重启提示判定（每次发版必做，见 docs/REBOOT-NOTICE.md）
-#    这一版改没改系统进程代码（XposedEntry / NotiHook / 短信 Provider）？
-#      git log --oneline 上一个tag..HEAD -- app/src/io/github/okaidev/pickupcode/XposedEntry.java \
-#          app/src/io/github/okaidev/pickupcode/NotiHook.java
-#    有输出 → RebootNotice.NEEDS_REBOOT = true
-#    没输出 → RebootNotice.NEEDS_REBOOT = false
-#    然后真机验证「该提示」和「不该提示」两个方向
+# ⑤ 重启提示判定（见 docs/REBOOT-NOTICE.md；4.5.0 纪元已置 450）
+#    真机验证「该提示」和「不该提示」两个方向
 ```
 
 ---
