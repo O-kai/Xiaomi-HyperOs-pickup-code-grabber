@@ -330,8 +330,8 @@ public class Diagnostics {
                             + "先在设置页侦察并确认 nubia 记事本配置，再重新体检。"
                             + "（不猜库路径，避免写错库）");
         }
-        String cmd = LD() + " " + SQLITE + " " + db + " '" + sql + "' 2>&1; echo " + PROBE_MARK;
-        String[] r = suExecPublic(cmd, 15);
+        String cmd = LD() + SQLITE + " -readonly（快照副本） " + db + " '" + sql + "'";
+        String[] r = sqliteSnap(db, sql, 15);
         String out = stdoutOf(r).replace(PROBE_MARK, "").trim();
         String err = nz(r == null ? null : r[1]).trim();
         String third = nz(r == null ? null : r[2]).trim();
@@ -823,8 +823,7 @@ public class Diagnostics {
         // 这里对 stdout 的依赖是【必须的】（靠纯数字判断 count 成功），
         // 所以更依赖哨兵：没有哨兵就说明 5 条 su 路径全没跑起来，
         // 此时若还去读 stdout，只会读到空串并误判成「库打不开」。
-        String[] r = suExecPublic(LD() + " " + SQLITE + " " + db
-                + " '" + NotesBackend.countProbeSql(ctx) + "' 2>&1; echo " + PROBE_MARK, 15);
+        String[] r = sqliteSnap(db, NotesBackend.countProbeSql(ctx), 15);
         if (!hasMark(r)) {
             return new Check("待办库访问", false, "root 命令没跑起来：" + tail(suErr(r), 140));
         }
@@ -1032,14 +1031,14 @@ public class Diagnostics {
                 + "for f in $(cat $H.u); do "
                 + "echo \"HIT=$f\"; "
                 + "if head -c 16 \"$f\" | grep -q SQLite; then "
-                + "T=$(q \"$f\" .tables 2>/dev/null | tr '\\n' ' '); "
+                + "T=$(q \"file:$f?immutable=1\" .tables 2>/dev/null | tr '\\n' ' '); "
                 + "echo \"TABLES=$(echo $T | cut -c1-300)\"; "
                 + "for t in $(echo $T | tr ' ' '\\n' | head -25); do "
-                + "if q -separator '|' \"$f\" \"select * from $t\" 2>/dev/null "
+                + "if q -separator '|' \"file:$f?immutable=1\" \"select * from $t\" 2>/dev/null "
                 + "| grep -qm1 '" + marker + "'; then "
                 + "echo \"HITTABLE=$t\"; "
-                + "echo \"DDL=$(q \"$f\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-900)\"; "
-                + "echo \"ROW=$(q -separator '|' \"$f\" \"select * from $t\" 2>/dev/null "
+                + "echo \"DDL=$(q \"file:$f?immutable=1\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-900)\"; "
+                + "echo \"ROW=$(q -separator '|' \"file:$f?immutable=1\" \"select * from $t\" 2>/dev/null "
                 + "| grep -m1 '" + marker + "' | cut -c1-400)\"; "
                 + "fi; done; "
                 + "else echo NONSQLITE; fi; done; "
@@ -1088,15 +1087,15 @@ public class Diagnostics {
                 + "for f in $(find /data/user/0/*/databases /data/user_de/0/*/databases "
                 + "-maxdepth 1 -type f -mmin -1440 2>/dev/null | head -40); do "
                 + "T=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$f\" .tables 2>/dev/null | tr '\\n' ' '); "
+                + " \"file:$f?immutable=1\" .tables 2>/dev/null | tr '\\n' ' '); "
                 + "[ -z \"$T\" ] && continue; "
                 + "echo \"R=$f | $(echo $T | cut -c1-200)\"; "
                 // 只对含待办表的库展开结构 + 样例，避免把额度吃光
                 + "for t in $(echo $T | tr ' ' '\\n' | grep -Ei 'todo|task' | head -3); do "
                 + "echo \"RDDL[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$f\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-700)\"; "
+                + " \"file:$f?immutable=1\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-700)\"; "
                 + "echo \"RSAMPLE[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " -separator '|' \"$f\" \"select * from $t limit 1\" 2>/dev/null"
+                + " -separator '|' \"file:$f?immutable=1\" \"select * from $t limit 1\" 2>/dev/null"
                 + " | tr '\\n' ' ' | cut -c1-300)\"; "
                 + "done; "
                 + "done; "
@@ -1109,20 +1108,20 @@ public class Diagnostics {
                 + "echo DB=$db; "
                 + "echo \"LS=$(ls -lZ \"$db\" 2>/dev/null | awk '{print $1, $3, $4, $5}')\"; "
                 + "T=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$db\" .tables 2>/dev/null | tr '\\n' ' '); "
+                + " \"file:$db?immutable=1\" .tables 2>/dev/null | tr '\\n' ' '); "
                 + "echo \"TABLES=$(echo $T | cut -c1-400)\"; "
                 // 只有含待办表的库才展开：行数 + 建表语句 + 样例值。
                 // 否则日历库那十几张表的行数就能把 12KB 额度吃光，轮不到 notes.db。
                 + "if echo \"$T\" | grep -Eqi 'todo|task'; then "
                 + "for t in $(echo $T | tr ' ' '\\n' | head -20); do "
                 + "echo \"N[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$db\" \"select count(*) from $t\" 2>/dev/null)\"; "
+                + " \"file:$db?immutable=1\" \"select count(*) from $t\" 2>/dev/null)\"; "
                 + "done; "
                 + "for t in $(echo $T | tr ' ' '\\n' | grep -Ei 'todo|task' | head -4); do "
                 + "echo \"DDL[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " \"$db\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-900)\"; "
+                + " \"file:$db?immutable=1\" \".schema $t\" 2>/dev/null | tr '\\n' ' ' | cut -c1-900)\"; "
                 + "echo \"SAMPLE[$t]=$(LD_LIBRARY_PATH=" + LIBS + " " + SQLITE
-                + " -separator '|' \"$db\" \"select * from $t limit 1\" 2>/dev/null"
+                + " -separator '|' \"file:$db?immutable=1\" \"select * from $t limit 1\" 2>/dev/null"
                 + " | tr '\\n' ' ' | cut -c1-400)\"; "
                 + "done; "
                 + "fi; "
@@ -1146,9 +1145,9 @@ public class Diagnostics {
         return out + "\n";
     }
 
-    /** 列出库里真实存在的表名（只读）。表名对不上时，用它一次问清。 */
+    /** 列出库里真实存在的表名（只读，走快照副本，不在原库目录留下任何附属文件）。 */
     private static String tablesOf(String db) {
-        String[] r = suExecPublic(LD() + " " + SQLITE + " " + db + " '.tables' 2>&1; echo " + PROBE_MARK, 15);
+        String[] r = sqliteSnap(db, ".tables", 15);
         if (!hasMark(r)) return "";
         String out = stdoutOf(r).replace('\n', ' ').trim();
         if (out.isEmpty()) return "";
@@ -1252,7 +1251,7 @@ public class Diagnostics {
         } catch (Throwable t) {
             Log.w(TAG, "SmsAudit failed: " + t);
         }
-        sb.append("---- 系统短信库对账（最近 24 小时，只读）----\n");
+        sb.append("---- 系统短信库对账（最近 ").append(SmsAudit.WINDOW_LABEL).append("，只读）----\n");
         if (auditRes == null) {
             sb.append("（对账执行异常，详见 logcat）\n");
         } else {
@@ -1456,6 +1455,30 @@ public class Diagnostics {
     }
 
     // ==================== 工具 ====================
+
+    /**
+     * 用 root 只读查询某个 sqlite 库：先复制 db / -wal / -shm 到 App 缓存临时目录再查，查完立即删除。
+     *
+     * <p>为什么必须这么做：直接以 root 打开别家 App 的数据库（哪怕加 {@code -readonly}），
+     * 只要它原本没有 -wal/-shm 或处于 WAL 模式，sqlite3 就会在原目录创建 root 属主的
+     * 附属文件；之后原 App（如短信 App 的 bugle 库）再写入就会被系统判成
+     * 「attempt to write a readonly database」直接闪退。所有诊断探针统一走这里。
+     */
+    private static String[] sqliteSnap(String db, String sqlOrCmd, int timeoutSec) {
+        String dir = "/data/data/" + RuntimePaths.PKG + "/cache/diagdb";
+        StringBuilder cb = new StringBuilder();
+        cb.append("rm -rf ").append(dir).append("; mkdir -p ").append(dir).append("; ");
+        cb.append("[ -f ").append(db).append(" ] && cp ").append(db).append(" ")
+                .append(dir).append("/db 2>/dev/null; ");
+        cb.append("[ -f ").append(db).append("-wal ] && cp ").append(db).append("-wal ")
+                .append(dir).append("/db-wal 2>/dev/null; ");
+        cb.append("[ -f ").append(db).append("-shm ] && cp ").append(db).append("-shm ")
+                .append(dir).append("/db-shm 2>/dev/null; ");
+        cb.append("LD_LIBRARY_PATH=").append(LIBS).append(" ").append(SQLITE)
+                .append(" -readonly ").append(dir).append("/db '").append(sqlOrCmd).append("' 2>&1; ");
+        cb.append("rm -rf ").append(dir).append("; echo ").append(PROBE_MARK);
+        return suExecPublic(cb.toString(), timeoutSec);
+    }
 
     private static String LD() { return "LD_LIBRARY_PATH=" + LIBS; }
 

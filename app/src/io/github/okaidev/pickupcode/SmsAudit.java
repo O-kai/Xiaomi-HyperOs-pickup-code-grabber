@@ -30,10 +30,17 @@ import java.util.Map;
 final class SmsAudit {
 
     private static final String TAG = "PICKUPDEBUG";
-    private static final long WINDOW_MS = 24L * 60 * 60 * 1000;
+    static final int WINDOW_HOURS = 24;
+    static final String WINDOW_LABEL = WINDOW_HOURS + " 小时";
+    private static final long WINDOW_MS = WINDOW_HOURS * 60L * 60L * 1000L;
     private static final int LIMIT = 30;
     private static final long MATCH_WINDOW_MS = 120_000L;
     private static final String TRACE_MARK = "__PICKUP_TRACE_BEGIN__";
+    private static final String TOTAL_MARK = "__PICKUP_SMS_TOTAL__";
+    private static final String ROWS_MARK = "__PICKUP_SMS_ROWS__";
+    /** 临时快照目录：在 App 私有缓存里，查完立刻删除（绝不直接打开系统原库）。 */
+    private static final String SNAP_DIR =
+            "/data/data/" + RuntimePaths.PKG + "/cache/smsaudit";
 
     /** K90 实测：/data/user/0 下的库有 1.5 万条，/data/user_de/0 是空库；两个都探测，取有数据/最新的那个。 */
     private static final String[] DB_PATHS = {
@@ -63,9 +70,11 @@ final class SmsAudit {
         StringBuilder cb = new StringBuilder();
         cb.append("export LD_LIBRARY_PATH=").append(RuntimePaths.LIBS).append("; ");
         for (String db : DB_PATHS) {
+            // immutable=1：只做无副作用的候选探测；绝不能对原库直接 sqlite3 打开，
+            // 否则 WAL 库会生成 root 属主的 -shm/-wal，导致原 App（如短信 App）闪退。
             cb.append("if [ -f ").append(db).append(" ]; then echo DBCAND ").append(db).append("; ")
-                    .append(RuntimePaths.SQLITE).append(" -readonly ").append(db).append(" ")
-                    .append(probeSql).append(" 2>/dev/null; fi; ");
+                    .append(RuntimePaths.SQLITE).append(" 'file:").append(db)
+                    .append("?immutable=1' ").append(probeSql).append(" 2>/dev/null; fi; ");
         }
         cb.append("echo '").append(TRACE_MARK).append("'; ")
                 .append("mkdir -p ").append(RuntimePaths.SYNC_DIR).append(" 2>/dev/null; ")
@@ -129,31 +138,61 @@ final class SmsAudit {
 
         StringBuilder sb = new StringBuilder();
         SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
-        sb.append("窗口: ").append(df.format(new Date(cutoff))).append(" ~ ")
-                .append(df.format(new Date(now)))
-                .append(" | 系统收件短信 ").append(Math.max(0, bestCount)).append(" 条")
-                .append(" | 比对最近 ").append(LIMIT).append(" 条\n");
-        sb.append("库文件: ").append(chosen).append("（只读打开，不复制、不修改）\n");
-        sb.append("说明: 这是模块之外的独立证据；若用户看到短信但这里显示 0 条，"
-                + "可能是 RCS/5G 消息、智能短信卡片，或不在普通短信库里。\n");
 
-        if (bestCount <= 0) {
-            sb.append("（最近 24 小时没有读到收件短信）\n");
-            result.audit = sb.toString().trim();
-            return result;
-        }
-
+        String countSql = "select count(*) from sms where date >= " + cutoff + " and type = 1";
         String sql = "select date, hex(address), hex(body), length(body) from sms "
                 + "where date >= " + cutoff + " and type = 1 order by date desc limit " + LIMIT;
-        String qcmd = "LD_LIBRARY_PATH=" + RuntimePaths.LIBS + " " + RuntimePaths.SQLITE
-                + " -readonly " + chosen + " '" + sql + "' 2>&1; echo " + Diagnostics.PROBE_MARK;
-        String[] qr = Diagnostics.suExecPublic(qcmd, 20);
+        // 先复制 db/-wal/-shm 到 App 私有缓存目录再查，查完立刻删除；绝不直接打开原库。
+        String qcmd = "rm -rf " + SNAP_DIR + "; mkdir -p " + SNAP_DIR + "; "
+                + "cp " + chosen + " " + SNAP_DIR + "/m.db 2>/dev/null; "
+                + "[ -f " + chosen + "-wal ] && cp " + chosen + "-wal " + SNAP_DIR + "/m.db-wal 2>/dev/null; "
+                + "[ -f " + chosen + "-shm ] && cp " + chosen + "-shm " + SNAP_DIR + "/m.db-shm 2>/dev/null; "
+                + "echo " + TOTAL_MARK + "; "
+                + "LD_LIBRARY_PATH=" + RuntimePaths.LIBS + " " + RuntimePaths.SQLITE
+                + " -readonly " + SNAP_DIR + "/m.db '" + countSql + "' 2>&1; "
+                + "echo " + ROWS_MARK + "; "
+                + "LD_LIBRARY_PATH=" + RuntimePaths.LIBS + " " + RuntimePaths.SQLITE
+                + " -readonly " + SNAP_DIR + "/m.db '" + sql + "' 2>&1; "
+                + "rm -rf " + SNAP_DIR + "; echo " + Diagnostics.PROBE_MARK;
+        String[] qr = Diagnostics.suExecPublic(qcmd, 30);
         if (!Diagnostics.suRan(qr)) {
+            sb.append("窗口: ").append(df.format(new Date(cutoff))).append(" ~ ")
+                    .append(df.format(new Date(now))).append("\n");
+            sb.append("库文件: ").append(chosen).append("\n");
             sb.append("查询系统短信库失败: ").append(clip(Diagnostics.suErr(qr), 140)).append("\n");
             result.audit = sb.toString().trim();
             return result;
         }
-        String rowsOut = Diagnostics.suStdout(qr);
+        String qout = Diagnostics.suStdout(qr);
+        String totalStr = "";
+        String rowsOut = "";
+        int tIdx = qout.indexOf(TOTAL_MARK);
+        int rIdx = qout.indexOf(ROWS_MARK);
+        if (tIdx >= 0 && rIdx > tIdx) {
+            totalStr = qout.substring(tIdx + TOTAL_MARK.length(), rIdx).trim();
+            rowsOut = qout.substring(rIdx + ROWS_MARK.length());
+        } else {
+            rowsOut = qout;
+        }
+        long totalCount = bestCount;
+        try {
+            String firstLine = totalStr.split("\n")[0].trim();
+            if (firstLine.matches("\\d+")) totalCount = Long.parseLong(firstLine);
+        } catch (Throwable ignored) { }
+
+        sb.append("窗口: ").append(df.format(new Date(cutoff))).append(" ~ ")
+                .append(df.format(new Date(now)))
+                .append(" | 系统收件短信 ").append(Math.max(0, totalCount)).append(" 条")
+                .append(" | 比对最近 ").append(LIMIT).append(" 条\n");
+        sb.append("库文件: ").append(chosen).append("（复制快照到私有缓存后只读查询，原库零改动）\n");
+        sb.append("说明: 这是模块之外的独立证据；若用户看到短信但这里显示 0 条，"
+                + "可能是 RCS/5G 消息、智能短信卡片，或不在普通短信库里。\n");
+
+        if (totalCount <= 0) {
+            sb.append("（最近 ").append(WINDOW_LABEL).append("没有读到收件短信）\n");
+            result.audit = sb.toString().trim();
+            return result;
+        }
 
         List<JSONObject> events = DiagEvents.recent(ctx, cutoff - MATCH_WINDOW_MS);
         List<Long> localTimes = localTimes(ctx, cutoff - MATCH_WINDOW_MS);
@@ -258,7 +297,7 @@ final class SmsAudit {
                 .append(" | 离线可识别 ").append(offlineOk).append(" 条\n");
         if (failedRead > 0) sb.append("（查询过程中出现 ").append(failedRead).append(" 条 sqlite 提示）\n");
         if (rows == 0) {
-            sb.append("（最近 24 小时没有读到可解析的收件短信）\n");
+            sb.append("（最近 ").append(WINDOW_LABEL).append("没有读到可解析的收件短信）\n");
         } else {
             sb.append(lines);
             if (previews.length() > 0) sb.append("需关注短信的正文预览（用于判断规则/特征词）：\n").append(previews);
