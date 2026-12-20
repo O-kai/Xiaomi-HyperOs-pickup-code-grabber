@@ -812,9 +812,10 @@ public class Diagnostics {
         // 还会在别的 App 目录里留下一个 0 字节的 tasks.db（真机上踩到过）。
         String[] exist = suExecPublic("[ -f " + db + " ] && echo YES || echo NO; echo " + PROBE_MARK, 15);
         if (hasMark(exist) && "NO".equals(stdoutOf(exist))) {
+            String targetApp = NotesBackend.targetAppNameOf(backend);
             return new Check("待办库访问", false,
-                    "找不到 " + db + "。先在日历 App 里手动建一条待办再看："
-                            + "日历待办是懒创建的，建过才会生成这张库。" + discoverTodoDbs()
+                    "找不到 " + db + "。先在「" + targetApp + "」里手动建一条待办再看："
+                            + "系统待办是懒创建的，建过才会生成这张库。" + discoverTodoDbs()
                             + "建过仍然没有，就是这台机器的路径不同——把这一行发给开发者即可适配"
                             + "（不影响短信与通知抓取）");
         }
@@ -843,9 +844,10 @@ public class Diagnostics {
         if (e.contains("no such table")) {
             // 文件在、表名不对：把这张库里真实存在的表名列出来，
             // 下次一看就知道该适配成什么名字，不用再让用户来回跑。
+            String targetApp = NotesBackend.targetAppNameOf(backend);
             return new Check("待办库访问", false,
                     db + " 里没有 " + table + " 表。"
-                            + "如果还没在日历 App 里建过待办，先建一条（表是懒创建的）；"
+                            + "如果还没在「" + targetApp + "」里建过待办，先建一条（表是懒创建的）；"
                             + "建过仍然如此，就是这版 ROM 换了表名。" + tablesOf(db)
                             + "把这一行发给开发者即可适配（不影响短信与通知抓取）");
         }
@@ -1243,8 +1245,34 @@ public class Diagnostics {
         }
         sb.append("\n");
 
+        sb.append("---- 最近处理事件（持久化，重启/日志滚动不丢）----\n");
+        try {
+            sb.append(DiagEvents.formatRecent(ctx, 12)).append("\n\n");
+        } catch (Throwable t) {
+            sb.append("读取持久化事件失败: ").append(t).append("\n\n");
+        }
+
         sb.append("---- 最近一次写库结果 ----\n");
-        sb.append(TodoWriter.getLastWriteDiag()).append("\n\n");
+        String lastWrite = "";
+        try {
+            lastWrite = DiagEvents.lastWriteSummary(ctx);
+        } catch (Throwable ignored) { }
+        if (lastWrite == null || lastWrite.trim().isEmpty()) {
+            sb.append("暂无持久化写库记录（最近没有短信/通知事件进入写入流程，"
+                    + "或事件早于当前记录窗口）。\n");
+        } else {
+            sb.append(lastWrite).append("\n");
+        }
+        sb.append("当前进程内存态: ").append(TodoWriter.getLastWriteDiag())
+                .append("（仅当前 App 进程，不代表其他进程）\n\n");
+
+        sb.append("---- 疑似漏抓样本（错题本，已脱敏）----\n");
+        try {
+            appendMissedSamples(ctx, sb);
+        } catch (Throwable t) {
+            sb.append("读取漏抓样本失败: ").append(t).append("\n");
+        }
+        sb.append("\n");
 
         sb.append("---- PICKUPDEBUG 日志（root 提取，近 400 行，已脱敏）----\n");
         sb.append("（若下方为空或提示不可用：root 下的 logcat 被 PATH/SELinux 限制，"
@@ -1334,6 +1362,24 @@ public class Diagnostics {
 
         sb.append("===== 报告结束（内容已脱敏：手机号 / 身份证 / 取件码）=====\n");
         return sanitize(sb.toString());
+    }
+
+    /** 诊断报告：把错题本里的疑似漏抓样本摘要带出来（最多最近 3 条）。 */
+    private static void appendMissedSamples(Context ctx, StringBuilder sb) {
+        java.util.List<MissedSmsStore.Sample> list = MissedSmsStore.getAll(ctx);
+        sb.append("共 ").append(list.size()).append(" 条（错题本开关: ")
+                .append(MissedSmsStore.isEnabled(ctx) ? "开" : "关").append("）\n");
+        if (list.isEmpty()) return;
+        SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
+        int show = Math.min(3, list.size());
+        for (int i = 0; i < show; i++) {
+            MissedSmsStore.Sample s = list.get(i);
+            sb.append("[").append(sdf.format(new Date(s.timestamp))).append("] ");
+            if (s.sender != null && !s.sender.isEmpty()) {
+                sb.append("发件人=").append(s.sender).append(" | ");
+            }
+            sb.append(DiagEvents.snippet(MissedSmsStore.sanitize(s.body), 220)).append("\n");
+        }
     }
 
     /** 保存到 Download/pickup_diag_*.txt 并拉起分享 */

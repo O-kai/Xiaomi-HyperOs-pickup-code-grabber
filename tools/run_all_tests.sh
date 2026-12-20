@@ -114,7 +114,7 @@ mkdir -p "$OUT/src/io/github/okaidev/pickupcode" "$OUT/cls"
 # （这轮加 RootShell 就又踩了一次）。
 # 现在改用 javac 的 -sourcepath：javac 会沿源码路径自动找出并隐式编译真正的依赖，
 # 依赖链永远与源码同步，不再可能漏。
-for f in ExtractorRules PickupExtractor UserRules TodoWriter MissedSmsStore \
+for f in ExtractorRules PickupExtractor UserRules TodoWriter MissedSmsStore DiagEvents \
          NotesBackend Repair Diagnostics NotesFormat PkgInput NetPolicy AppVersion; do
   cp "$SRC/$f.java" "$OUT/src/io/github/okaidev/pickupcode/" 2>/dev/null
 done

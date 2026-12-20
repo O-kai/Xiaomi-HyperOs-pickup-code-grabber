@@ -174,14 +174,24 @@ public class TodoProvider extends ContentProvider {
             String body = extras.getString("body");
             long ts = extras.getLong("ts", System.currentTimeMillis());
             boolean miss = extras.getBoolean("miss", false);
+            boolean isNoti = sender != null && sender.startsWith("通知:");
+            DiagEvents.Event diag = new DiagEvents.Event();
+            diag.kind = isNoti ? "通知" : "短信";
+            diag.eventTime = ts;
+            diag.sender = sender == null ? "" : sender;
+            diag.len = body == null ? 0 : body.length();
 
             if (body == null || body.trim().isEmpty()) {
                 Log.i(TAG, "PROVIDER-CALL: 空正文，跳过");
+                diag.stage = "empty_body";
+                DiagEvents.record(ctx, diag);
                 return error("empty_body");
             }
             if (body.length() > MAX_BODY_CHARS) {
                 // 只记录长度，不打印正文；避免日志/诊断泄露。
                 Log.w(TAG, "PROVIDER-CALL: body too long len=" + body.length());
+                diag.stage = "body_too_long";
+                DiagEvents.record(ctx, diag);
                 return error("body_too_long");
             }
             if (sender != null && sender.length() > MAX_SENDER_CHARS) {
@@ -200,6 +210,9 @@ public class TodoProvider extends ContentProvider {
                 } catch (Throwable t) {
                     Log.w(TAG, "PROVIDER-CALL: missed sample failed: " + t);
                 }
+                diag.kind = "通知漏抓";
+                diag.stage = "miss_sample";
+                DiagEvents.record(ctx, diag);
                 Bundle r = new Bundle();
                 r.putInt("rc", 0);
                 return r;
@@ -208,8 +221,13 @@ public class TodoProvider extends ContentProvider {
             Log.i(TAG, "PROVIDER-CALL: sender=" + sender + " ts=" + ts);
             // v3.0.0：发送方以显式参数传入（避免并发时号码与短信错配）
             // v2.8.0：预检放宽为「含快递特征词」——提取与漏抓错题本判定都在 handle 内完成
-            if (!PickupExtractor.hasFeatureWords(sender, body)) {
+            boolean feature = PickupExtractor.hasFeatureWords(sender, body);
+            diag.feature = feature;
+            if (!feature) {
                 Log.i(TAG, "PROVIDER-CALL: 非取件短信，跳过");
+                diag.stage = "not_pickup";
+                diag.preview = body;
+                DiagEvents.record(ctx, diag);
                 Bundle r = new Bundle();
                 r.putInt("rc", 0);
                 r.putString("status", "not_pickup");
@@ -221,9 +239,12 @@ public class TodoProvider extends ContentProvider {
             // 4.0 Stage 2：先落本地取件库，再走系统待办写穿。
             // 本地库只在 App 进程使用，Hook/SystemDirectWriter 不引用 Room。
             boolean blacklisted = TodoWriter.isBlacklisted(ctx, body);
+            diag.blacklisted = blacklisted;
             java.util.List<String> parsed = blacklisted
                     ? java.util.Collections.emptyList()
                     : PickupExtractor.extract(sender, body);
+            diag.parsed = parsed.size();
+            if (blacklisted) diag.preview = body;
             // v4.0.3 第二轮：「软件内部记录」关掉时不往 Room 落数据。
             // 用户在那个开关上表达的是「不要 App 帮我记」，此时还偷存一份就是撒谎；
             // 系统待办的写入与通知不受影响，那条链路照常。
@@ -238,7 +259,13 @@ public class TodoProvider extends ContentProvider {
                             extras.getBoolean("test", false), ts);
                 } catch (Throwable t) {
                     Log.w(TAG, "LOCAL DB ingest failed: " + t);
+                    diag.localError = String.valueOf(t);
                 }
+            }
+            if (local != null) {
+                diag.localNew = local.inserted;
+                diag.localTouched = local.touched;
+                diag.replays = local.completedReplays.size();
             }
 
             // v4.0.2 第八轮（来自 PR #14）：用「这条事件自己的结果」判断，
@@ -248,24 +275,38 @@ public class TodoProvider extends ContentProvider {
                     local == null ? java.util.Collections.emptyList() : local.completedReplays);
             java.util.List<String> wrote = outcome.written;
             boolean localNew = local != null && local.hasNew();
+            boolean notified = false;
             if (!wrote.isEmpty()) {
                 Log.i(TAG, "PROVIDER-CALL: "
                         + ("local_only".equals(outcome.status) ? "仅记入内部记录 " : "已写入待办 ")
                         + wrote);
                 Notifier.notifyCodes(ctx, wrote, null);
+                notified = true;
             } else if (localNew) {
                 // 系统待办已存在（或写入失败），但本地库首次记录：仍然提醒，
                 // 因为本地取件库是 4.0 的事实源。
                 Log.i(TAG, "PROVIDER-CALL: 本地首次记录 " + parsed);
                 Notifier.notifyCodes(ctx, parsed, null);
+                notified = true;
             } else if (outcome.failedCount > 0 && !blacklisted) {
-                String diag = outcome.diagnostic;
-                Log.e(TAG, "PROVIDER-CALL: 提取到取件码但写入失败: " + diag);
+                String writeDiag = outcome.diagnostic;
+                Log.e(TAG, "PROVIDER-CALL: 提取到取件码但写入失败: " + writeDiag);
                 Notifier.notifyWriteFailed(ctx,
-                        diag == null || diag.trim().isEmpty() ? "原因未知" : diag);
+                        writeDiag == null || writeDiag.trim().isEmpty() ? "原因未知" : writeDiag);
+                notified = true;
             } else if (outcome.dedupCount > 0) {
                 Log.i(TAG, "PROVIDER-CALL: 全部命中去重 n=" + outcome.dedupCount);
             }
+            diag.outcome = outcome.status;
+            diag.stage = outcome.status;
+            diag.codeCount = outcome.codeCount;
+            diag.written = wrote.size();
+            diag.dedup = outcome.dedupCount;
+            diag.failed = outcome.failedCount;
+            diag.writeDiag = outcome.diagnostic == null ? "" : outcome.diagnostic;
+            diag.notified = notified;
+            if (parsed.isEmpty() && diag.preview.isEmpty()) diag.preview = body;
+            DiagEvents.record(ctx, diag);
             Log.i(TAG, "PROVIDER-CALL: status=" + outcome.status
                     + " codes=" + outcome.codeCount + " written=" + wrote.size()
                     + " dedup=" + outcome.dedupCount + " failed=" + outcome.failedCount);
