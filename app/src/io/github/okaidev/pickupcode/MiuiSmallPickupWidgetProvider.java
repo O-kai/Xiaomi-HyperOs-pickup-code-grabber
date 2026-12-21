@@ -20,9 +20,9 @@ import java.util.List;
  * 2×2 负一屏小组件（MIUI Widget）。
  *
  * <p>2×2 卡片很窄（约 121×110dp），只展示最核心的取件码清单：
- * 页头 26dp 放图标、标题和待取件数；正文一行一条取件码，不显示地址。
- * 默认保证 3 行，宿主给到更高空间时显示 4 行；1~3 条待取时按实际条数由权重均分铺满，
- * 不会在底部留出大片空白。
+ * 页头 32dp 放图标、标题和待取件数；正文一行一条取件码，右侧提供完成按钮。
+ * 负一屏固定使用 4 行槽位，行高与 4×2 组件同步；不足 4 条时保留统一行高，
+ * 避免组件内容因条数变化而缩放跳动。
  *
  * <p>外观与 4×2 组件共用同一套偏好（主题 / 透明度 / 配色 / 字号 / 隐藏取件码 /
  * 显示全部信息），数据也来自同一个本地取件库。
@@ -36,14 +36,18 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
     private static final long REFRESH_DELAY = 120L;
     /** 布局里预留的最大行数（实际显示 3 或 4 行，由宿主高度决定）。 */
     private static final int MAX_ROWS = 4;
-    /** 布局固定尺寸（dp）：上下 5 + 标题 26 + 分隔线 3+1。 */
-    private static final int FIXED_CHROME_DP = 5 * 2 + 26 + 4;
+    /** 与 4×2 v8 布局一致的固定垂直区（dp）：上下 5 + 标题 32 + 分隔线 1。 */
+    private static final int FIXED_CHROME_DP = 5 * 2 + 32 + 1;
     /** 显示 4 行所需的至少高度：4 行每行至少约 21dp。 */
     private static final int FOUR_ROWS_MIN_HEIGHT_DP = 21 * 4 + FIXED_CHROME_DP;
 
     private static final int[] CODE_IDS = {
             R.id.widget_small_code_1, R.id.widget_small_code_2,
             R.id.widget_small_code_3, R.id.widget_small_code_4
+    };
+    private static final int[] DONE_IDS = {
+            R.id.widget_small_done_1, R.id.widget_small_done_2,
+            R.id.widget_small_done_3, R.id.widget_small_done_4
     };
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -144,7 +148,9 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
         Log.i(TAG, "SMALL opts id=" + widgetId + " h=" + h + "dp negative=" + negative);
         // 桌面卡片约 110dp，负一屏约 154dp；宿主 options 在负一屏会滞后，按实测兜底。
         int effective = negative ? Math.max(h, 154) : Math.max(h, 110);
-        int rowDp = Math.max(16, (effective - FIXED_CHROME_DP) / MAX_ROWS);
+        // 2×2 与负一屏 4×2 使用同一套 4 行垂直基准。四舍五入避免 154dp
+        // 卡片的 27.75dp 行高被截成 27dp，最后一行出现 1dp 的底部空隙。
+        int rowDp = Math.max(20, Math.round((effective - FIXED_CHROME_DP) / (float) MAX_ROWS));
         return new int[]{MAX_ROWS, rowDp};
     }
 
@@ -249,20 +255,27 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
 
         // 正文只列取件码，固定 4 行槽位；行数不足只占前几行，不改字号和位置。
         showOnly(rv, R.id.widget_small_list);
-        float codeSp = Math.min(17f, Math.max(13f, rowDp - 3f));
-        for (int i = 0; i < MAX_ROWS; i++) {
-            rv.setViewLayoutHeight(CODE_IDS[i], rowDp, TypedValue.COMPLEX_UNIT_DIP);
+        // 2×2 右侧固定留出完成按钮后，可用宽度约 73dp。
+        // 13sp 等宽字体能完整容纳常见的 9 字符取件码，避免按钮挤掉尾码。
+        float codeSp = Math.min(13f, Math.max(12f, rowDp - 14f));
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            for (int i = 0; i < MAX_ROWS; i++) {
+                rv.setViewLayoutHeight(CODE_IDS[i], rowDp, TypedValue.COMPLEX_UNIT_DIP);
+            }
         }
         int limit = Math.max(1, Math.min(maxRows, MAX_ROWS));
         int shown = Math.min(items.size(), limit);
         for (int i = 0; i < MAX_ROWS; i++) {
             if (i >= shown) {
                 rv.setViewVisibility(CODE_IDS[i], View.GONE);
+                rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);
+                rv.setOnClickPendingIntent(DONE_IDS[i], null);
                 continue;
             }
             rv.setViewVisibility(CODE_IDS[i], View.VISIBLE);
             PickupRecord record = items.get(i);
-            boolean strike = showAll && !record.isPending();
+            boolean pending = record.isPending();
+            boolean strike = showAll && !pending;
             String code = record.code == null ? "" : record.code;
             rv.setTextViewText(CODE_IDS[i],
                     strike ? MiuiPickupWidgetProvider.strikeText(code) : code);
@@ -270,6 +283,14 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
                     TypedValue.COMPLEX_UNIT_SP, codeSp * codeScale);
             rv.setTextColor(CODE_IDS[i],
                     MiuiPickupWidgetProvider.rowColor(context, i, strike ? 0x66 : 0xFF));
+            // 2×2 也提供与 4×2 相同的完成入口。已取记录保留在“全部信息”
+            // 模式下但不再显示可点击的勾，避免重复操作。
+            rv.setViewVisibility(DONE_IDS[i], pending ? View.VISIBLE : View.INVISIBLE);
+            rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP,
+                    14f * Math.min(scale, 1f));
+            rv.setTextColor(DONE_IDS[i], 0xFFFFFFFF);
+            rv.setOnClickPendingIntent(DONE_IDS[i],
+                    pending ? MiuiPickupWidgetProvider.doneAction(context, record.id) : null);
         }
         bindOpen(rv, context);
         return rv;
@@ -301,6 +322,12 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
                 MiuiPickupWidgetProvider.rowColor(context, 0, 0xFF));
         rv.setInt(R.id.widget_small_divider, "setBackgroundColor",
                 MiuiPickupWidgetProvider.fg(context, 0x24));
+        int doneBackground = MiuiPickupWidgetProvider.isLightTheme(context)
+                ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark;
+        for (int id : DONE_IDS) {
+            rv.setInt(id, "setBackgroundResource", doneBackground);
+            rv.setTextColor(id, 0xFFFFFFFF);
+        }
     }
 
     private static void bindOpen(RemoteViews rv, Context context) {

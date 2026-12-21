@@ -305,8 +305,9 @@ public class NubiaNotesBackend {
     public static Discovery discover(String dbPath) {
         Discovery d = new Discovery();
         d.dbPath = dbPath;
-        if (dbPath == null || dbPath.indexOf(' ') >= 0 || dbPath.contains("\"") || dbPath.contains("'")) {
-            d.problem = "库路径非法（含空格/引号），拒绝探测";
+        String pathError = ObsidianStore.validateShellSafe(dbPath);
+        if (pathError != null) {
+            d.problem = "库路径非法：" + pathError;
             return d;
         }
         // 一次性取回：表清单 + 建表语句。
@@ -536,16 +537,7 @@ public class NubiaNotesBackend {
      * @return null = 可以；非 null = 不安全的原因
      */
     static String shellUnsafe(String p) {
-        if (p == null || p.isEmpty()) return "路径为空";
-        if (!p.startsWith("/")) return "不是绝对路径";
-        String bad = "\"'`$;&|<>(){}[]*?!#~\n\r\t ";
-        for (int i = 0; i < bad.length(); i++) {
-            if (p.indexOf(bad.charAt(i)) >= 0) return "路径含危险字符";
-        }
-        for (String seg : p.split("/")) {
-            if ("..".equals(seg)) return "路径含 ..";
-        }
-        return null;
+        return ObsidianStore.validateShellSafe(p);
     }
 
     /**
@@ -719,6 +711,7 @@ public class NubiaNotesBackend {
      */
     public static void saveProfile(Context ctx, Discovery d) {
         if (d == null || !d.usable()) return;
+        if (ctx == null || ObsidianStore.validateShellSafe(d.dbPath) != null) return;
         cachedProfile = d;
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("nubia_db", d.dbPath)
@@ -741,6 +734,16 @@ public class NubiaNotesBackend {
         }
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String db = p.getString("nubia_db", "");
+        if (db != null && !db.isEmpty()) {
+            String pathError = ObsidianStore.validateShellSafe(db);
+            if (pathError != null) {
+                Discovery bad = new Discovery();
+                bad.dbPath = db;
+                bad.problem = "已保存的库路径非法：" + pathError;
+                cachedProfile = bad;
+                return bad;
+            }
+        }
         if (db == null || db.isEmpty()) {
             // schema 已通过真机 db + APK 双重确认，所以不必强迫用户先跑一次侦察。
             // 命中内置 profile 就直接可用，侦察按钮退化为「换机型/版本时的复查手段」。

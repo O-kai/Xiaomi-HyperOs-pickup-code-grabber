@@ -283,26 +283,22 @@ public class WidgetDiagActivity extends Activity {
      * 用了 {@code <View>} / {@code <Space>} 这类抽象或不在白名单的容器。
      */
     private String findBannedClasses() {
-        String xml;
+        java.util.List<String> banned = new java.util.ArrayList<>();
+        android.content.res.XmlResourceParser parser = null;
         try {
-            java.io.InputStream in = getResources().openRawResource(R.layout.widget_pickup_v4);
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            in.close();
-            xml = new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            parser = getResources().getLayout(R.layout.widget_pickup_v4);
+            int event;
+            while ((event = parser.next()) != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (event != org.xmlpull.v1.XmlPullParser.START_TAG) continue;
+                String cls = parser.getName();
+                if (cls == null || cls.contains(".")) continue;
+                String full = "android.widget." + cls;
+                if (!ALLOWED.contains(full)) banned.add(full);
+            }
         } catch (Throwable t) {
             return null;
-        }
-        java.util.List<String> banned = new java.util.ArrayList<>();
-        java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("<([A-Za-z][A-Za-z0-9_.]*)").matcher(xml);
-        while (m.find()) {
-            String cls = m.group(1);
-            if (cls.contains(".")) continue;                 // 自定义 View 类，不在此检查范围
-            String full = "android.widget." + cls;
-            if (!ALLOWED.contains(full)) banned.add(full);
+        } finally {
+            if (parser != null) parser.close();
         }
         return banned.isEmpty() ? null : "这些控件不允许出现在小组件布局里：" + banned;
     }

@@ -351,8 +351,10 @@ public class LauncherActivity extends Activity {
         //   0.42 → 1 柔和淡出（保留「内容从底栏下滚过」的悬浮感）
         // v4.0.3：实底比例 0.55 → 0.42。遮罩总高已从 188 收到 132，
         // 再按原来的 0.55 算实底仍有 72dp，滚到底还是能看到一块生硬的空白。
-        scrimBg.setColors(new int[]{ P.bg, P.bg, P.bg & 0x00FFFFFF },
-                new float[]{ 0f, 0.42f, 1f });
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            scrimBg.setColors(new int[]{ P.bg, P.bg, P.bg & 0x00FFFFFF },
+                    new float[]{ 0f, 0.42f, 1f });
+        }
         navScrim.setBackground(scrimBg);
         FrameLayout.LayoutParams scrimLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(NAV_SCRIM_DP));

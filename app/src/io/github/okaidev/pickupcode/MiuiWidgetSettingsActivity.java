@@ -1049,7 +1049,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         float largeScale = sizeW > 0
                 ? Math.max(0.4f, Math.min(1f, largeW / Math.max(1f, sizeW * density)))
                 : 1f;
-        int contentH = 16 + 32 + 1 + 28 * 4;
+        int contentH = 10 + 32 + 1 + 28 * 4;
         int effectiveH = Math.max(sizeH, contentH);
         int largeH = Math.round(dp(effectiveH) * largeScale);
         int smallW = Math.min(availW, dp(121));
@@ -1118,7 +1118,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         page.addView(card, clp);
 
         int padH = Math.round(dp(10) * k);
-        int padV = Math.round(dp(8) * k);
+        int padV = Math.round(dp(5) * k);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(padH, padV, padH, padV);
@@ -1212,13 +1212,12 @@ public class MiuiWidgetSettingsActivity extends Activity {
         countLp.setMargins(dp(3), 0, 0, 0);
         head.addView(count, countLp);
         content.addView(head, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
 
         TextView divider = new TextView(this);
         divider.setBackgroundColor(MiuiPickupWidgetProvider.fg(this, 0x24));
         LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        dividerLp.setMargins(0, dp(3), 0, 0);
         content.addView(divider, dividerLp);
 
         LinearLayout rows = new LinearLayout(this);
@@ -1625,19 +1624,40 @@ public class MiuiWidgetSettingsActivity extends Activity {
         row.addView(check, checkLp);
     }
 
-    /** 2×2 预览加一行：只有取件码，行高按权重铺满正文（与真实组件一致）。 */
+    /** 2×2 预览加一行：取件码左、实心完成按钮右，结构与真实 RemoteViews 一致。 */
     private void addSmallPreviewRow(PreviewPage page, int index, boolean picked,
                                     String codeText) {
         float scale = MiuiWidgetPrefs.fontScale(this);
         float codeScale = Math.min(scale, 1f);
-        TextView code = UiKit.text(this, "", 17f * codeScale,
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView code = UiKit.text(this, "", 13f * codeScale,
                 previewRowColor(index, picked ? 0x66 : 0xFF));
         code.setTypeface(Typeface.create("monospace", Typeface.BOLD));
         code.setIncludeFontPadding(false);
         code.setGravity(Gravity.CENTER_VERTICAL);
         code.setMaxLines(1);
         code.setText(picked ? MiuiPickupWidgetProvider.strikeText(codeText) : codeText);
-        page.rows.addView(code, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        codeLp.setMargins(0, 0, dp(4), 0);
+        row.addView(code, codeLp);
+
+        TextView check = UiKit.text(this, "✓", 14f * Math.min(scale, 1f),
+                0xFFFFFFFF);
+        check.setGravity(Gravity.CENTER);
+        check.setIncludeFontPadding(false);
+        check.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        check.setBackgroundResource(MiuiPickupWidgetProvider.isLightTheme(this)
+                ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark);
+        if (picked) check.setVisibility(View.INVISIBLE);
+        LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        checkLp.setMargins(dp(4), 0, dp(2), 0);
+        row.addView(check, checkLp);
+
+        page.rows.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
     }
 

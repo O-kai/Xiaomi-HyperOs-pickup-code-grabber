@@ -180,7 +180,9 @@ public final class HonorWriter {
             c = ctx.getContentResolver().query(TASKS_URI, new String[]{"_id", "title"},
                     owned + " AND complete=0 AND delete_flag=0", null, null);
             if (c == null || !c.moveToFirst()) return;
-            String oldTitle = c.getString(c.getColumnIndex("title"));
+            int titleIndex = c.getColumnIndex("title");
+            if (titleIndex < 0) return;
+            String oldTitle = c.getString(titleIndex);
             TodoContentMerge.Result r = TodoContentMerge.fill(oldTitle, code, source, place);
             if (!r.changed) return;
             ContentValues v = new ContentValues();

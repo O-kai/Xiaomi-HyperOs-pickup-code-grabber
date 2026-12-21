@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#00000000" />
-    <stroke android:width="1dp" android:color="#99AFC4E8" />
-    <corners android:radius="13dp" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 底部偏移层模拟轻微投影，RemoteViews 可安全 inflate。 -->
+    <item android:left="1dp" android:top="2dp">
+        <shape android:shape="oval">
+            <solid android:color="#55000000" />
+        </shape>
+    </item>
+    <item android:bottom="2dp">
+        <shape android:shape="oval">
+            <!-- 与 HyperOS 桌面组件的半透明灰蓝圆一致。 -->
+            <solid android:color="#8C8D98A3" />
+        </shape>
+    </item>
+</layer-list>

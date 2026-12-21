@@ -61,8 +61,12 @@ public class MissedSmsStore {
     public static void setEnabled(Context ctx, boolean on) {
         if (ctx == null) return;
         try {
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit().putBoolean(KEY_MISSED_ENABLED, on).apply();
+            SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor e = sp.edit().putBoolean(KEY_MISSED_ENABLED, on);
+            // Turning the diagnostic document off is an explicit privacy action.
+            // Remove already captured message bodies instead of leaving them behind.
+            if (!on) e.remove(KEY_MISSED_LIST);
+            e.apply();
         } catch (Throwable ignored) {
         }
     }

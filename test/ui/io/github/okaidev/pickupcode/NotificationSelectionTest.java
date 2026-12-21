@@ -36,6 +36,10 @@ public class NotificationSelectionTest {
         NotificationSelection.automatic(context);
         NotesBackend.saveSelection(context, Collections.singleton(NotesBackend.TARGET_LOCAL));
         Settings.System.putInt(context.getContentResolver(), "notification_focus_protocol", 4);
+        // Surface notifications are opt-in in production. Enable both capabilities explicitly
+        // here because these tests assert the aggregate island/rear payloads.
+        XiaomiSurfaces.setIslandEnabled(context, true);
+        XiaomiSurfaces.setRearEnabled(context, true);
         PackageInfo host = new PackageInfo();
         host.packageName = RearHostHook.HOST;
         host.applicationInfo = new ApplicationInfo();

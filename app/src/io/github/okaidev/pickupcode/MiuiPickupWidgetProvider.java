@@ -561,11 +561,18 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         {
             float d = context.getResources().getDisplayMetrics().density;
             int hPad = Math.round(10f * d);
-            int vPad = Math.round(8f * d);
+            // 与 2×2 布局保持上下各 5dp，避免 RemoteViews 运行时 padding
+            // 把负一屏正文区再压缩一截，导致两种尺寸的行高不一致。
+            int vPad = Math.round(5f * d);
             rv.setViewPadding(R.id.widget_card, hPad, vPad, hPad, vPad);
-            for (int i = 0; i < MAX_ROWS; i++) {
-                rv.setViewLayoutWidth(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
-                rv.setViewLayoutHeight(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                for (int i = 0; i < MAX_ROWS; i++) {
+                    // XML 的默认 28dp 只适合负一屏。按实际卡片高度更新整行，
+                    // 让桌面 4×2 和负一屏都把正文区完整用起来。
+                    rv.setViewLayoutHeight(ROW_IDS[i], metrics[2], TypedValue.COMPLEX_UNIT_DIP);
+                    rv.setViewLayoutWidth(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
+                    rv.setViewLayoutHeight(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
+                }
             }
         }
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
@@ -699,7 +706,9 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             // 已取的记录不再显示 ✓（没什么可点的了）。
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
-                rv.setTextColor(DONE_IDS[i], accentColor(context, 0xFF));
+                // 完成按钮现在是实心圆，使用高对比度白色勾，避免原先
+                // 与空心边框同色时出现“看起来点不着”的弱反馈。
+                rv.setTextColor(DONE_IDS[i], 0xFFFFFFFF);
                 rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 16f * scale);
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
@@ -807,9 +816,15 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         // 桌面与负一屏的 options 都停留在 123dp，而卡片按内容实际约 151~154dp；
         // 统一至少按 154dp 计算（(154 - 20 - 26) / 36 = 3 行），不再因宿主不同出现两套观感。
         int effectiveHeight = Math.max(heightDp, 154);
-        int rows = MiuiWidgetPrefs.rowsForStandardHeight(effectiveHeight, widthDp, MAX_ROWS);
+        // HyperOS 负一屏把 2×2 与 4×2 放在同一高度基准内。options 里的
+        // MIN_HEIGHT 经常仍是旧的 123dp，因此只要识别出负一屏就固定为四行，
+        // 与 2×2 的 4 行槽位及 28dp 行高保持一致。
+        boolean negative = isNegativeHost(context, widgetId);
+        int rows = negative ? 4
+                : MiuiWidgetPrefs.rowsForStandardHeight(effectiveHeight, widthDp, MAX_ROWS);
         // 标题 32dp + 分隔线 1dp + 上下各 5dp；正文按实际行数均分。
-        int rowDp = Math.max(20, (effectiveHeight - 10 - 32 - 1) / Math.max(1, rows));
+        int rowDp = Math.max(20, Math.round((effectiveHeight - 10 - 32 - 1)
+                / (float) Math.max(1, rows)));
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "WIDGET size: id=" + widgetId + " h=" + heightDp + "dp w=" + widthDp
                     + "dp -> rows=" + rows + " rowH=" + rowDp + "dp");
@@ -831,7 +846,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
     }
 
     /** 打勾：标记已取件。广播（不启动界面）。 */
-    private static PendingIntent doneAction(Context context, long recordId) {
+    static PendingIntent doneAction(Context context, long recordId) {
         return broadcast(context, ACTION_DONE, recordId, 2);
     }
 

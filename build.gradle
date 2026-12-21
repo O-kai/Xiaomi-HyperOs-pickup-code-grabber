@@ -2,3 +2,13 @@
 plugins {
     id 'com.android.application' version '9.1.1' apply false
 }
+
+// AGP's Windows unit-test worker cannot load test classes when the generated
+// build/test classpath contains non-ASCII path segments. Keep normal output in
+// the project for ASCII checkouts, and use a stable D: ASCII build root for the
+// same repository when it is opened from a localized Windows directory.
+allprojects { p ->
+    if (p.projectDir.absolutePath.chars.any { it > 127 }) {
+        p.layout.buildDirectory.set(file("D:/_gradle-ascii-build/${p.name}"))
+    }
+}

@@ -217,7 +217,7 @@ public class TodoWriter {
                 // 这里不再碰系统库。仍走一遍去重集合，
                 // 保证同一条短信重发不会重复提醒。
                 ok = true;
-                Log.i(TAG, "TODO SKIP (no todo target): " + code);
+                Log.i(TAG, "TODO SKIP (no todo target): " + Privacy.code(code));
             } else {
                 // Check every target before inserting, even on the next day or after
                 // fingerprint eviction. Partial retries must not duplicate successful targets.
@@ -242,11 +242,11 @@ public class TodoWriter {
             }
             if (ok) {
                 wrote.add(code);
-                Log.i(TAG, "TODO OK: code=" + code);
+                Log.i(TAG, "TODO OK: " + Privacy.code(code));
             } else {
                 failedCount++;
                 failureDiagnostic = lastWriteDiag;
-                Log.e(TAG, "TODO FAIL: code=" + code);
+                Log.e(TAG, "TODO FAIL: " + Privacy.code(code));
                 // v3.1.0 修复：写入失败必须把指纹撤掉。
                 // 否则一次 su 授权超时 / sqlite3 异常，就会让这个取件码被去重永久挡掉——
                 // 用户再也收不到这条提醒，且界面上看不出任何异常。
@@ -372,7 +372,7 @@ public class TodoWriter {
                     ObsidianBackend.fillBlankInText(text, code, source, place);
             if (mr == null || !mr.changed) return;
             ObsidianStore.Result w = ObsidianStore.writeText(target, mr.text);
-            if (w.ok) Log.i(TAG, "FILL BLANK: obsidian code=" + code);
+            if (w.ok) Log.i(TAG, "FILL BLANK: obsidian " + Privacy.code(code));
             else Log.w(TAG, "FILL BLANK(obsidian) 写回失败：" + w.detail);
         }
     }
@@ -401,7 +401,7 @@ public class TodoWriter {
                     String merged = NubiaNotesBackend.fillBlankInXml(xml, code, source, place);
                     if (merged == null || merged.equals(xml)) continue;
                     ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, merged);
-                    if (w.ok) Log.i(TAG, "FILL BLANK: nubia code=" + code);
+                    if (w.ok) Log.i(TAG, "FILL BLANK: nubia " + Privacy.code(code));
                     else Log.w(TAG, "FILL BLANK(nubia) 写回失败：" + w.detail);
                     return;
                 }
@@ -529,6 +529,20 @@ public class TodoWriter {
      * 同一个后端要对不同文件各跑一次探测，所以库路径必须能单独传进来。
      */
     public static String runSqlForPath(Context ctx, String backend, String dbPath, String sql) {
+        if (ctx == null || sql == null || sql.isEmpty()) {
+            lastWriteDiag = "SQL 参数为空";
+            return null;
+        }
+        if (dbPath == null || dbPath.isEmpty()) {
+            lastWriteDiag = "目标库路径为空";
+            return null;
+        }
+        String dbPathError = ObsidianStore.validateShellSafe(dbPath);
+        if (dbPathError != null) {
+            lastWriteDiag = "目标库路径非法：" + dbPathError;
+            Log.w(TAG, "runSqlForPath rejected unsafe db path: " + Privacy.path(dbPath));
+            return null;
+        }
         // v3.1.0：临时文件名唯一化。
         //   此前所有路径共用固定名 todo_sql.sql，而写入本方法的两条调用方互不排斥：
         //     · writeTodo（static synchronized，锁 TodoWriter.class）
@@ -601,8 +615,8 @@ public class TodoWriter {
             lastWriteDiag = "SQL 执行已中断";
             return null;
         } catch (Throwable t) {
-            lastWriteDiag = "runSqlForOutput 异常: " + t;
-            Log.e(TAG, "runSqlForOutput err: " + t);
+            lastWriteDiag = "runSqlForOutput 异常: " + Privacy.error(t);
+            Log.e(TAG, "runSqlForOutput err: " + Privacy.error(t));
             return null;
         } finally {
             // v3.1.0：唯一化临时文件必须用完即删，否则 filesDir 会越积越多
@@ -819,13 +833,13 @@ public class TodoWriter {
      */
     private static boolean writeObsidian(Context ctx, String content, String place) {
         if (!ObsidianBackend.isConfigured(ctx)) {
-            lastWriteDiag = "未配置 Obsidian 库路径：" + ObsidianBackend.describe(ctx);
-            Log.e(TAG, "obsidian not configured: " + ObsidianBackend.describe(ctx));
+            lastWriteDiag = "未配置 Obsidian 库路径";
+            Log.e(TAG, "obsidian not configured");
             return false;
         }
         String target = ObsidianBackend.targetPath(ctx);
         if (target == null) {
-            lastWriteDiag = "Obsidian 目标路径校验未通过：" + ObsidianBackend.describe(ctx);
+            lastWriteDiag = "Obsidian 目标路径校验未通过";
             return false;
         }
         // 配置读取统一走 ObsidianBackend 的三个 getter，默认值与设置页保持一致
@@ -837,8 +851,9 @@ public class TodoWriter {
         synchronized (ObsidianStore.writeLockFor(target)) {
             String existing = ObsidianStore.readText(target);
             if (ObsidianBackend.mustRefuseWrite(existing, ObsidianStore.fileExists(target))) {
-                lastWriteDiag = "Obsidian 文件存在但读取失败，为防数据丢失已跳过：" + target;
-                Log.e(TAG, "TODO SKIP(obsidian): 读取失败，拒绝写入 " + target);
+                lastWriteDiag = "Obsidian 文件存在但读取失败，为防数据丢失已跳过（文件="
+                        + Privacy.path(target) + "）";
+                Log.e(TAG, "TODO SKIP(obsidian): 读取失败，拒绝写入文件=" + Privacy.path(target));
                 Notifier.notifyWriteFailed(ctx, "Obsidian 笔记读取失败（已防误删，未写入）");
                 return false;
             }
@@ -856,7 +871,7 @@ public class TodoWriter {
                 }
             }
             if (existing != null && containsSameCode(existing, content)) {
-                lastWriteDiag = "OK（Obsidian → 文件里已有该取件码，跳过）" + target;
+                lastWriteDiag = "OK（Obsidian → 文件里已有该取件码，跳过）";
                 return true;
             }
             String locker = ObsidianBackend.extractLockerLabel(place);
@@ -872,7 +887,7 @@ public class TodoWriter {
                     boolean needHead = existing == null || existing.trim().isEmpty();
                     String body = needHead ? ObsidianBackend.fileHeader() + g.text : g.text;
                     ObsidianStore.Result w = ObsidianStore.writeText(target, body);
-                    lastWriteDiag = w.ok ? "OK（Obsidian → " + locker + " → " + target + "）"
+                    lastWriteDiag = w.ok ? "OK（Obsidian → " + locker + "）"
                             : "Obsidian 分组写入失败：" + w.detail;
                     return w.ok;
                 }
@@ -947,7 +962,7 @@ public class TodoWriter {
             // 连 su 回显都没拿到。打出「通道状态」才能区分「命令失败」和「命令没跑」。
             String so = xr == null ? "" : (xr[0] == null ? "" : xr[0]);
             String se = xr == null ? "" : (xr[1] == null ? "" : xr[1]);
-            lastWriteDiag = "nubia：写正文 XML 失败 → " + xmlPath
+            lastWriteDiag = "nubia：写正文 XML 失败 → 文件=" + Privacy.path(xmlPath)
                     + " | 通道=" + (xr == null ? "无返回" : "有返回")
                     + " | stdout=" + (so.trim().isEmpty() ? "(空)" : tail(so, 200))
                     + " | stderr=" + (se.trim().isEmpty() ? "(空)" : tail(se, 200));
@@ -955,8 +970,8 @@ public class TodoWriter {
         }
         boolean ok = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
                 ".timeout 5000\n" + plan.sql) != null;
-        lastWriteDiag = ok ? "OK（nubia 待办 → " + d.dbPath + " + " + plan.xmlFileName + "）"
-                : "nubia：db 插入失败（正文 XML 已写入 " + xmlPath + "）";
+        lastWriteDiag = ok ? "OK（nubia 待办，文件=" + Privacy.path(plan.xmlFileName) + "）"
+                : "nubia：db 插入失败（正文 XML 已写入文件=" + Privacy.path(xmlPath) + "）";
         return ok;
     }
 
@@ -997,7 +1012,7 @@ public class TodoWriter {
                     runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
                             ".timeout 5000\nUPDATE notes SET modify=1,"
                                     + " modified=strftime('%s','now')*1000 WHERE _id=" + row[0] + ";\n");
-                    lastWriteDiag = "OK（nubia 追加到同柜待办「" + locker + "」→ " + row[1] + "）";
+                    lastWriteDiag = "OK（nubia 追加到同柜待办，文件=" + Privacy.path(row[1]) + "）";
                     return true;
                 }
             }
@@ -1096,7 +1111,7 @@ public class TodoWriter {
             }
         }
         // 找不到不是「成功」：让上层如实显示失败，否则用户以为已经标记了
-        lastWriteDiag = "nubia 已取件：没找到含该取件码的待办（" + code + "）";
+        lastWriteDiag = "nubia 已取件：没找到含该取件码的待办（" + Privacy.code(code) + "）";
         return false;
     }
 
@@ -1110,7 +1125,7 @@ public class TodoWriter {
         synchronized (ObsidianStore.writeLockFor(target)) {
             String text = ObsidianStore.readText(target);
             if (text == null) {
-                lastWriteDiag = "读取 Obsidian 文件失败：" + target;
+                lastWriteDiag = "读取 Obsidian 文件失败：" + Privacy.path(target);
                 return false;
             }
             ObsidianBackend.ChangeResult cr = ObsidianBackend.markDoneInText(text, code);
@@ -1162,6 +1177,11 @@ public class TodoWriter {
     }
 
     private static String buildSuCmd(Context ctx, String backend, String dbPath, File sqlFile) {
+        if (ObsidianStore.validateShellSafe(dbPath) != null
+                || sqlFile == null
+                || ObsidianStore.validateShellSafe(sqlFile.getAbsolutePath()) != null) {
+            return "false";
+        }
         // 自愈式：每次写入前确保目录/文件可访问（App su 子进程缺 DAC 特权，需要放开；仅小米后端需要）
         // LD_LIBRARY_PATH 必须写在命令串内（su 会保留命令行内的环境变量赋值）
         return NotesBackend.chmodCmdOf(backend)

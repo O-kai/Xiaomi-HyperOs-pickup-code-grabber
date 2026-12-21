@@ -107,7 +107,7 @@ public class TodoProvider extends ContentProvider {
                     && code.indexOf('-') > 0
                     && code.matches("[A-Za-z0-9-]+");
             if (!valid) {
-                Log.w(TAG, "MARK_DONE(call) 拒绝非法入参: " + code);
+                Log.w(TAG, "MARK_DONE(call) 拒绝非法入参: " + Privacy.code(code));
                 return error("invalid_code");
             }
             if (ctx == null) {
@@ -116,7 +116,7 @@ public class TodoProvider extends ContentProvider {
             // v4.0.3：写入目标可多选，标记已取也要覆盖所有勾选的库
             int okCount = TodoWriter.markDoneAll(ctx, code);
             int rc = okCount > 0 ? 0 : -1;
-            Log.i(TAG, "MARK_DONE(call): code=" + code + " rc=" + rc
+            Log.i(TAG, "MARK_DONE(call): " + Privacy.code(code) + " rc=" + rc
                     + " targets=" + okCount);
             Bundle r = new Bundle();
             r.putInt("rc", rc);
@@ -218,7 +218,7 @@ public class TodoProvider extends ContentProvider {
                 return r;
             }
 
-            Log.i(TAG, "PROVIDER-CALL: sender=" + sender + " ts=" + ts);
+            Log.i(TAG, "PROVIDER-CALL: sender=" + Privacy.sender(sender) + " ts=" + ts);
             // v3.0.0：发送方以显式参数传入（避免并发时号码与短信错配）
             // v2.8.0：预检放宽为「含快递特征词」——提取与漏抓错题本判定都在 handle 内完成
             boolean feature = PickupExtractor.hasFeatureWords(sender, body);
@@ -279,13 +279,13 @@ public class TodoProvider extends ContentProvider {
             if (!wrote.isEmpty()) {
                 Log.i(TAG, "PROVIDER-CALL: "
                         + ("local_only".equals(outcome.status) ? "仅记入内部记录 " : "已写入待办 ")
-                        + wrote);
+                        + wrote.size() + "条");
                 Notifier.notifyCodes(ctx, wrote, null);
                 notified = true;
             } else if (localNew) {
                 // 系统待办已存在（或写入失败），但本地库首次记录：仍然提醒，
                 // 因为本地取件库是 4.0 的事实源。
-                Log.i(TAG, "PROVIDER-CALL: 本地首次记录 " + parsed);
+                Log.i(TAG, "PROVIDER-CALL: 本地首次记录 " + parsed.size() + "条");
                 Notifier.notifyCodes(ctx, parsed, null);
                 notified = true;
             } else if (outcome.failedCount > 0 && !blacklisted) {

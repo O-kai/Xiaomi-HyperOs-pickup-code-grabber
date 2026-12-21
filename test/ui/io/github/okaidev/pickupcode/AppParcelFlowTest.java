@@ -57,6 +57,10 @@ public class AppParcelFlowTest {
         rearHost.applicationInfo = new ApplicationInfo();
         rearHost.applicationInfo.packageName = rearHost.packageName;
         shadowOf(context.getPackageManager()).installPackage(rearHost);
+        // The app keeps Xiaomi surfaces opt-in by default. This end-to-end test explicitly
+        // covers the aggregate island and rear-screen payloads.
+        XiaomiSurfaces.setIslandEnabled(context, true);
+        XiaomiSurfaces.setRearEnabled(context, true);
         TodoProvider provider = Robolectric.buildContentProvider(TodoProvider.class).create().get();
         ExecutorService binder = Executors.newSingleThreadExecutor();
         try {

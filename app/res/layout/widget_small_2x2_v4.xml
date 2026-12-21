@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 取件码助手 2×2 负一屏小组件 v3：纯取件码清单。
-     顶部标题区 26dp，正文最多 4 行（默认保证 3 行，宿主够高时显示 4 行），
-     每行只有取件码，不再显示地址；行高按权重均分，1~3 条时按实际条数铺满。 -->
+     顶部标题区 32dp，正文固定 4 行槽位，负一屏与 4×2 组件共用垂直基准，
+     每行显示取件码和完成按钮，不再显示地址；不足 4 条时保留统一行高，避免内容跳动。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
@@ -23,7 +23,7 @@
         <LinearLayout
             android:id="@+id/widget_small_header"
             android:layout_width="match_parent"
-            android:layout_height="26dp"
+            android:layout_height="32dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -67,7 +67,6 @@
             android:id="@+id/widget_small_divider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginTop="3dp"
             android:background="#24F6F1E8" />
 
         <FrameLayout
@@ -81,54 +80,146 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/widget_small_code_1"
+                <LinearLayout
+                    android:id="@+id/widget_small_row_1"
                     android:layout_width="match_parent"
                     android:layout_height="28dp"
-                    android:fontFamily="monospace"
                     android:gravity="center_vertical"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:textColor="#F6F1E8"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/widget_small_code_2"
+                    <TextView
+                        android:id="@+id/widget_small_code_1"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:gravity="center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:textColor="#F6F1E8"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_small_done_1"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="2dp"
+                        android:background="@drawable/widget_done_bg_dark"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="✓"
+                        android:textColor="#24324A"
+                        android:textSize="14sp"
+                        android:visibility="invisible" />
+                </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/widget_small_row_2"
                     android:layout_width="match_parent"
                     android:layout_height="28dp"
-                    android:fontFamily="monospace"
                     android:gravity="center_vertical"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:textColor="#F6F1E8"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/widget_small_code_3"
+                    <TextView
+                        android:id="@+id/widget_small_code_2"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:gravity="center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:textColor="#F6F1E8"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_small_done_2"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="2dp"
+                        android:background="@drawable/widget_done_bg_dark"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="✓"
+                        android:textColor="#24324A"
+                        android:textSize="14sp"
+                        android:visibility="invisible" />
+                </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/widget_small_row_3"
                     android:layout_width="match_parent"
                     android:layout_height="28dp"
-                    android:fontFamily="monospace"
                     android:gravity="center_vertical"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:textColor="#F6F1E8"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/widget_small_code_4"
+                    <TextView
+                        android:id="@+id/widget_small_code_3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:gravity="center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:textColor="#F6F1E8"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_small_done_3"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="2dp"
+                        android:background="@drawable/widget_done_bg_dark"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="✓"
+                        android:textColor="#24324A"
+                        android:textSize="14sp"
+                        android:visibility="invisible" />
+                </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/widget_small_row_4"
                     android:layout_width="match_parent"
                     android:layout_height="28dp"
-                    android:fontFamily="monospace"
                     android:gravity="center_vertical"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:textColor="#F6F1E8"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/widget_small_code_4"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:gravity="center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:textColor="#F6F1E8"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_small_done_4"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="2dp"
+                        android:background="@drawable/widget_done_bg_dark"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="✓"
+                        android:textColor="#24324A"
+                        android:textSize="14sp"
+                        android:visibility="invisible" />
+                </LinearLayout>
             </LinearLayout>
 
             <LinearLayout

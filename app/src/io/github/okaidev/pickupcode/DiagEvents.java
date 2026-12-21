@@ -79,7 +79,7 @@ final class DiagEvents {
             o.put("t", e.eventTime > 0 && e.eventTime <= at ? e.eventTime : at);
             o.put("kind", e.kind == null ? "" : e.kind);
             o.put("stage", e.stage == null ? "" : e.stage);
-            o.put("sender", snippet(e.sender, 80));
+            o.put("sender", Privacy.sender(e.sender));
             o.put("len", e.len);
             o.put("feature", e.feature ? 1 : 0);
             o.put("black", e.blacklisted ? 1 : 0);

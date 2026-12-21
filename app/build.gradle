@@ -268,12 +268,11 @@ android {
             java.srcDirs = ['debug-src']
             manifest.srcFile 'debug/AndroidManifest.xml'
         }
-        test {
-            java.srcDirs = ['../test/ui']
-        }
         main {
             manifest.srcFile 'AndroidManifest.xml'
-            java.srcDirs = ['src', rulesGenJavaDir]
+            // Keep the legacy main sources under src/io while allowing the
+            // standard Android unit-test layout under src/test/java.
+            java.srcDirs = ['src/io', rulesGenJavaDir]
             res.srcDirs = ['res']
             assets.srcDirs = ['assets', rulesGenAssetsDir]
             // v4.1.0：META-INF/xposed/scope.list 走这里打进 APK 根目录，

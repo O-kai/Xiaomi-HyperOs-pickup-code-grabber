@@ -30,6 +30,10 @@ public class ParcelSurfacesTest {
         context = RuntimeEnvironment.getApplication();
         context.getSharedPreferences("pickup_widget", 0).edit().clear().commit();
         Settings.System.putInt(context.getContentResolver(), "notification_focus_protocol", 3);
+        // Production defaults keep both Xiaomi surfaces off. These tests exercise their
+        // payloads directly, so opt in explicitly without changing product defaults.
+        XiaomiSurfaces.setIslandEnabled(context, true);
+        XiaomiSurfaces.setRearEnabled(context, true);
         WidgetPrefs.setShowMode(context, WidgetPrefs.SHOW_ALL);
     }
 
