@@ -593,9 +593,9 @@ public class PickupListActivity extends Activity {
         // 吞掉详情区里的点击，别冒泡到卡片的「复制取件码」
         detail.setOnClickListener(v -> { });
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END);
+        // 操作按钮改用流式行：窄屏（如 FHD+ 分辨率下可用宽度仅约 360dp）或大字号时，
+        // 一行排不下就整体换到下一行靠右，不再把「删除」挤成竖排或顶出屏幕。
+        UiKit.FlowLayout actions = new UiKit.FlowLayout(this, dp(6));
 
         TextView full = action("完整信息");
         full.setOnClickListener(v -> toggleExpanded(record, detail));
@@ -740,7 +740,10 @@ public class PickupListActivity extends Activity {
 
     private TextView action(String label) {
         TextView v = UiKit.text(this, label, 13, p.accentInk);
-        v.setPadding(dp(14), dp(8), dp(14), dp(8));
+        v.setSingleLine(true);
+        // 横向内边距 12dp：360dp 窄屏（FHD+ 分辨率）待取卡片带左侧竖条时，
+        // 四个按钮（含「删除」）也能单行放下；再窄或大字号由 FlowLayout 自动换行兜底。
+        v.setPadding(dp(12), dp(8), dp(12), dp(8));
         v.setBackground(UiKit.bg(p.chipBg, this, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);

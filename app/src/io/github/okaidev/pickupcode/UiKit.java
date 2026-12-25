@@ -1031,4 +1031,107 @@ public final class UiKit {
         holder[0] = dialog(a, p, iconRes, title, null, list, ghost("取消", null));
         return holder[0];
     }
+
+    // ================================================================
+    //  流式行：一行放不下自动换行、每行靠右（窄屏/大字号下按钮不挤成竖排）
+    // ================================================================
+
+    public static class FlowLayout extends ViewGroup {
+        private final int gapY;
+
+        public FlowLayout(Context ctx) {
+            this(ctx, 0);
+        }
+
+        public FlowLayout(Context ctx, int gapY) {
+            super(ctx);
+            this.gapY = gapY;
+        }
+
+        private static int marginStart(View c) {
+            ViewGroup.LayoutParams lp = c.getLayoutParams();
+            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).leftMargin : 0;
+        }
+
+        private static int marginEnd(View c) {
+            ViewGroup.LayoutParams lp = c.getLayoutParams();
+            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).rightMargin : 0;
+        }
+
+        @Override
+        protected ViewGroup.LayoutParams generateDefaultLayoutParams() {
+            return new MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int mode = MeasureSpec.getMode(widthMeasureSpec);
+            int size = MeasureSpec.getSize(widthMeasureSpec);
+            int limit = mode == MeasureSpec.UNSPECIFIED
+                    ? Integer.MAX_VALUE
+                    : size - getPaddingLeft() - getPaddingRight();
+
+            int x = 0, y = 0, lineH = 0, maxLineW = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+                measureChild(child, widthMeasureSpec, heightMeasureSpec);
+                // 行首不留左侧外边距（它只是按钮之间的间距），避免白白占掉一段宽度
+                int cw = child.getMeasuredWidth() + (x > 0 ? marginStart(child) : 0) + marginEnd(child);
+                int ch = child.getMeasuredHeight();
+                if (x > 0 && x + cw > limit) {
+                    y += lineH + gapY;
+                    x = 0;
+                    lineH = 0;
+                    cw = child.getMeasuredWidth() + marginEnd(child);
+                }
+                x += cw;
+                if (x > maxLineW) maxLineW = x;
+                if (ch > lineH) lineH = ch;
+            }
+            int w = maxLineW + getPaddingLeft() + getPaddingRight();
+            int h = y + lineH + getPaddingTop() + getPaddingBottom();
+            setMeasuredDimension(resolveSize(w, widthMeasureSpec),
+                    resolveSize(h, heightMeasureSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int contentW = (r - l) - getPaddingLeft() - getPaddingRight();
+            int top = getPaddingTop();
+            int i = 0, n = getChildCount();
+            while (i < n) {
+                while (i < n && getChildAt(i).getVisibility() == GONE) i++;
+                if (i >= n) break;
+                // 先量出这一行能放哪些子项
+                int lineStart = i, lineW = 0, lineH = 0, j = i;
+                while (j < n) {
+                    View c = getChildAt(j);
+                    if (c.getVisibility() == GONE) { j++; continue; }
+                    // 行首不计左侧外边距，与 onMeasure 保持一致
+                    int cw = c.getMeasuredWidth() + (lineW > 0 ? marginStart(c) : 0) + marginEnd(c);
+                    if (lineW > 0 && lineW + cw > contentW) break;
+                    lineW += cw;
+                    if (c.getMeasuredHeight() > lineH) lineH = c.getMeasuredHeight();
+                    j++;
+                }
+                // 整行靠右摆放；单行超宽时才从左边开始（不裁掉左端）
+                int x = Math.max(0, contentW - lineW);
+                boolean firstOnLine = true;
+                for (int k = lineStart; k < j; k++) {
+                    View c = getChildAt(k);
+                    if (c.getVisibility() == GONE) continue;
+                    int cw = c.getMeasuredWidth();
+                    int gap = firstOnLine ? 0 : marginStart(c);
+                    int cx = getPaddingLeft() + x + gap;
+                    c.layout(cx, top, cx + cw, top + c.getMeasuredHeight());
+                    x += gap + cw + marginEnd(c);
+                    firstOnLine = false;
+                }
+                top += lineH + gapY;
+                i = j;
+            }
+        }
+    }
 }
