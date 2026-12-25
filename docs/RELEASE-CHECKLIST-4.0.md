@@ -1,8 +1,7 @@
 # 4.5.0 发布检查清单
 
-> 当前状态（2026-12-26）：版本已结算为 **4.5.0 / 450**，`release/4.0` 已推送到
-> `origin/release/4.0`。**tag、GitHub Release、镜像同步与最终截图统一留到真正发版时再做**；
-> 平时只按正常流程推 `release/4.0` 与同步文档。
+> 当前状态（2026-12-26）：**4.5.0 已发布**（tag `v4.5.0`、主仓 Release、镜像 `450-4.5.0` 已完成并回读校验）。
+> 下一版按正常流程推 `release/4.0` 与同步文档，真正发版时再打新 tag / 发 Release / 同步镜像。
 >
 > 顺序不能乱：先保证代码对、文档对，再推送——真正发版时再打 tag / 发 Release / 同步镜像。
 
@@ -60,19 +59,19 @@ git push origin release/4.0
 
 ---
 
-## 3. 真正发版时才做的动作（目前全部未做）
+## 3. 真正发版时才做的动作（2026-12-26 已完成 4.5.0）
 
-- [ ] **按最终版本重拍截图**（首页 / 设置 / 取件记录 / 桌面组件 / 负一屏组件）；旧截图作废
-- [ ] 确认 `CHANGELOG.md` 的 `## [4.5.0] - 日期` 并提交
-- [ ] 打并推送 tag `v4.5.0`；主仓快进 `main`：
+- [x] **按最终版本重拍截图**（首页 / 设置 / 取件记录 / 桌面组件 / 负一屏组件）；旧截图作废
+- [x] 确认 `CHANGELOG.md` 的 `## [4.5.0] - 日期` 并提交
+- [x] 打并推送 tag `v4.5.0`；主仓快进 `main`：
       `git push git@github.com:O-kai/Xiaomi-HyperOs-pickup-code-grabber.git release/4.0:main`
-- [ ] 主仓 GitHub Release `v4.5.0`：正文见 §4，附件挂**本地用生产 keystore 签名的 release APK**（CI 只出 debug）
-- [ ] **LSPosed 镜像仓库**（`Xposed-Modules-Repo/io.github.okaidev.pickupcode`）：
+- [x] 主仓 GitHub Release `v4.5.0`：正文见 §4，附件挂**本地用生产 keystore 签名的 release APK**（CI 只出 debug）
+- [x] **LSPosed 镜像仓库**（`Xposed-Modules-Repo/io.github.okaidev.pickupcode`）：
       - 更新 `SUMMARY` 与 `README.md`（内容见 `docs/mirror/`）
       - tag 必须是 `450-4.5.0`（`versionCode-versionName`），附同一个 APK
       - 用 **classic token**（`github的token/gh-classic.txt`）；fine-grained token 对外部协作者会 403
       - 发完 5~60 分钟内，模块商店页会自动刷新
-- [ ] 主仓正文取 tag 的 `docs/release-notes-4.5.0.md`；镜像正文取 tag 的 `docs/mirror/RELEASE-4.5.0.md`（短版，沿用 4.4.0 口径），两边各自与 tag 内文件逐字一致
+- [x] 主仓正文取 tag 的 `docs/release-notes-4.5.0.md`；镜像正文取 tag 的 `docs/mirror/RELEASE-4.5.0.md`（短版，沿用 4.4.0 口径），两边各自与 tag 内文件逐字一致
 
 ---
 

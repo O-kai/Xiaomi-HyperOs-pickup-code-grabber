@@ -5,6 +5,19 @@
 
 ---
 
+## 4.5.0 已发布（2026-12-26）
+
+### 发布记录（2026-12-26）
+
+- 发版提交 `0b0cbf7`；`main` 快进到 `0b0cbf7`，annotated tag `v4.5.0` 已推送
+- 主仓 Release `v4.5.0`（id 497723850）：标题 `v4.5.0 · 小米负一屏组件与 App 内包裹提取`；正文取 tag 内 `docs/release-notes-4.5.0.md`；附件 `pickup-code-grabber-4.5.0-release.apk`
+- APK：6,745,039 字节，SHA256 `915b230bbcb4da50d65c1e2d04535b3788e2d8dab29dfd43da2b53dbf7b186af`，v2 签名通过，`versionCode 450 / versionName 4.5.0`
+- 镜像仓 tag `450-4.5.0`（目标提交 `4376796c`，已更新 `SUMMARY` 与 `README.md` 到 4.5.0）；Release `4.5.0`（id 497724183）：正文取 tag 内 `docs/mirror/RELEASE-4.5.0.md`；附件 `pickup-code-grabber-v4.5.0.apk`（同一个 APK）
+- 发版回读：两仓正文分别与 tag 内文件逐字一致；附件大小与 SHA256 与本地一致；镜像文件与本地一致
+- 发版后：`docs/release-notes-4.5.0.md` 冻结；下一版说明写 `docs/release-notes-next.md`；CHANGELOG 起 `## [未发布]`
+
+---
+
 ## 4.4.0 已发布（2026-12-16）
 
 > 下面「4.0.5 之后」那几节是历史记录，已完成，不要照着它们干活。
