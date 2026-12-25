@@ -72,7 +72,7 @@ git push origin release/4.0
       - tag 必须是 `450-4.5.0`（`versionCode-versionName`），附同一个 APK
       - 用 **classic token**（`github的token/gh-classic.txt`）；fine-grained token 对外部协作者会 403
       - 发完 5~60 分钟内，模块商店页会自动刷新
-- [ ] 主仓与镜像仓 Release 正文逐字比对 `body` 一致
+- [ ] 主仓正文取 tag 的 `docs/release-notes-4.5.0.md`；镜像正文取 tag 的 `docs/mirror/RELEASE-4.5.0.md`（短版，沿用 4.4.0 口径），两边各自与 tag 内文件逐字一致
 
 ---
 
@@ -87,14 +87,14 @@ git push origin release/4.0
 ```bash
 # 主仓与镜像仓的 Release 正文，都从 tag 的树里取
 git show v4.5.0:docs/release-notes-4.5.0.md > /tmp/release-body.md
-git show 450-4.5.0:docs/release-notes-4.5.0.md   # 镜像 tag 指向同一份
+git show v4.5.0:docs/mirror/RELEASE-4.5.0.md > /tmp/mirror-body.md   # 镜像用短版
 ```
 
 配套两条纪律：
 
 1. **发布后该文件即冻结**，下一版的正文写到 `docs/release-notes-next.md`（发版时再改名），
    CHANGELOG 里也另起 `## [未发布]`，不要往已发版的段落里追加；
-2. 发完做一次**逐字比对**，主仓与镜像仓的正文必须完全相同：
+2. 发完做一次**逐字比对**：主仓 `body` 必须等于 tag 内 `release-notes-4.5.0.md`，镜像 `body` 必须等于 tag 内 `docs/mirror/RELEASE-4.5.0.md`（4.4.0 起镜像使用短版；关键是都不能混入未发布内容）：
    `GET /repos/{repo}/releases/tags/{tag}` → 比 `body`。差一个段落就是有问题。
 
 ---
