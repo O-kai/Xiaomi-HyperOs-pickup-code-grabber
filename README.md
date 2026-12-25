@@ -23,9 +23,10 @@
   <img src="docs/screenshots/settings.png" width="23%" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/widget.png" width="52%" />
+  <img src="docs/screenshots/widget.png" width="36%" />
+  <img src="docs/screenshots/negative_widget.png" width="36%" />
 </p>
-<p align="center"><sub>首页 · 取件记录 · 简洁模式 · 设置 · 桌面小组件</sub></p>
+<p align="center"><sub>首页 · 取件记录 · 简洁模式 · 设置 · 桌面小组件 · 小米负一屏组件</sub></p>
 
 <div align="center">
 
