@@ -1612,15 +1612,15 @@ public class MiuiWidgetSettingsActivity extends Activity {
         placeLp.setMargins(Math.round(dp(8) * k), 0, Math.round(dp(6) * k), 0);
         row.addView(place, placeLp);
 
-        TextView check = UiKit.text(this, "✓", 16f * k, 0xFFFFFFFF);
+        // 与桌面标准组件同款：半透明圆底 + 勾 + 阴影；深色主题白勾，浅色主题深勾。
+        boolean lightTheme = MiuiPickupWidgetProvider.isLightTheme(this);
+        TextView check = UiKit.text(this, "✓", 14f * k, lightTheme ? 0xFF1C1C1E : 0xFFFFFFFF);
         check.setGravity(Gravity.CENTER);
         check.setIncludeFontPadding(false);
-        check.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        check.setShadowLayer(dp(4), 0, dp(1.5f), 0xCC000000);
-        check.setBackgroundResource(MiuiPickupWidgetProvider.isLightTheme(this)
-                ? R.drawable.widget_done_bg_light : R.drawable.widget_done_bg_dark);
+        check.setShadowLayer(dp(4), 0, dp(1.5f), lightTheme ? 0xE6FFFFFF : 0xCC000000);
+        check.setBackgroundResource(R.drawable.widget_done_bg);
         if (picked) check.setVisibility(View.INVISIBLE);
-        int box = Math.round(dp(28) * k);
+        int box = Math.round(dp(24) * k);
         LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(box, box);
         checkLp.setMargins(0, 0, Math.round(dp(2) * k), 0);
         row.addView(check, checkLp);
@@ -1774,7 +1774,8 @@ public class MiuiWidgetSettingsActivity extends Activity {
             TextView check = (TextView) r.getChildAt(2);
             c.setTextSize(17f * scale * page.scale);
             pl.setTextSize(11f * scale * page.scale);
-            check.setTextSize(16f * scale * page.scale);
+            // 勾与桌面组件一样不随字体缩放，保持 14sp × 预览比例
+            check.setTextSize(14f * page.scale);
         }
     }
 

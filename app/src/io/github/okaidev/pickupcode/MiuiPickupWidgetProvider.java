@@ -349,9 +349,9 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         return MiuiWidgetPrefs.alpha(ctx);
     }
 
-    /** 桌面与负一屏统一固定 4 行槽位（v8）：不足 4 条停在前几行，不改字号和位置。 */
+    /** 桌面与负一屏统一固定 4 行槽位（v9）：不足 4 条停在前几行，不改字号和位置。 */
     static int layoutId(Context ctx) {
-        return isLightTheme(ctx) ? R.layout.widget_miui_v8_light : R.layout.widget_miui_v8;
+        return isLightTheme(ctx) ? R.layout.widget_miui_v9_light : R.layout.widget_miui_v9;
     }
 
     /** 背景：深/浅 × 七档透明度 */
@@ -538,7 +538,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         }
 
         // 换资源 id 是让 AppWidgetHostView 重新 inflate 的唯一手段；
-        // 桌面与负一屏统一使用 v8 固定 4 行槽位。
+        // 桌面与负一屏统一使用 v9 固定 4 行槽位（勾按钮与桌面标准组件同款）。
         RemoteViews rv = new RemoteViews(context.getPackageName(), layoutId(context));
         // 背景按「主题 × 七档透明度」切换；layout 里的默认背景只是兜底
         rv.setInt(R.id.widget_card, "setBackgroundResource", backgroundRes(context));
@@ -565,15 +565,6 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             // 把负一屏正文区再压缩一截，导致两种尺寸的行高不一致。
             int vPad = Math.round(5f * d);
             rv.setViewPadding(R.id.widget_card, hPad, vPad, hPad, vPad);
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                for (int i = 0; i < MAX_ROWS; i++) {
-                    // XML 的默认 28dp 只适合负一屏。按实际卡片高度更新整行，
-                    // 让桌面 4×2 和负一屏都把正文区完整用起来。
-                    rv.setViewLayoutHeight(ROW_IDS[i], metrics[2], TypedValue.COMPLEX_UNIT_DIP);
-                    rv.setViewLayoutWidth(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
-                    rv.setViewLayoutHeight(DONE_IDS[i], 26f, TypedValue.COMPLEX_UNIT_DIP);
-                }
-            }
         }
         int pendingTotal = snap == null ? 0 : snap.pendingTotal;
         List<PickupRecord> items = snap == null ? null : snap.items;
@@ -581,6 +572,18 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         // 桌面 211dp 卡片每行约 40dp，都能正常显示；不再让第三条之后的内容被挤掉。
         if (showAll && items != null) {
             rows = Math.min(MAX_ROWS, Math.max(rows, Math.min(items.size(), 4)));
+        }
+        // 行高必须按【最终行数】重算：上面 showAll 会把 3 行补到 4 行，
+        // 若沿用 widgetMetrics 按 3 行算出的行高，4 行就会撑出卡片、第 4 行被裁掉
+        // （负一屏 4×2 只显示 3 行的直接原因）。
+        int effectiveHeight = Math.max(metrics[1], 154);
+        float rowDp = Math.max(20, Math.round((effectiveHeight - 10 - 32 - 1)
+                / (float) Math.max(1, rows)));
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            for (int i = 0; i < MAX_ROWS; i++) {
+                // XML 的默认 28dp 只适合固定四行；按最终行数把行高铺满正文区。
+                rv.setViewLayoutHeight(ROW_IDS[i], rowDp, TypedValue.COMPLEX_UNIT_DIP);
+            }
         }
 
         // 标题与件数：
@@ -638,9 +641,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
         rv.setViewVisibility(R.id.widget_empty, empty ? View.VISIBLE : View.GONE);
         rv.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 12f * scale);
 
-        // v4.0.2 第三轮：行高改成按权重均分，位移量要用【实际行高】，
-        // 否则补位动画会错位。
-        float rowDp = metrics[2] * Math.max(1, metrics[0]) / Math.max(1, rows);
+        // 补位动画的位移量用上面按最终行数算出的真实行高，否则会错位。
         float rowPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, rowDp,
                 context.getResources().getDisplayMetrics());
 
@@ -706,10 +707,8 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             // 已取的记录不再显示 ✓（没什么可点的了）。
             if (pending) {
                 rv.setViewVisibility(DONE_IDS[i], View.VISIBLE);
-                // 完成按钮现在是实心圆，使用高对比度白色勾，避免原先
-                // 与空心边框同色时出现“看起来点不着”的弱反馈。
-                rv.setTextColor(DONE_IDS[i], 0xFFFFFFFF);
-                rv.setTextViewTextSize(DONE_IDS[i], TypedValue.COMPLEX_UNIT_SP, 16f * scale);
+                // 勾的样式与桌面标准组件同款（半透明圆底 + 勾 + 阴影），由布局按
+                // 深/浅主题给出，这里不再覆盖颜色与字号，两边才长得一样。
                 rv.setOnClickPendingIntent(DONE_IDS[i], doneAction(context, record.id));
             } else {
                 rv.setViewVisibility(DONE_IDS[i], View.INVISIBLE);
