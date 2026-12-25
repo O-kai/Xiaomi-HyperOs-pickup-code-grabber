@@ -74,7 +74,7 @@ public class WidgetDiagActivity extends Activity {
         // 说明压到一句：跑一遍 → 复制 → 发群。
         TextView intro = UiKit.text(this,
                 "桌面上组件显示错乱、点了没反应时，先在这里跑一遍，"
-                        + "再点「复制诊断信息」，把结果发到 QQ 群 901543676。",
+                        + "再点「复制诊断信息」，把结果发到 QQ 群 901543676 或公众号「欧锴的宝藏屋」。",
                 12.5f, P.muteInk);
         intro.setLineSpacing(dp(3), 1f);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
@@ -159,7 +159,7 @@ public class WidgetDiagActivity extends Activity {
                 allOk
                         ? "自检正常，但桌面上还是不对 → 那是桌面留着旧组件的视图："
                         + "长按组件「移除」，再重新添加一次。"
-                        : "自检失败 → 点下面的按钮复制结果，发到 QQ 群 901543676，"
+                        : "自检失败 → 点下面的按钮复制结果，发到 QQ 群 901543676 或公众号「欧锴的宝藏屋」，"
                         + "这份结果能直接定位到是哪一处不兼容。",
                 12f, P.muteInk);
         hint.setLineSpacing(dp(2), 1f);
@@ -250,7 +250,7 @@ public class WidgetDiagActivity extends Activity {
                     getSystemService(android.content.Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(
                     android.content.ClipData.newPlainText("小组件自检", txt));
-            Toast.makeText(this, "已复制，直接粘贴到 QQ 群即可", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "已复制，粘贴到 QQ 群或发给公众号即可", Toast.LENGTH_LONG).show();
         } catch (Throwable t) {
             Toast.makeText(this, "复制失败：" + t, Toast.LENGTH_SHORT).show();
         }

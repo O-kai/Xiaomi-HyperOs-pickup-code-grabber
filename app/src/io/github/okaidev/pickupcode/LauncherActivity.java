@@ -2536,7 +2536,8 @@ public class LauncherActivity extends Activity {
                         + "4. 需要 root（Magisk / KernelSU）授权一次；\n"
                         + "   sqlite3 缺失时首页会出现「一键部署」按钮\n\n"
                         + "5. 首次使用可点首页的「一键链路测试」验证整条链路\n\n"
-                        + "6. 交流反馈：QQ 群 901543676（进群备注「取件码助手」）";
+                        + "6. 交流反馈：QQ 群 901543676（进群备注「取件码助手」）\n"
+                        + "   或公众号「欧锴的宝藏屋」（微信搜索）";
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         TextView tv = UiKit.text(this, text, 13f, UiKit.INK2);
@@ -3283,7 +3284,7 @@ public class LauncherActivity extends Activity {
                         + "小米超级岛与背屏提醒，并重设计主应用与小组件界面");
 
         TextView tail = UiKit.text(this,
-                "LSPosed 模块仓库已上架，酷安同步更新\n遇到问题欢迎到 QQ 群或酷安主页找作者",
+                "LSPosed 模块仓库已上架，酷安同步更新\n遇到问题欢迎到 QQ 群、公众号或酷安主页找作者",
                 12f, UiKit.INK3);
         tail.setLineSpacing(dp(3), 1.05f);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -4398,15 +4399,17 @@ public class LauncherActivity extends Activity {
      * 反馈渠道选择（排查向导失败时的出口）。
      *
      * <p>v4.0.3 第二轮：去掉了 GitHub Issues——设置页那个独立入口已经删掉，
-     * 这里再留一个入口就等于「删了又没删」。现在只留 QQ 群和酷安两个。
+     * 这里再留一个入口就等于「删了又没删」。现在留 QQ 群、公众号和酷安三个。
      */
     private void showFeedbackChannels() {
         UiKit.chooser(this, P, R.drawable.ic_chat, "联系作者",
                 new CharSequence[]{
                         "QQ 群：901543676（复制群号）",
+                        "公众号：欧锴的宝藏屋（复制名称）",
                         "酷安（开发者主页）"
                 }, -1, which -> {
                     if (which == 0) copyQqGroup();
+                    else if (which == 1) copyWechatOfficial();
                     else openUrl(COOLAPK_URL);
                 });
     }
@@ -4419,7 +4422,7 @@ public class LauncherActivity extends Activity {
                 String where = Diagnostics.exportAndShare(this, report);
                 runOnUiThread(() -> Toast.makeText(this,
                         "报告已生成：" + where + "（已自动脱敏）\n"
-                                + "反馈渠道：QQ 群 901543676（备注「取件码助手」）/ 酷安开发者主页",
+                                + "反馈渠道：QQ 群 901543676（备注「取件码助手」）/ 公众号「欧锴的宝藏屋」/ 酷安开发者主页",
                         Toast.LENGTH_LONG).show());
             } catch (Throwable t) {
                 runOnUiThread(() -> Toast.makeText(this,
@@ -4658,7 +4661,7 @@ public class LauncherActivity extends Activity {
                 String target = NotesBackend.targetAppName(this);
                 showTroubleshootDialog("【第 5 步：待办库访问异常（" + target + "）】\n\n" + nz(notes.detail)
                         + "\n\n先点「规则 → 一键链路测试」触发一次自动修复；仍失败 → "
-                        + "导出诊断报告 + 加 QQ 群 901543676 反馈给作者", null, null);
+                        + "导出诊断报告 + 加 QQ 群 901543676 或公众号「欧锴的宝藏屋」反馈给作者", null, null);
                 return;
             }
             runOnUiThread(() -> UiKit.dialog(this, P, R.drawable.ic_check, "排查完成",
@@ -4667,7 +4670,7 @@ public class LauncherActivity extends Activity {
                             + "如果还是收不到取件码：\n"
                             + "1. 点「规则 → 一键链路测试」验证写入链路\n"
                             + "2. 到「规则 → 疑似漏抓错题本」一键上报未识别短信\n"
-                            + "3. 仍异常 → 导出诊断报告 + QQ 群 901543676（备注「取件码助手」）", null,
+                            + "3. 仍异常 → 导出诊断报告 + QQ 群 901543676（备注「取件码助手」）或公众号「欧锴的宝藏屋」", null,
                     UiKit.primary("导出诊断报告", this::exportDiag),
                     UiKit.ghost("反馈给作者", this::showFeedbackChannels),
                     UiKit.ghost("知道了", null)));

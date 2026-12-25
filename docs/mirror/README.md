@@ -22,7 +22,7 @@
 ## 链接
 - 完整说明：[GitHub README](https://github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber#readme)
 - 更新日志：[CHANGELOG](https://github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber/blob/main/CHANGELOG.md)
-- 反馈：QQ 群 901543676 ｜ [酷安](https://coolapk.com/u/1222904) ｜ Issues
+- 反馈：QQ 群 901543676 ｜ 公众号「欧锴的宝藏屋」｜ [酷安](https://coolapk.com/u/1222904) ｜ Issues
 
 ## 声明
 - 实测：Redmi K90 Pro Max / HyperOS 4.0；荣耀 MagicOS 11、vivo OriginOS 6、努比亚 MyOS 14（社区适配）；魅族 Flyme 抓取（社区验证）；ColorOS 16 部分路径无实机验证
