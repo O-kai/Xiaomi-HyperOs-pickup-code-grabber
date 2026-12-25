@@ -177,9 +177,9 @@ public final class UiKit {
     private static final String KEY_BLUR = "ui_nav_blur";
     private static final String KEY_LARGE_FONT = "ui_font_large";
 
-    /** 界面字号两档：小=新版（1.0），大=旧版（约旧版 15.5/12.5 对 15/12 的比例） */
+    /** 界面字号两档：小=新版（1.0），大=旧版（约旧版 15.5/12.5 对 15/12 的比例）；默认大字号 */
     public static boolean largeFont(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_LARGE_FONT, false);
+        return prefs(ctx).getBoolean(KEY_LARGE_FONT, true);
     }
 
     public static void setLargeFont(Context ctx, boolean on) {

@@ -187,6 +187,9 @@ public class LauncherActivity extends Activity {
     private LinearLayout islandRow, rearRow;
     /** 「允许联网检查」行（开关变化后要刷新副标题） */
     private LinearLayout updateRow;
+    /** 设置页「界面字号」「保留来源原文」两个入口暂时隐藏：实现与偏好保留，后续可随时恢复。 */
+    private static final boolean SHOW_UI_FONT_OPTION = false;
+    private static final boolean SHOW_RAW_KEEP_OPTION = false;
     /** 「保留来源原文」行（开关变化后要刷新副标题） */
     private LinearLayout rawKeepRow;
     /** 「官方规则集」行（联网开关变化后要刷新副标题/徽标） */
@@ -2041,11 +2044,14 @@ public class LauncherActivity extends Activity {
         appearanceRow.setOnClickListener(v -> showAppearanceDialog());
         perCard.addView(appearanceRow);
 
-        // 字号两档对比开关（大=旧版 / 小=新版；发布前定稿后可去掉）
-        perCard.addView(UiKit.divider(this, P));
-        perCard.addView(UiKit.row(this, P, R.drawable.ic_template, "界面字号",
-                UiKit.largeFont(this) ? "大（旧版字号）· 用于对比" : "小（新版字号）· 用于对比",
-                buildFontSizeSegments()));
+        // 字号两档对比开关（大=旧版 / 小=新版）：
+        // 已定稿为大字号，入口暂时隐藏；条目与 buildFontSizeSegments() 保留，后续可复用。
+        if (SHOW_UI_FONT_OPTION) {
+            perCard.addView(UiKit.divider(this, P));
+            perCard.addView(UiKit.row(this, P, R.drawable.ic_template, "界面字号",
+                    UiKit.largeFont(this) ? "大（旧版字号）· 用于对比" : "小（新版字号）· 用于对比",
+                    buildFontSizeSegments()));
+        }
 
         // v4.2.1：取件码通知开关（用户要求，默认开，可手动关）。
         // 副标题按开关状态实时切一行，跟其他开关行等高，不让两三行说明把设置页撑臃肿。
@@ -2087,23 +2093,26 @@ public class LauncherActivity extends Activity {
         perCard.addView(updateRow);
 
         // 隐私开关：默认保留原文（「完整信息」与诊断定位依赖），关闭时立即清理已存正文。
-        perCard.addView(UiKit.divider(this, P));
-        UiKit.Switch rawSw = new UiKit.Switch(this, P, Privacy.keepRaw(this));
-        rawSw.setOnToggle(on -> {
-            Privacy.setKeepRaw(this, on);
-            if (!on) {
-                PickupRepository.get(this).clearRawSourcesAsync(n -> { });
-                DiagEvents.clearPreviews(this);
-            }
-            Toast.makeText(this, on
-                    ? "已开启保留来源原文\n「完整信息」可查看与复制原文"
-                    : "已关闭保留来源原文\n已存正文与诊断摘要已清理，仍保留结构化排查信息",
-                    Toast.LENGTH_LONG).show();
-            refreshRawKeepRow();
-        });
-        rawKeepRow = UiKit.row(this, P, R.drawable.ic_shield, "保留来源原文",
-                rawKeepLabel(), rawSw);
-        perCard.addView(rawKeepRow);
+        // 入口暂时隐藏，默认恒为开启；开关、清理逻辑与 rawKeepLabel() 保留，后续可复用。
+        if (SHOW_RAW_KEEP_OPTION) {
+            perCard.addView(UiKit.divider(this, P));
+            UiKit.Switch rawSw = new UiKit.Switch(this, P, Privacy.keepRaw(this));
+            rawSw.setOnToggle(on -> {
+                Privacy.setKeepRaw(this, on);
+                if (!on) {
+                    PickupRepository.get(this).clearRawSourcesAsync(n -> { });
+                    DiagEvents.clearPreviews(this);
+                }
+                Toast.makeText(this, on
+                        ? "已开启保留来源原文\n「完整信息」可查看与复制原文"
+                        : "已关闭保留来源原文\n已存正文与诊断摘要已清理，仍保留结构化排查信息",
+                        Toast.LENGTH_LONG).show();
+                refreshRawKeepRow();
+            });
+            rawKeepRow = UiKit.row(this, P, R.drawable.ic_shield, "保留来源原文",
+                    rawKeepLabel(), rawSw);
+            perCard.addView(rawKeepRow);
+        }
 
         box.addView(perCard, UiKit.cardLp(this, 0f));
 
@@ -3171,8 +3180,8 @@ public class LauncherActivity extends Activity {
         UiKit.dialog(this, P, R.drawable.ic_file, "用户协议与隐私说明",
                 "· 本项目以 MIT License 开源，仅供学习交流；使用即表示你自行承担相应风险。\n\n"
                         + "· 隐私：模块不申请短信权限，不收集、不上传任何个人信息；短信内容仅在本机处理，"
-                        + "写入的是你自己的待办。「保留来源原文」默认开启，供「完整信息」查看与复制；"
-                        + "可在设置中关闭并立即清理已存正文，关闭后诊断仍保留阶段、长度与脱敏摘要。\n\n"
+                        + "写入的是你自己的待办。来源原文默认仅保存在本机的「完整信息」中，供查看与复制；"
+                        + "诊断只保留阶段、长度与脱敏摘要。\n\n"
                         + "· 联网（默认关闭）：不联网更安全，所有功能都能用。仅在「允许联网检查」开启时，"
                         + "才会访问 GitHub Releases 与规则集热更新；可随时关闭。\n\n"
                         + "· 下载隔离：新版本下载走夸克网盘（浏览器/网盘内完成），不经过本模块，"
