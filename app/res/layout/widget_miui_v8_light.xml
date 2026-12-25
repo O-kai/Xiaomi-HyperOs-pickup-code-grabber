@@ -118,8 +118,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_2"
@@ -160,8 +164,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_3"
@@ -202,8 +210,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_4"
@@ -244,8 +256,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_5"
@@ -286,8 +302,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_6"
@@ -328,8 +348,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_7"
@@ -370,8 +394,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_8"
@@ -412,8 +440,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_9"
@@ -454,8 +486,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_10"
@@ -496,8 +532,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_11"
@@ -538,8 +578,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/widget_row_12"
@@ -580,8 +624,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="4"
+                android:shadowDx="0"
+                android:shadowDy="1.5" />
         </LinearLayout>
     </LinearLayout>
     </LinearLayout>

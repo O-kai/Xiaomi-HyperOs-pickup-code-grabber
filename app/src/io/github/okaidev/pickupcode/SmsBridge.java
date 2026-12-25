@@ -198,7 +198,7 @@ public class SmsBridge {
                 if (timestamp > 0 && (eventTime <= 0 || timestamp < eventTime)) eventTime = timestamp;
                 bodyBuilder.append(m.getMessageBody() == null ? "" : m.getMessageBody());
             } catch (Throwable t) {
-                ModuleLog.log("pdu decode err: " + t);
+                ModuleLog.log("pdu decode err: " + Privacy.error(t));
             }
         }
         pushParts(sender, bodyBuilder.toString(), pdus.length, false, eventTime);
@@ -213,7 +213,7 @@ public class SmsBridge {
             pushParts(sender, m.getMessageBody() == null ? "" : m.getMessageBody(), 1, false,
                     m.getTimestampMillis());
         } catch (Throwable t) {
-            ModuleLog.log("pdu decode err: " + t);
+            ModuleLog.log("pdu decode err: " + Privacy.error(t));
         }
     }
 
@@ -224,7 +224,7 @@ public class SmsBridge {
             pushParts(sender, m.getMessageBody() == null ? "" : m.getMessageBody(), 1, false,
                     m.getTimestampMillis());
         } catch (Throwable t) {
-            ModuleLog.log("sms err: " + t);
+            ModuleLog.log("sms err: " + Privacy.error(t));
         }
     }
 
@@ -340,7 +340,7 @@ public class SmsBridge {
             }
             return;
         } catch (Throwable t) {
-            ModuleLog.log("EVENT provider dispatch err: " + t);
+            ModuleLog.log("EVENT provider dispatch err: " + Privacy.error(t));
             HookTrace.note("dispatch", "fail", t.getClass().getSimpleName());
         }
 

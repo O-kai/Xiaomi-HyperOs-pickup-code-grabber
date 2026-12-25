@@ -4,6 +4,7 @@ import io.github.okaidev.pickupcode.PaletteMath;
 import io.github.okaidev.pickupcode.PureColor;
 import io.github.okaidev.pickupcode.RuleIntegrity;
 import io.github.okaidev.pickupcode.RebootNotice;
+import io.github.okaidev.pickupcode.Privacy;
 
 import java.util.Calendar;
 import java.util.TimeZone;
@@ -39,6 +40,7 @@ public class FeatureTest {
         notiSourceTests();
         ruleSyncTests();
         rebootNoticeTests();
+        privacyTests();
         System.out.println("--------------------------------");
         System.out.println("FeatureTest: PASS=" + pass + " FAIL=" + fail);
         if (fail > 0) System.exit(1);
@@ -250,5 +252,28 @@ public class FeatureTest {
         // 当前 4.5.0(450) 含 PR #21 系统进程/目标 App Hook 改动，断言明确值——改错了这里会炸
         check("当前 4.5.0(450) 跨 hook 纪元（NEEDS_REBOOT=true）",
                 RebootNotice.NEEDS_REBOOT, "PR #21：API 102、菜鸟/拼多多、背屏等 Hook");
+    }
+
+    // ============ 隐私脱敏 ============
+    static void privacyTests() {
+        check("code 只保留长度与尾号",
+                "<code len=9 …67>".equals(Privacy.code("12-3-4567")),
+                Privacy.code("12-3-4567"));
+        check("sender 数字掩码",
+                Privacy.sender("106919757077458").contains("len=15")
+                        && !Privacy.sender("106919757077458").contains("106919"),
+                Privacy.sender("106919757077458"));
+        check("path 只留长度与摘要",
+                Privacy.path("/data/user/0/a/databases/todo.db").startsWith("<path len=")
+                        && Privacy.path("/data/user/0/a/databases/todo.db").contains("sha="),
+                Privacy.path("/data/user/0/a/databases/todo.db"));
+        check("error 不输出异常消息",
+                "IllegalStateException(msgLen=5)".equals(
+                        Privacy.error(new IllegalStateException("12345"))),
+                Privacy.error(new IllegalStateException("12345")));
+        String red = Privacy.redact("code=12-3-4567 phone=13800138000 stage=ok");
+        check("redact 码与手机号，保留阶段",
+                red.contains("<code>") && red.contains("<sender>") && red.contains("stage=ok"),
+                red);
     }
 }

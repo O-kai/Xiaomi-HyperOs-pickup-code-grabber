@@ -330,6 +330,12 @@ tasks.configureEach { task ->
     }
 }
 
+tasks.register('printBuildDir') {
+    group = 'verification'
+    description = 'Print the effective Gradle build directory (single source for offline tests).'
+    doLast { println "PICKUP_BUILD_DIR=" + layout.buildDirectory.get().asFile.absolutePath }
+}
+
 // 构建信息作为 assets 的生成源注册进每个变体：AGP 会把依赖关系接好
 androidComponents {
     onVariants(selector().all()) { variant ->

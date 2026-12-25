@@ -24,10 +24,23 @@ export MSYS2_ARG_CONV_EXCL='*'
 
 JDK="${JAVA_HOME:-D:/develop/Java/jdk-21.0.13.1+2}"
 SDK="${ANDROID_JAR:-D:/develop/android-sdk/platforms/android-34/android.jar}"
+export JAVA_HOME="$JDK"
+export ANDROID_HOME="${PICKUP_ANDROID_HOME:-$(cd "$(dirname "$(dirname "$(dirname "$SDK")")")" && pwd)}"
+export PATH="$JDK/bin:$PATH"
 SRC="app/src/io/github/okaidev/pickupcode"
-# AGP 9.x 把 javac 输出挪到了 compileDebugJavaWithJavac/classes；旧版在 javac/debug/classes。
-APPCLS="app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes"
-[ -d "$APPCLS/io" ] || APPCLS="app/build/intermediates/javac/debug/classes"
+# 构建目录由 Gradle 决定（中文路径会重定向到系统临时目录下的 ASCII 目录）。
+# 不硬编码 app/build 或 D 盘，避免读到旧类造成「假绿」。
+GRADLE_OUT="$(./gradlew -q :app:printBuildDir :app:compileDebugJavaWithJavac --offline 2>/dev/null || true)"
+BD="$(echo "$GRADLE_OUT" | sed -n 's/^PICKUP_BUILD_DIR=//p' | tail -1)"
+if command -v cygpath >/dev/null 2>&1 && [ -n "$BD" ]; then
+  BD="$(cygpath -m "$BD")"
+fi
+APPCLS=""
+if [ -n "$BD" ] && [ -d "$BD/intermediates/javac/debug/compileDebugJavaWithJavac/classes/io" ]; then
+  APPCLS="$BD/intermediates/javac/debug/compileDebugJavaWithJavac/classes"
+elif [ -n "$BD" ] && [ -d "$BD/intermediates/javac/debug/classes/io" ]; then
+  APPCLS="$BD/intermediates/javac/debug/classes"
+fi
 # 必须用 Windows 可见的路径：RulesRegression 会在 test/ 目录下执行
 # （它把结果写进当前的 reg-result.txt），相对路径在 cd 之后就找不到了；
 # 而 Git Bash 的 /c/... 形式 javac.exe 也不认，要转成 C:/...。
@@ -40,7 +53,7 @@ OUT="$WINROOT/test/out-all"
 
 export PATH="$JDK/bin:$PATH"
 
-if [ ! -d "$APPCLS/io" ]; then
+if [ -z "$APPCLS" ]; then
   echo "app classes missing, run: gradlew.bat assembleDebug first"
   exit 1
 fi

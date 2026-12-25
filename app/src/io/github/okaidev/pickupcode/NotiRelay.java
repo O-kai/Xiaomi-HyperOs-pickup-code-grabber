@@ -49,7 +49,7 @@ public class NotiRelay {
                 ModuleLog.log(TAG + ": NOTI-SELFTEST relay from " + pkg + " acknowledged=" + (result != null));
             });
         } catch (Throwable t) {
-            ModuleLog.log(TAG + ": selftest relay thread err: " + t);
+            ModuleLog.log(TAG + ": selftest relay thread err: " + Privacy.error(t));
         }
     }
 

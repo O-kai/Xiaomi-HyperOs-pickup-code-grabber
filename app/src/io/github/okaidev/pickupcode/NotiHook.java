@@ -98,7 +98,7 @@ public class NotiHook {
                 ModuleLog.log(TAG + ": user rules loaded: " + PickupExtractor.userRuleCount()
                         + " / official rules v" + PickupExtractor.getActiveRulesVersion());
             } catch (Throwable t) {
-                ModuleLog.log(TAG + ": load rules skipped: " + t);
+                ModuleLog.log(TAG + ": load rules skipped: " + Privacy.error(t));
             }
 
             Class<?> nms = Reflect.findClass(
@@ -108,7 +108,7 @@ public class NotiHook {
             if (count == 0) throw new NoSuchMethodException("enqueueNotificationInternal");
             ModuleLog.log(TAG + ": NotiHook installed on NotificationManagerService");
         } catch (Throwable t) {
-            ModuleLog.log(TAG + ": NotiHook install FAILED: " + t);
+            ModuleLog.log(TAG + ": NotiHook install FAILED: " + Privacy.error(t));
         }
     }
 
@@ -192,7 +192,7 @@ public class NotiHook {
         } catch (Throwable t) {
             // 以前这里是 catch (Throwable ignored){}：
             // system_server 里出错完全不留痕，排查时只能靠猜。现在记一行。
-            ModuleLog.log("NotiHook handle err: " + t);
+            ModuleLog.log("NotiHook handle err: " + Privacy.error(t));
         }
     }
 

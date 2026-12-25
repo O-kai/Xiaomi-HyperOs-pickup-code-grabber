@@ -184,7 +184,7 @@ public class SystemDirectWriter {
                     HonorWriter.RunnerFactory f = d -> sql -> runSqlForOutput(ctx, d, sql);
                     for (String code : codes) {
                         if (HonorWriter.existsWithFactory(f, code)) {
-                            ModuleLog.log("SYS-WRITE dedup skip: " + backend + " " + code);
+                            ModuleLog.log("SYS-WRITE dedup skip: " + backend + " " + Privacy.code(code));
                             continue;
                         }
                         String content = TodoWriter.buildContent(mode, customTpl, code, source, place, time);
@@ -194,7 +194,7 @@ public class SystemDirectWriter {
                     }
                     totalWrote += wrote;
                     ModuleLog.log("SYS-WRITE honor backend=" + backend + " codes=" + wrote
-                            + " diag=" + HonorWriter.getLastDiag());
+                            + " diag=" + Privacy.redact(HonorWriter.getLastDiag()));
                     continue;
                 }
                 StringBuilder sql = new StringBuilder(".timeout 5000\n");
@@ -203,7 +203,7 @@ public class SystemDirectWriter {
                     String content = TodoWriter.buildContent(mode, customTpl, code, source, place, time);
                     String title = TodoWriter.buildTitle(code, content);
                     if (exists(ctx, backend, db, code)) {
-                        ModuleLog.log("SYS-WRITE dedup skip: " + backend + " " + code);
+                        ModuleLog.log("SYS-WRITE dedup skip: " + backend + " " + Privacy.code(code));
                         continue;
                     }
                     sql.append(NotesBackend.insertSqlOf(backend, content, title));
@@ -219,7 +219,7 @@ public class SystemDirectWriter {
             lastFingerprint = fp;
             lastWriteAt = now;
         } catch (Throwable t) {
-            ModuleLog.log("SYS-WRITE err: " + t);
+            ModuleLog.log("SYS-WRITE err: " + Privacy.error(t));
         }
     }
 

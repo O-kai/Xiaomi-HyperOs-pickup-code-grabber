@@ -187,6 +187,8 @@ public class LauncherActivity extends Activity {
     private LinearLayout islandRow, rearRow;
     /** 「允许联网检查」行（开关变化后要刷新副标题） */
     private LinearLayout updateRow;
+    /** 「保留来源原文」行（开关变化后要刷新副标题） */
+    private LinearLayout rawKeepRow;
     /** 「官方规则集」行（联网开关变化后要刷新副标题/徽标） */
     private LinearLayout ruleRowRef;
     /** 写入目标弹窗里的「配置 Obsidian 库…」按钮（仅在 Obsidian 待办开启时显示） */
@@ -2084,6 +2086,25 @@ public class LauncherActivity extends Activity {
         });
         perCard.addView(updateRow);
 
+        // 隐私开关：默认保留原文（「完整信息」与诊断定位依赖），关闭时立即清理已存正文。
+        perCard.addView(UiKit.divider(this, P));
+        UiKit.Switch rawSw = new UiKit.Switch(this, P, Privacy.keepRaw(this));
+        rawSw.setOnToggle(on -> {
+            Privacy.setKeepRaw(this, on);
+            if (!on) {
+                PickupRepository.get(this).clearRawSourcesAsync(n -> { });
+                DiagEvents.clearPreviews(this);
+            }
+            Toast.makeText(this, on
+                    ? "已开启保留来源原文\n「完整信息」可查看与复制原文"
+                    : "已关闭保留来源原文\n已存正文与诊断摘要已清理，仍保留结构化排查信息",
+                    Toast.LENGTH_LONG).show();
+            refreshRawKeepRow();
+        });
+        rawKeepRow = UiKit.row(this, P, R.drawable.ic_shield, "保留来源原文",
+                rawKeepLabel(), rawSw);
+        perCard.addView(rawKeepRow);
+
         box.addView(perCard, UiKit.cardLp(this, 0f));
 
         // ==================== 关于 ====================
@@ -2404,6 +2425,20 @@ public class LauncherActivity extends Activity {
             seg.addView(b);
         }
         return seg;
+    }
+
+    private void refreshRawKeepRow() {
+        if (rawKeepRow == null) return;
+        LinearLayout col = (LinearLayout) rawKeepRow.getChildAt(1);
+        if (col == null || col.getChildCount() < 2) return;
+        TextView sub = (TextView) col.getChildAt(1);
+        if (sub != null) sub.setText(rawKeepLabel());
+    }
+
+    private String rawKeepLabel() {
+        return Privacy.keepRaw(this)
+                ? "已开启：完整信息可展开原文，诊断保留正文摘要\n关闭后立即清理已存原文"
+                : "已关闭：不再保存正文，诊断仍保留阶段、长度与脱敏摘要";
     }
 
     /** 「允许联网检查」行的副标题：说明范围与当前状态 */
@@ -3135,8 +3170,9 @@ public class LauncherActivity extends Activity {
     private void showAgreementDialog() {
         UiKit.dialog(this, P, R.drawable.ic_file, "用户协议与隐私说明",
                 "· 本项目以 MIT License 开源，仅供学习交流；使用即表示你自行承担相应风险。\n\n"
-                        + "· 隐私：模块不申请短信权限，不收集、不上传任何个人信息；短信内容仅在本机内存中解析，"
-                        + "写入的是你自己的待办。\n\n"
+                        + "· 隐私：模块不申请短信权限，不收集、不上传任何个人信息；短信内容仅在本机处理，"
+                        + "写入的是你自己的待办。「保留来源原文」默认开启，供「完整信息」查看与复制；"
+                        + "可在设置中关闭并立即清理已存正文，关闭后诊断仍保留阶段、长度与脱敏摘要。\n\n"
                         + "· 联网（默认关闭）：不联网更安全，所有功能都能用。仅在「允许联网检查」开启时，"
                         + "才会访问 GitHub Releases 与规则集热更新；可随时关闭。\n\n"
                         + "· 下载隔离：新版本下载走夸克网盘（浏览器/网盘内完成），不经过本模块，"

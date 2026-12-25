@@ -3,12 +3,30 @@ plugins {
     id 'com.android.application' version '9.1.1' apply false
 }
 
-// AGP's Windows unit-test worker cannot load test classes when the generated
-// build/test classpath contains non-ASCII path segments. Keep normal output in
-// the project for ASCII checkouts, and use a stable D: ASCII build root for the
-// same repository when it is opened from a localized Windows directory.
+// AGP 在 Windows 上无法从含中文的 build/ 路径加载单元测试类，同时
+// GenerateTestConfig 又要求 buildDir 与 projectDir 在同一盘符根下。
+// 非 ASCII 检出目录改用「与检出目录同盘」的 ASCII 构建目录，
+// 不写死 D:；可用 -PpickupBuildDir=... 或环境变量 PICKUP_BUILD_DIR 覆盖。
+def asciiBuildRoot = {
+    def override = System.getenv('PICKUP_BUILD_DIR') ?: findProperty('pickupBuildDir')
+    if (override) return file(override as String)
+    def key = Integer.toHexString(rootProject.projectDir.canonicalPath.hashCode())
+    def abs = rootProject.projectDir.absolutePath
+    def fsRoot = abs.startsWith('/') ? new File('/')
+            : (abs.length() >= 3 && Character.isLetter(abs.charAt(0))
+                && abs.charAt(1) == ':' && (abs.charAt(2) == '\\' || abs.charAt(2) == '/'))
+                ? new File(abs.substring(0, 3)) : null
+    if (fsRoot != null && fsRoot.absolutePath.chars.every { it <= 127 }) {
+        return new File(fsRoot, "_pickup-build-${key}")
+    }
+    def tmp = [System.getenv('TEMP'), System.getenv('TMP'), System.getProperty('java.io.tmpdir')]
+            .findAll { it }
+            .find { new File(it).absolutePath.chars.every { ch -> ch <= 127 } }
+    return tmp == null ? null : new File(tmp, "pickup-code-grabber-build-${key}")
+}()
+
 allprojects { p ->
-    if (p.projectDir.absolutePath.chars.any { it > 127 }) {
-        p.layout.buildDirectory.set(file("D:/_gradle-ascii-build/${p.name}"))
+    if (asciiBuildRoot != null && p.projectDir.absolutePath.chars.any { it > 127 }) {
+        p.layout.buildDirectory.set(new File(asciiBuildRoot, p.name))
     }
 }

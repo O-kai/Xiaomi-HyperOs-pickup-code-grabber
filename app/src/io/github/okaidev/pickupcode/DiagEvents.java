@@ -88,7 +88,7 @@ final class DiagEvents {
             o.put("localTouched", e.localTouched);
             o.put("replays", e.replays);
             if (e.localError != null && !e.localError.isEmpty()) {
-                o.put("localErr", snippet(e.localError, 160));
+                o.put("localErr", Privacy.redact(snippet(e.localError, 160)));
             }
             if (e.outcome != null && !e.outcome.isEmpty()) o.put("outcome", e.outcome);
             o.put("codeCount", e.codeCount);
@@ -96,15 +96,42 @@ final class DiagEvents {
             o.put("dedup", e.dedup);
             o.put("failed", e.failed);
             if (e.writeDiag != null && !e.writeDiag.isEmpty()) {
-                o.put("writeDiag", snippet(e.writeDiag, 260));
+                o.put("writeDiag", Privacy.redact(snippet(e.writeDiag, 260)));
             }
             o.put("notified", e.notified ? 1 : 0);
-            if (e.preview != null && !e.preview.isEmpty()) {
+            boolean keepPreview = Privacy.keepRaw(ctx);
+            o.put("previewKept", keepPreview ? 1 : 0);
+            if (keepPreview && e.preview != null && !e.preview.isEmpty()) {
                 o.put("preview", snippet(e.preview, PREVIEW_CHARS));
             }
             append(ctx, o);
         } catch (Throwable t) {
             Log.w(TAG, "DiagEvents record failed: " + t);
+        }
+    }
+
+    /** 关闭「保留来源原文」时立即抹掉已保存的事件正文预览，保留结构化诊断字段。 */
+    static void clearPreviews(Context ctx) {
+        if (ctx == null) return;
+        synchronized (LOCK) {
+            List<String> lines = readLines(ctx);
+            List<String> out = new ArrayList<>(lines.size());
+            for (String line : lines) {
+                try {
+                    JSONObject o = new JSONObject(line);
+                    o.remove("preview");
+                    o.put("previewKept", 0);
+                    out.add(o.toString());
+                } catch (Throwable ignored) {
+                    // 坏行直接丢弃，避免继续留在诊断文件里
+                }
+            }
+            File f = new File(ctx.getFilesDir(), FILE);
+            try {
+                writeLines(f, out);
+            } catch (Throwable t) {
+                Log.w(TAG, "DiagEvents clearPreviews failed: " + t);
+            }
         }
     }
 

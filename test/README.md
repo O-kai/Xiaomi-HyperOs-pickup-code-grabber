@@ -54,9 +54,11 @@ Android `Build`/`Log` 用最小替身；真正被测的是 `ColorOs.containsGate
 测试源码的 Gradle 权威副本位于 `app/src/test/java/`，独立于现有手工 javac 测试。
 `test/ui/` 保留为审计用镜像，改动时要同步两份。
 
-> AGP 在 Windows 上无法从含中文的 `build/` 路径加载测试类。项目根构建脚本会自动把
-> 非 ASCII 检出目录的构建产物移到 `D:/_gradle-ascii-build/<project>`，因此中文路径也能直接运行。
-> 切换目录或 AGP 版本后第一次建议先执行 `gradlew :app:clean :app:testDebugUnitTest`。
+> AGP 在 Windows 上无法从含中文的 `build/` 路径加载测试类，同时要求 buildDir 与
+> projectDir 在同一盘符根下。项目根构建脚本会自动把非 ASCII 检出目录的构建产物移到
+> 「与检出目录同盘」的 ASCII 目录（可用 `-PpickupBuildDir` 或 `PICKUP_BUILD_DIR` 覆盖），
+> 因此中文路径也能直接运行。`tools/run_all_tests.sh` 通过 `:app:printBuildDir` 读取同一构建目录，
+> 不会读旧类；切换目录或 AGP 版本后第一次建议先执行 `gradlew :app:clean :app:testDebugUnitTest`。
 > 同一个提交在 CI 的 Linux 上正常。覆盖轻微手指移动、超出
 范围/取消手势、`performClick`、无障碍 ACTION_CLICK、键盘、禁用态、整行点击、
 父子不重复触发、测量约束和目标勾选保存后重新读取。运行在 Robolectric 沙盒中，

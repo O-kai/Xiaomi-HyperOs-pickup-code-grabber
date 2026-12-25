@@ -53,6 +53,10 @@ public interface PickupDao {
     @Query("UPDATE pickup_records SET raw_sources = :json WHERE id = :id")
     void updateRawSources(long id, String json);
 
+    /** 隐私开关关闭时立即清空所有已保存的来源原文（保留结构化字段）。 */
+    @Query("UPDATE pickup_records SET raw_sources = '' WHERE raw_sources != ''")
+    int clearRawSources();
+
     @Query("UPDATE pickup_records SET last_seen_at = :ts WHERE id = :id")
     void touch(long id, long ts);
 

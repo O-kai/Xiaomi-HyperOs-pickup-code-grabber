@@ -242,11 +242,13 @@ public final class PickupRepository {
                 }
                 // v4.2.1：同码聚合时把这条消息的原文也留下来，
                 // 否则「完整信息」里只能看到最后一条，前面的证据就丢了。
-                try {
-                    dao.updateRawSources(active.id, RawSources.append(
-                            active.rawSources, RawSources.typeOf(sender),
-                            sender, body, receivedAt));
-                } catch (Throwable ignored) { }
+                if (Privacy.keepRaw(appContext)) {
+                    try {
+                        dao.updateRawSources(active.id, RawSources.append(
+                                active.rawSources, RawSources.typeOf(sender),
+                                sender, body, receivedAt));
+                    } catch (Throwable ignored) { }
+                }
                 dao.touch(active.id, now);
                 dao.insertEvent(new PickupEvent(eventHash, active.id));
                 touched++;
@@ -265,10 +267,12 @@ public final class PickupRepository {
             record.syncState = "PENDING";
             record.isTest = isTest ? 1 : 0;
             // v4.2.1：留下来源原文（「完整信息」展开/全文复制用）
-            try {
-                record.rawSources = RawSources.append(
-                        "", RawSources.typeOf(sender), sender, body, receivedAt);
-            } catch (Throwable ignored) { }
+            if (Privacy.keepRaw(appContext)) {
+                try {
+                    record.rawSources = RawSources.append(
+                            "", RawSources.typeOf(sender), sender, body, receivedAt);
+                } catch (Throwable ignored) { }
+            }
             long id = dao.insert(record);
             if (id > 0) {
                 dao.insertEvent(new PickupEvent(eventHash, id));
@@ -661,6 +665,15 @@ public final class PickupRepository {
             Log.w(TAG, "clearAll failed: " + t);
             return 0;
         }
+    }
+
+    /** 关闭「保留来源原文」后清空已存正文（Room 一律异步，主线程不碰库）。 */
+    public void clearRawSourcesAsync(Callback<Integer> callback) {
+        io.execute(() -> {
+            final int[] cleared = new int[1];
+            try { cleared[0] = dao.clearRawSources(); } catch (Throwable ignored) { }
+            if (callback != null) main.post(() -> callback.onResult(cleared[0]));
+        });
     }
 
     public void clearAllAsync(Callback<Integer> callback) {

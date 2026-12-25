@@ -1,14 +1,47 @@
 package io.github.okaidev.pickupcode;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.regex.Pattern;
 
-/** Small, dependency-free redaction helpers for logs and diagnostic metadata. */
-final class Privacy {
+/**
+ * 日志与诊断元数据的脱敏工具，以及「是否保留来源原文」的唯一开关。
+ *
+ * <p>默认保留原文：这是「完整信息」展开/全文复制与诊断定位依赖的既有能力；
+ * 用户可在设置里关闭，关闭后立即清理已保存的原文，但诊断仍保留阶段、长度与脱敏摘要。
+ */
+public final class Privacy {
+    private static final String PREFS = "pickup_notification";
+    private static final String KEY_KEEP_RAW = "privacy_keep_raw";
+
+    private static final Pattern CODE_SHAPE = Pattern.compile("[A-Za-z0-9]{1,4}(?:-[A-Za-z0-9]{1,6}){2,4}");
+    private static final Pattern PHONE_SHAPE = Pattern.compile("(?<![A-Za-z0-9])(?:1[3-9]\\d{9}|106\\d{6,})(?![A-Za-z0-9])");
+
     private Privacy() { }
 
+    static boolean keepRaw(Context ctx) {
+        if (ctx == null) return true;
+        try {
+            return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_KEEP_RAW, true);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    static void setKeepRaw(Context ctx, boolean on) {
+        if (ctx == null) return;
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_KEEP_RAW, on).apply();
+        } catch (Throwable ignored) { }
+    }
+
     /** Keep only a short suffix and the length so a code can still be correlated in one report. */
-    static String code(String value) {
+    public static String code(String value) {
         if (value == null || value.trim().isEmpty()) return "(empty)";
         String s = value.trim();
         int keep = Math.min(2, s.length());
@@ -16,7 +49,7 @@ final class Privacy {
     }
 
     /** Mask phone-like senders and avoid writing arbitrary sender text into logcat. */
-    static String sender(String value) {
+    public static String sender(String value) {
         if (value == null || value.trim().isEmpty()) return "(empty)";
         String s = value.trim();
         if (s.matches("\\d{4,}")) {
@@ -29,18 +62,25 @@ final class Privacy {
     }
 
     /** Paths are intentionally represented by length and a stable short digest only. */
-    static String path(String value) {
+    public static String path(String value) {
         if (value == null || value.trim().isEmpty()) return "(empty)";
         String s = value.trim();
         return "<path len=" + s.length() + " sha=" + digest8(s) + ">";
     }
 
     /** Exception class is useful for triage. Its message may contain paths, codes or SQL. */
-    static String error(Throwable error) {
+    public static String error(Throwable error) {
         if (error == null) return "(unknown error)";
         String message = error.getMessage();
         return error.getClass().getSimpleName() + "(msgLen="
                 + (message == null ? 0 : message.length()) + ")";
+    }
+
+    /** Mask code-like and phone-like tokens inside free-form diagnostic strings. */
+    public static String redact(String value) {
+        if (value == null || value.isEmpty()) return "";
+        String s = CODE_SHAPE.matcher(value).replaceAll("<code>");
+        return PHONE_SHAPE.matcher(s).replaceAll("<sender>");
     }
 
     private static String digest8(String value) {
