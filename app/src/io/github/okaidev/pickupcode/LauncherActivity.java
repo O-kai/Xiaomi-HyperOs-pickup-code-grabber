@@ -3805,7 +3805,8 @@ public class LauncherActivity extends Activity {
 
     /** Local preferences are persisted first, then mirrored to framework preferences. */
     private boolean isNotiHookFlagOn() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("noti_hook", false);
+        // v4.5.0：默认开启（首次安装即可从通知里提取取件码）；用户手动关闭过的仍读回 false，不受影响。
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("noti_hook", true);
     }
 
     private void syncNotiConfiguration() { ProcessSync.push(this); }

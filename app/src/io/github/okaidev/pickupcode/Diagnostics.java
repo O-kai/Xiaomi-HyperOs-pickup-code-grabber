@@ -609,9 +609,13 @@ public class Diagnostics {
                     "注入失败：" + lineAround(all, "NotiHook install FAILED"));
         }
         if (st.ok) {
+            // 钩子通了不等于会抓：真正拦截还要过「通知取件提取」开关（默认开启，可手动关）。
+            boolean notiOn = ctx.getSharedPreferences("dedup", Context.MODE_PRIVATE)
+                    .getBoolean("noti_hook", true);
+            String tail = notiOn ? "通知抓取通道可用"
+                    : "但「通知取件提取」开关当前已关闭——通知不会被提取；去「通知提取」页打开（简洁模式需先切到进阶模式）";
             return new Check("通知钩子", true,
-                    "系统框架注入成功 ✓ 自检回环通过（" + st.latencyMs + "ms），"
-                            + "通知抓取通道可用");
+                    "系统框架注入成功 ✓ 自检回环通过（" + st.latencyMs + "ms），" + tail);
         }
         if (all.contains("NotiHook installed")) {
             return new Check("通知钩子", true,
@@ -1195,6 +1199,18 @@ public class Diagnostics {
           .append(" · ").append(AppVersion.buildLabel(ctx)).append("\n");
         // 同版本号可能对应多次构建，构建时间才是「手机上这份是哪一次打的」的唯一线索
         sb.append("构建时间: ").append(AppVersion.builtAt(ctx)).append("\n");
+        // v4.5.0：通知通道总开关与手动追加的包名——「钩子自检通过但通知抓不到」多半就是开关关着
+        boolean notiOn = ctx.getSharedPreferences("dedup", Context.MODE_PRIVATE)
+                .getBoolean("noti_hook", true);
+        sb.append("通知取件提取: ").append(notiOn ? "已开启" : "已关闭（通知不会被提取）").append("\n");
+        // 直接读偏好，不引 ProcessSync——离线规则回归只编译 Diagnostics 的依赖子集
+        String extraPkgs = "";
+        try {
+            extraPkgs = ctx.getSharedPreferences("dedup", Context.MODE_PRIVATE)
+                    .getString("noti_extra_pkgs", "");
+        } catch (Throwable ignored) { }
+        String extraLine = extraPkgs == null ? "" : extraPkgs.trim().replaceAll("[,\\uFF0C\\s]+", ", ");
+        sb.append("手动追加的通知包名: ").append(extraLine.isEmpty() ? "（无）" : extraLine).append("\n");
         sb.append("\n");
 
         // v4.3.2：链路预演——让一份报告就能回答「识别引擎正不正常、后端选对没、库能不能写」，

@@ -132,7 +132,8 @@ public class ProcessSync {
             // 空串有两种含义，必须单独标出来（见 State.noTodo 的说明）
             o.put("noTodo", noTodo);
             o.put("appParcelEnabled", sp.getBoolean(TodoProvider.APP_PARCEL_PREF, false));
-            o.put("notiHook", sp.getBoolean("noti_hook", false));
+            // v4.5.0：默认开启；用户手动关闭过的以存储值 false 为准。
+            o.put("notiHook", sp.getBoolean("noti_hook", true));
             o.put("sysDirectWrite", sp.getBoolean("sys_direct_write", false));
             o.put("userRules", UserRules.systemSnapshot(ctx));
             return o.toString();
