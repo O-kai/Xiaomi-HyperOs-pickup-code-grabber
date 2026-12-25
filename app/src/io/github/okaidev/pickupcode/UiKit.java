@@ -1033,29 +1033,19 @@ public final class UiKit {
     }
 
     // ================================================================
-    //  流式行：一行放不下自动换行、每行靠右（窄屏/大字号下按钮不挤成竖排）
+    //  两端行：左槽贴左、右槽贴右；只有宽度放不下时右槽整体换行靠右
     // ================================================================
 
-    public static class FlowLayout extends ViewGroup {
+    public static class SplitRow extends ViewGroup {
         private final int gapY;
 
-        public FlowLayout(Context ctx) {
+        public SplitRow(Context ctx) {
             this(ctx, 0);
         }
 
-        public FlowLayout(Context ctx, int gapY) {
+        public SplitRow(Context ctx, int gapY) {
             super(ctx);
             this.gapY = gapY;
-        }
-
-        private static int marginStart(View c) {
-            ViewGroup.LayoutParams lp = c.getLayoutParams();
-            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).leftMargin : 0;
-        }
-
-        private static int marginEnd(View c) {
-            ViewGroup.LayoutParams lp = c.getLayoutParams();
-            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).rightMargin : 0;
         }
 
         @Override
@@ -1066,32 +1056,27 @@ public final class UiKit {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int children = getChildCount();
+            if (children == 0) { setMeasuredDimension(0, 0); return; }
+            View left = getChildAt(0);
+            View right = children > 1 ? getChildAt(1) : null;
+            measureChild(left, widthMeasureSpec, heightMeasureSpec);
+            int lw = left.getMeasuredWidth() + leftMargin(left) + rightMargin(left);
+            int lh = left.getMeasuredHeight();
+            int rw = 0, rh = 0;
+            if (right != null) {
+                measureChild(right, widthMeasureSpec, heightMeasureSpec);
+                rw = right.getMeasuredWidth() + leftMargin(right) + rightMargin(right);
+                rh = right.getMeasuredHeight();
+            }
             int mode = MeasureSpec.getMode(widthMeasureSpec);
             int size = MeasureSpec.getSize(widthMeasureSpec);
             int limit = mode == MeasureSpec.UNSPECIFIED
-                    ? Integer.MAX_VALUE
-                    : size - getPaddingLeft() - getPaddingRight();
-
-            int x = 0, y = 0, lineH = 0, maxLineW = 0;
-            for (int i = 0; i < getChildCount(); i++) {
-                View child = getChildAt(i);
-                if (child.getVisibility() == GONE) continue;
-                measureChild(child, widthMeasureSpec, heightMeasureSpec);
-                // 行首不留左侧外边距（它只是按钮之间的间距），避免白白占掉一段宽度
-                int cw = child.getMeasuredWidth() + (x > 0 ? marginStart(child) : 0) + marginEnd(child);
-                int ch = child.getMeasuredHeight();
-                if (x > 0 && x + cw > limit) {
-                    y += lineH + gapY;
-                    x = 0;
-                    lineH = 0;
-                    cw = child.getMeasuredWidth() + marginEnd(child);
-                }
-                x += cw;
-                if (x > maxLineW) maxLineW = x;
-                if (ch > lineH) lineH = ch;
-            }
-            int w = maxLineW + getPaddingLeft() + getPaddingRight();
-            int h = y + lineH + getPaddingTop() + getPaddingBottom();
+                    ? Integer.MAX_VALUE : size - getPaddingLeft() - getPaddingRight();
+            boolean fits = lw + rw <= limit;
+            int w = Math.max(lw, rw) + getPaddingLeft() + getPaddingRight();
+            int h = fits ? Math.max(lh, rh) : lh + gapY + rh;
+            h = h + getPaddingTop() + getPaddingBottom();
             setMeasuredDimension(resolveSize(w, widthMeasureSpec),
                     resolveSize(h, heightMeasureSpec));
         }
@@ -1099,39 +1084,41 @@ public final class UiKit {
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int contentW = (r - l) - getPaddingLeft() - getPaddingRight();
-            int top = getPaddingTop();
-            int i = 0, n = getChildCount();
-            while (i < n) {
-                while (i < n && getChildAt(i).getVisibility() == GONE) i++;
-                if (i >= n) break;
-                // 先量出这一行能放哪些子项
-                int lineStart = i, lineW = 0, lineH = 0, j = i;
-                while (j < n) {
-                    View c = getChildAt(j);
-                    if (c.getVisibility() == GONE) { j++; continue; }
-                    // 行首不计左侧外边距，与 onMeasure 保持一致
-                    int cw = c.getMeasuredWidth() + (lineW > 0 ? marginStart(c) : 0) + marginEnd(c);
-                    if (lineW > 0 && lineW + cw > contentW) break;
-                    lineW += cw;
-                    if (c.getMeasuredHeight() > lineH) lineH = c.getMeasuredHeight();
-                    j++;
-                }
-                // 整行靠右摆放；单行超宽时才从左边开始（不裁掉左端）
-                int x = Math.max(0, contentW - lineW);
-                boolean firstOnLine = true;
-                for (int k = lineStart; k < j; k++) {
-                    View c = getChildAt(k);
-                    if (c.getVisibility() == GONE) continue;
-                    int cw = c.getMeasuredWidth();
-                    int gap = firstOnLine ? 0 : marginStart(c);
-                    int cx = getPaddingLeft() + x + gap;
-                    c.layout(cx, top, cx + cw, top + c.getMeasuredHeight());
-                    x += gap + cw + marginEnd(c);
-                    firstOnLine = false;
-                }
-                top += lineH + gapY;
-                i = j;
+            if (getChildCount() == 0) return;
+            View left = getChildAt(0);
+            View right = getChildCount() > 1 ? getChildAt(1) : null;
+            int lw = left.getMeasuredWidth() + leftMargin(left) + rightMargin(left);
+            int lh = left.getMeasuredHeight();
+            int rw = 0, rh = 0;
+            if (right != null) {
+                rw = right.getMeasuredWidth() + leftMargin(right) + rightMargin(right);
+                rh = right.getMeasuredHeight();
             }
+            boolean fits = lw + rw <= contentW;
+            int lx = getPaddingLeft() + leftMargin(left);
+            int ly = getPaddingTop() + (fits ? Math.max(0, (Math.max(lh, rh) - lh) / 2) : 0);
+            left.layout(lx, ly, lx + left.getMeasuredWidth(), ly + lh);
+            if (right == null) return;
+            int ry;
+            if (fits) {
+                int rx = getPaddingLeft() + contentW - rw + leftMargin(right);
+                ry = getPaddingTop() + Math.max(0, (Math.max(lh, rh) - rh) / 2);
+                right.layout(rx, ry, rx + right.getMeasuredWidth(), ry + rh);
+            } else {
+                int rx = getPaddingLeft() + contentW - rw + leftMargin(right);
+                ry = getPaddingTop() + lh + gapY;
+                right.layout(rx, ry, rx + right.getMeasuredWidth(), ry + rh);
+            }
+        }
+
+        private static int leftMargin(View c) {
+            ViewGroup.LayoutParams lp = c.getLayoutParams();
+            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).leftMargin : 0;
+        }
+
+        private static int rightMargin(View c) {
+            ViewGroup.LayoutParams lp = c.getLayoutParams();
+            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).rightMargin : 0;
         }
     }
 }

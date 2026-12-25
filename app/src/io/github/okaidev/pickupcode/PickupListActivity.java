@@ -319,23 +319,11 @@ public class PickupListActivity extends Activity {
             listBox.addView(emptyView());
             return;
         }
-        // v4.0.2 第五轮：滞留提示的含义。
-        //
-        // 判据是「收到超过一天还没取」——标上具体滞留天数，
-        // 让用户一眼判断还值不值得跑一趟。
-        // 它只是提醒，绝不自动删（说不定用户过两天才去取）。
-        int staleCount = 0;
-        long now = System.currentTimeMillis();
-        for (PickupRecord r : list) {
-            if (r != null && r.isPending()
-                    && Retention.staleDays(r.receivedAt, now) > 0) staleCount++;
-        }
-        if (staleCount > 0) {
-            listBox.addView(staleHint(staleCount),
-                    new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
+        // 复制引导：始终显示（与是否有滞留件无关），去掉「复制」按钮后的可发现性提示。
+        TextView copyHint = UiKit.text(this, "点卡片或取件码可直接复制", 12f, UiKit.INK3);
+        copyHint.setPadding(dp(2), dp(4), dp(2), dp(6));
+        listBox.addView(copyHint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         for (Object node : buildNodes(list)) {
             if (node instanceof Group) {
                 listBox.addView(groupHeader((Group) node));
@@ -475,25 +463,6 @@ public class PickupListActivity extends Activity {
         return t;
     }
 
-    /**
-     * 滞留提示是什么意思——用一句话讲清楚。
-     *
-     * <p>只负责【创建】这个 View，不自己 addView——
-     * 由调用方添加。（v4.0.2 第四轮修掉的闪退：
-     * 这里原本既自己 addView 又被调用方 addView，同一个 View 被挂两次，
-     * 抛 IllegalStateException: The specified child already has a parent，
-     * 表现就是「点首页的查看全部 → 闪退」。）
-     */
-    private View staleHint(int count) {
-        TextView v = UiKit.text(this,
-                "标了「滞留 N 天」的，是收到已经超过一天还没去取的件："
-                        + "取件码一般只有几天有效期，驿站多半已清理。\n"
-                        + "这只是提醒，不会自动删除——过两天才去取也还算数。",
-                12f, UiKit.INK3);
-        v.setLineSpacing(dp(2), 1f);
-        return v;
-    }
-
     private View emptyView() {
         TextView v = UiKit.text(this,
                 keyword.isEmpty() ? "暂无取件记录\n收到短信后会自动出现" : "没有匹配的记录",
@@ -593,36 +562,41 @@ public class PickupListActivity extends Activity {
         // 吞掉详情区里的点击，别冒泡到卡片的「复制取件码」
         detail.setOnClickListener(v -> { });
 
-        // 操作按钮改用流式行：窄屏（如 FHD+ 分辨率下可用宽度仅约 360dp）或大字号时，
-        // 一行排不下就整体换到下一行靠右，不再把「删除」挤成竖排或顶出屏幕。
-        UiKit.FlowLayout actions = new UiKit.FlowLayout(this, dp(6));
+        // 操作区分两组：左侧「完整信息」是查看类；右侧「已取件 / 恢复待取」与「删除」
+        // 是状态变更类。中间用弹性空白隔开，减少误触；三个按钮即便 360dp 窄屏也单行放下。
+        UiKit.SplitRow actions = new UiKit.SplitRow(this, dp(6));
 
         TextView full = action("完整信息");
         full.setOnClickListener(v -> toggleExpanded(record, detail));
         actions.addView(full);
 
-        TextView copy = action("复制");
-        copy.setOnClickListener(v -> copy(record.code));
-        actions.addView(copy);
+        LinearLayout rightGroup = new LinearLayout(this);
+        rightGroup.setOrientation(LinearLayout.HORIZONTAL);
+        rightGroup.setGravity(Gravity.CENTER_VERTICAL);
 
         if (pending) {
             TextView done = action("已取件");
             done.setOnClickListener(v -> markDone(record));
-            actions.addView(done);
+            rightGroup.addView(done);
         } else {
             // v4.0.1：已取的可以「恢复为待取」——点错了能反悔，形成闭环
             TextView back = action("恢复待取");
             back.setOnClickListener(v -> restorePending(record));
-            actions.addView(back);
+            rightGroup.addView(back);
         }
 
         // v4.0.1：单条删除。此前只有「管理」里的按策略清理，
         // 想删掉某一条误抓的记录只能清空全部——太粗了。
         TextView del = action("删除");
         del.setTextColor(UiKit.DANGER);
+        LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        delLp.setMargins(dp(8), 0, 0, 0);
+        del.setLayoutParams(delLp);
         del.setOnClickListener(v -> confirmDelete(record));
-        actions.addView(del);
+        rightGroup.addView(del);
 
+        actions.addView(rightGroup);
         col.addView(actions);
         col.addView(detail);
 
@@ -741,14 +715,8 @@ public class PickupListActivity extends Activity {
     private TextView action(String label) {
         TextView v = UiKit.text(this, label, 13, p.accentInk);
         v.setSingleLine(true);
-        // 横向内边距 12dp：360dp 窄屏（FHD+ 分辨率）待取卡片带左侧竖条时，
-        // 四个按钮（含「删除」）也能单行放下；再窄或大字号由 FlowLayout 自动换行兜底。
-        v.setPadding(dp(12), dp(8), dp(12), dp(8));
+        v.setPadding(dp(14), dp(8), dp(14), dp(8));
         v.setBackground(UiKit.bg(p.chipBg, this, 10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(8), 0, 0, 0);
-        v.setLayoutParams(lp);
         return v;
     }
 
