@@ -85,6 +85,13 @@ public class SmsBridgeTimeTest {
                 provider.events.get(1).getLong("ts"));
     }
 
+    @Test public void sentProviderRowsAreIgnored() {
+        ContentValues values = values(ORIGINAL);
+        values.put("type", 2);
+        SmsBridge.processProviderInsert(new Object[]{Uri.parse("content://sms/sent"), values});
+        assertTrue(provider.events.isEmpty());
+    }
+
     @Test public void bulkInsertPreservesEachDate() {
         ContentValues second = values(ORIGINAL + 1000);
         second.put("body", "取件码 2-3-4567");

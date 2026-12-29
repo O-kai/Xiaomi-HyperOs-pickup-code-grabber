@@ -90,8 +90,11 @@ final class RearScreen {
         // Keep the same parcel details visible in AOD, using a black passive layout.
         RemoteViews aod = new RemoteViews(context.getPackageName(), R.layout.rear_pickup_aod);
         aod.setTextViewText(R.id.rear_count, count + " 件待取");
-        aod.setTextViewText(R.id.rear_code, code);
-        aod.setTextViewText(R.id.rear_place, place);
+        // The lock-screen/AOD surface is intentionally privacy-safe. Settings
+        // promise that it exposes only the pending count. The interactive rear
+        // card above still contains the code and place after the user opens it.
+        aod.setTextViewText(R.id.rear_code, "");
+        aod.setTextViewText(R.id.rear_place, "");
         avoidCutout(context, aod);
         result.putParcelable(AOD, aod);
         return result;

@@ -57,9 +57,9 @@ public class NotificationActionActivity extends Activity {
     }
 
     private void handleDone(String code) {
-        boolean valid = code.length() <= 20
-                && code.length() >= 3
-                && code.matches("[A-Za-z0-9-]+");
+        // Keep notification actions in lockstep with App 内抓取 validation.
+        // A valid short code such as "1" may be stored and must remain completable.
+        boolean valid = AppParcelData.validCode(code);
         if (!valid) {
             Toast.makeText(this, "无效的取件码", Toast.LENGTH_SHORT).show();
             finish();

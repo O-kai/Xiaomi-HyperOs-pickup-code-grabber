@@ -53,6 +53,33 @@ public class NotificationSelectionTest {
         org.robolectric.util.ReflectionHelpers.setStaticField(PickupDatabase.class, "INSTANCE", null);
     }
 
+    @Test public void automaticSelectionKeepsPrivacyPreference() {
+        Privacy.setKeepRaw(context, false);
+        try {
+            NotificationSelection.save(context, Collections.singleton("7"));
+            NotificationSelection.automatic(context);
+            assertFalse(Privacy.keepRaw(context));
+            assertFalse(NotificationSelection.manual(context));
+            assertTrue(NotificationSelection.ids(context).isEmpty());
+        } finally {
+            Privacy.setKeepRaw(context, true);
+        }
+    }
+
+    @Test public void ordinaryNotificationIsClearedAfterSurfaceDisabledAndCompletion() throws Exception {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        // The default path uses one notification per code. After disabling both
+        // Xiaomi surfaces, a completion refresh must still remove that tag.
+        XiaomiSurfaces.setIslandEnabled(context, false);
+        XiaomiSurfaces.setRearEnabled(context, false);
+        manager.cancelAll();
+        Notifier.notifyCodes(context, Collections.singletonList("9-9-9999"), null);
+        assertTrue(hasTag(manager, "pickup:9-9-9999"));
+        awaitRefresh();
+        assertFalse(hasTag(manager, "pickup:9-9-9999"));
+        assertNull(notification(Notifier.PICKUP_ID));
+    }
+
     @Test public void oneNotificationCarriesSelectedIslandAndAllPendingRear() throws Exception {
         PickupRecord one = record(1, "12-3-4567"), two = record(2, "58-2-9041");
         NotificationSelection.save(context, Collections.singleton("2"));
@@ -256,6 +283,13 @@ public class NotificationSelectionTest {
     private void snapshot(PickupRecord... records) {
         Notifier.postSnapshot(context, new PickupRepository.PendingSnapshot(Arrays.asList(records), records.length, records.length, false), true);
     }
+    private boolean hasTag(NotificationManager manager, String tag) {
+        for (android.service.notification.StatusBarNotification value : manager.getActiveNotifications()) {
+            if (tag.equals(value.getTag())) return true;
+        }
+        return false;
+    }
+
     private Notification notification(int id) {
         for (android.service.notification.StatusBarNotification value : context.getSystemService(NotificationManager.class).getActiveNotifications())
             if (value.getId() == id) return value.getNotification();

@@ -124,9 +124,11 @@ final class RawSources {
         return sb.toString();
     }
 
-    /** 来源类型：通知通道的 sender 是「通知:包名」 */
+    /** 来源类型：通知通道是「通知:包名」，App 内抓取是「App:包名」。 */
     static String typeOf(String sender) {
-        return sender != null && sender.startsWith("通知:") ? "通知" : "短信";
+        if (sender != null && sender.startsWith("通知:")) return "通知";
+        if (sender != null && sender.startsWith("App:")) return "App 内";
+        return "短信";
     }
 
     static final class Stamp {

@@ -154,7 +154,7 @@ public class Notifier {
 
     /** Keep an existing reminder consistent after completion/deletion, without resurrecting a swipe. */
     static void refreshExisting(Context ctx) {
-        if (ctx == null || !XiaomiSurfaces.active(ctx)) return;
+        if (ctx == null) return;
         synchronized (REFRESH_LOCK) {
             pendingRefreshContext = ctx.getApplicationContext();
             if (refreshScheduled) return;
@@ -182,27 +182,21 @@ public class Notifier {
 
     static void refresh(Context ctx, boolean restore, Runnable finished) {
         try {
+            NotificationManager manager = ctx.getSystemService(NotificationManager.class);
             if (!XiaomiSurfaces.active(ctx)) {
-                finished.run();
+                cleanupInactive(ctx, manager, finished);
                 return;
             }
-            NotificationManager manager = ctx.getSystemService(NotificationManager.class);
             long revision = REVISION.incrementAndGet();
             if (!isEnabled(ctx)) {
                 consumeAlert(revision);
-                for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
-                    if (n.getId() == PICKUP_ID || n.getId() == LEGACY_REAR_ID
-                            || (n.getTag() != null && n.getTag().startsWith("pickup:"))) {
-                        manager.cancel(n.getTag(), n.getId());
-                    }
-                }
+                cancelAllPickupNotifications(manager);
                 finished.run();
                 return;
             }
             if (!NotesBackend.localSelected(ctx)) {
                 consumeAlert(revision);
-                manager.cancel(PICKUP_ID);
-                manager.cancel(LEGACY_REAR_ID);
+                cancelAllPickupNotifications(manager);
                 finished.run();
                 return;
             }
@@ -218,6 +212,9 @@ public class Notifier {
                         }
                     }
                     boolean alert = consumeAlert(revision);
+                    // Switching to aggregate surfaces must retire legacy per-code
+                    // notifications. They otherwise coexist with the island/rear card.
+                    cancelPerCodeNotifications(manager);
                     postSnapshot(ctx, snapshot, alert, restore);
                 } finally { finished.run(); }
             });
@@ -263,12 +260,63 @@ public class Notifier {
         List<String> codes = new ArrayList<>();
         for (PickupRecord item : selected) if (codes.size() < 12) codes.add(item.code);
         if (codes.isEmpty() || !isEnabled(ctx) || !XiaomiSurfaces.active(ctx)) {
-            ctx.getSystemService(NotificationManager.class).cancel(PICKUP_ID);
+            cancelAllPickupNotifications(manager);
             return;
         }
         PickupRecord first = selected.get(0);
         String place = first.place == null || first.place.isEmpty() ? first.source : first.place;
         post(ctx, codes, place, selected.size(), alert, snapshot);
+    }
+
+    /** Remove ordinary per-code reminders when a surface refresh takes ownership. */
+    private static void cancelPerCodeNotifications(NotificationManager manager) {
+        if (manager == null) return;
+        for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
+            String tag = n.getTag();
+            if (tag != null && tag.startsWith("pickup:")) {
+                manager.cancel(tag, n.getId());
+            }
+        }
+    }
+
+    /** Remove every reminder owned by this app, including legacy rear summaries. */
+    private static void cancelAllPickupNotifications(NotificationManager manager) {
+        if (manager == null) return;
+        manager.cancel(PICKUP_ID);
+        manager.cancel(LEGACY_REAR_ID);
+        cancelPerCodeNotifications(manager);
+    }
+
+    /** Clean the ordinary notification path when island/rear surfaces are disabled. */
+    private static void cleanupInactive(Context ctx, NotificationManager manager, Runnable finished) {
+        long revision = REVISION.incrementAndGet();
+        // A pending alert belongs to the aggregate path. Clear it while that
+        // path is inactive so a later toggle cannot replay an old sound.
+        consumeAlert(revision);
+        if (!isEnabled(ctx) || !NotesBackend.localSelected(ctx)) {
+            cancelAllPickupNotifications(manager);
+            if (finished != null) finished.run();
+            return;
+        }
+        PickupRepository.get(ctx).pendingSnapshotAsync(Integer.MAX_VALUE, false, snapshot -> {
+            try {
+                if (REVISION.get() != revision) return;
+                java.util.Set<String> pendingTags = new java.util.HashSet<>();
+                for (PickupRecord record : snapshot.items) {
+                    pendingTags.add("pickup:" + record.code);
+                }
+                manager.cancel(PICKUP_ID);
+                manager.cancel(LEGACY_REAR_ID);
+                for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
+                    String tag = n.getTag();
+                    if (tag != null && tag.startsWith("pickup:") && !pendingTags.contains(tag)) {
+                        manager.cancel(tag, n.getId());
+                    }
+                }
+            } finally {
+                if (finished != null) finished.run();
+            }
+        });
     }
 
     private static boolean hasActiveReminder(Context context) {

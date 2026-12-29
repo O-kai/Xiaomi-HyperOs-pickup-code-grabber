@@ -89,6 +89,12 @@ public interface PickupDao {
     List<PickupRecord> recent(int limit);
 
     @Query("SELECT * FROM pickup_records WHERE code = :code "
+            + "AND COALESCE(place, '') = COALESCE(:place, '') "
+            + "AND status = 'PENDING' AND is_test = 0 "
+            + "ORDER BY id DESC LIMIT 1")
+    PickupRecord findPendingByCodeAndPlace(String code, String place);
+
+    @Query("SELECT * FROM pickup_records WHERE code = :code "
             + "AND status = 'PENDING' AND is_test = 0 "
             + "ORDER BY id DESC LIMIT 1")
     PickupRecord findPendingByCode(String code);

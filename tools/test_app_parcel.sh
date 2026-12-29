@@ -13,5 +13,6 @@ PICKUP_TEST_CP="$PICKUP_REPO_DIR/test/libs/org.json.jar:$PICKUP_ANDROID_JAR"
 PICKUP_SRC_DIR="$PICKUP_REPO_DIR/app/src/io/github/okaidev/pickupcode"
 javac -encoding UTF-8 -cp "$PICKUP_TEST_CP" -d "$PICKUP_TEST_DIR" \
     "$PICKUP_SRC_DIR/AppParcelData.java" "$PICKUP_SRC_DIR/CallerPolicy.java" \
+    "$PICKUP_SRC_DIR/Flyme.java" \
     "$PICKUP_REPO_DIR/test/AppParcelDataTest.java"
 java -cp "$PICKUP_TEST_DIR:$PICKUP_TEST_CP" io.github.okaidev.pickupcode.AppParcelDataTest

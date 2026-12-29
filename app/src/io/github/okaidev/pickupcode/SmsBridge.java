@@ -160,6 +160,12 @@ public class SmsBridge {
     }
 
     private static void handleContentValues(android.content.ContentValues cv) {
+        // SmsProvider uses type=1 for inbox and type=2 for sent messages.
+        // The insert hook sees both, so never feed an outgoing SMS back into the
+        // pickup parser. Older providers omit the column, in which case the
+        // URI/insert path remains the source of truth and we keep processing it.
+        Integer type = cv.getAsInteger("type");
+        if (type != null && type != 1) return;
         String body = cv.getAsString("body");
         if (body == null || body.trim().isEmpty()) return;
         String sender = cv.getAsString("address");
