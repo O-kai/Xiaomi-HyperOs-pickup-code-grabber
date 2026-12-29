@@ -30,16 +30,16 @@ package io.github.okaidev.pickupcode;
 final class ReleaseNotes {
 
     /** 与 version.properties 的 VERSION_CODE 一致 */
-    static final int CURRENT_CODE = 450;
+    static final int CURRENT_CODE = 456;
     /** 与 version.properties 的 VERSION_NAME 一致（界面统一带 V 前缀） */
-    static final String CURRENT_VERSION = "V4.5.0";
+    static final String CURRENT_VERSION = "V4.5.1";
 
     static final String QQ_GROUP = "901543676";
 
     /**
      * 每条 = { 关键标题, 说明 }。标题单独放大加粗，说明保持正文。
      *
-     * <p>当前为 4.5.0 正式版。
+     * <p>当前为 4.5.1 修复版。
      * 随开发进度持续追加，发版前按结算结果统一排版。
      */
     static final String[][] HIGHLIGHTS = {
@@ -48,6 +48,7 @@ final class ReleaseNotes {
             { "小米超级岛与背屏", "基于 PR #21：待取件通知可显示在超级岛或背屏；两项开关独立，默认关闭，按需开启" },
             { "努比亚记事本修复", "修复取件码写入失败及写入后记事本无法编辑；保存配置立即刷新，补全与判重不误碰已完成项" },
             { "Obsidian 修复", "分组与判重跳过已完成项；清理同时识别 [X]；每日笔记文件名规则统一" },
+            { "稳定性修复", "修复通知残留、App 内地址补全重复、发件短信误抓与背屏息屏隐私显示问题" },
     };
 
     private ReleaseNotes() { }
