@@ -522,10 +522,11 @@ public class NubiaNotesBackend {
         // 末尾故意不加分号，以免上层拼 `; echo ...` 时形成 `;;` 触发 sh 语法错误。
         return "mkdir -p " + parent
                 + " && printf '%s' '" + b64 + "' | base64 -d > " + tmp
-                // 应用数据目录的属主 uid/gid 用父目录的 stat 结果，避免 root 拥有的文件让应用读不到
-                + " && { chown $(stat -c %u " + parent + ") $(stat -c %g " + parent + ") " + tmp
-                + " 2>/dev/null || true; }"
-                + " && { chmod 600 " + tmp + " 2>/dev/null || true; }"
+                // 应用数据目录属主必须用 uid:gid（冒号连接）；否则 chown 会把 gid 当成文件名，
+                // 报错被吞掉后 chmod 600 会让记事本 App 读不到 XML（表现为列表有标题、点进去空白）。
+                + " && chown $(stat -c %u " + parent + "):$(stat -c %g " + parent + ") " + tmp
+                + " && { restorecon " + tmp + " 2>/dev/null || true; }"
+                + " && chmod 600 " + tmp
                 + " && mv " + tmp + " " + absPath
                 + " && echo " + OBS_MARK
                 + " || { rm -f " + tmp + "; echo " + OBS_FAIL_MARK + "; }";

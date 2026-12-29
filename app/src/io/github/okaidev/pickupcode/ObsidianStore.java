@@ -284,9 +284,10 @@ public class ObsidianStore {
         String tmp = dir + "/.pickup_appowned_$$.tmp";
         return "mkdir -p " + dir + " && "
                 + "printf '%s' '" + b64 + "' | base64 -d > " + tmp
-                + " && { chown $(stat -c %u " + dir + ") $(stat -c %g " + dir + ") " + tmp
-                + " 2>/dev/null || true; }"
-                + " && { chmod 600 " + tmp + " 2>/dev/null || true; }"
+                // 应用数据目录属主必须用 uid:gid（冒号连接）；chown 失败绝不能继续 chmod 600 + mv
+                + " && chown $(stat -c %u " + dir + "):$(stat -c %g " + dir + ") " + tmp
+                + " && { restorecon " + tmp + " 2>/dev/null || true; }"
+                + " && chmod 600 " + tmp
                 + " && mv " + tmp + " " + absPath
                 + " && echo " + SU_MARK
                 + " || { rm -f " + tmp + "; echo " + FAIL_MARK + "; }";
