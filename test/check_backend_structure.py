@@ -442,6 +442,12 @@ nub_src = strip_comments(raw["NubiaNotesBackend.java"] or "")
 check("xmlWriteCommand 恢复 tmp/mv 原子写",
       ".pickup_xml_" in nub_src and " && mv " in nub_src,
       "不能再退回直写（假成功风险）")
+check("xmlWriteCommand 使用 chown uid:gid 冒号语法且不吞错",
+      "):$(stat -c %g " in nub_src and "&& chown $(stat -c %u " in nub_src,
+      "chown 必须用 uid:gid（冒号连接），且失败不能 || true 后继续 chmod 600")
+check("writeAppOwnedCommand 使用 chown uid:gid 冒号语法且不吞错",
+      "):$(stat -c %g " in obs_store_src and "&& chown $(stat -c %u " in obs_store_src,
+      "chown 必须用 uid:gid（冒号连接），且失败不能 || true 后继续 chmod 600")
 check("NubiaNotesBackend 有 hasOpenItemForCode",
       "hasOpenItemForCode" in nub_src,
       "按单个 item 判重，不能用整份 XML contains")
