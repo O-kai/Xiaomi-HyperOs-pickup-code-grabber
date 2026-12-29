@@ -257,8 +257,26 @@ public class PickupWidgetProvider extends AppWidgetProvider {
      * （行高是否均匀、内容是否填满），而不是只有一个空状态。
      */
     static RemoteViews buildForDiag(Context ctx, PickupRepository.PendingSnapshot snap) {
-        return build(ctx, -1, snap == null ? sampleSnapshot() : snap,
+        RemoteViews rv = build(ctx, -1, snap == null ? sampleSnapshot() : snap,
                 Collections.emptyList(), true);
+        // The diagnostic page renders synthetic rows in a normal Activity. It must
+        // never carry production PendingIntents into that preview. A sample id may
+        // coincide with a real parcel id in the user's database, and clicking a
+        // preview checkmark would otherwise mark that parcel as picked up.
+        clearDiagActions(rv);
+        return rv;
+    }
+
+    private static void clearDiagActions(RemoteViews rv) {
+        if (rv == null) return;
+        rv.setOnClickPendingIntent(R.id.widget_title, null);
+        rv.setOnClickPendingIntent(R.id.widget_count, null);
+        rv.setOnClickPendingIntent(R.id.widget_empty, null);
+        for (int i = 0; i < MAX_ROWS; i++) {
+            rv.setOnClickPendingIntent(CODE_IDS[i], null);
+            rv.setOnClickPendingIntent(PLACE_IDS[i], null);
+            rv.setOnClickPendingIntent(DONE_IDS[i], null);
+        }
     }
 
     /**

@@ -9,8 +9,7 @@ import android.widget.Toast;
 public final class NotificationDoneReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         String code = intent == null ? null : intent.getStringExtra("done");
-        if (code == null || code.length() < 3 || code.length() > 20
-                || !code.matches("[A-Za-z0-9-]+")) return;
+        if (!AppParcelData.validCode(code)) return;
         PendingResult pending = goAsync();
         Context app = context.getApplicationContext();
         PickupActions.markDoneByCode(app, code, (local, backend) -> {

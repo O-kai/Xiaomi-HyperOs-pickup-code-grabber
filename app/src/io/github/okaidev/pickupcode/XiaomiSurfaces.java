@@ -30,7 +30,13 @@ final class XiaomiSurfaces {
         try {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putBoolean(key, on).apply();
-            cancelSummaryIfInactive(ctx);
+            // Rebuild the current reminder when a surface is enabled so legacy
+            // per-code notifications do not coexist with the aggregate card.
+            if (active(ctx)) {
+                Notifier.refresh(ctx, true, () -> { });
+            } else {
+                Notifier.refreshExisting(ctx, () -> { });
+            }
         } catch (Throwable ignored) { }
     }
 

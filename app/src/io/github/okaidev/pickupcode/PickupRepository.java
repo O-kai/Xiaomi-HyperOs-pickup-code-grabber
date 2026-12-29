@@ -222,11 +222,41 @@ public final class PickupRepository {
                 continue;
             }
 
-            // v4.0.6：按「码」去重，不再带地点。
-            // 同一个包裹的短信与通知，地点一个有一个没有（—），
-            // 带上地点就会被判成两条，列表里并排出现两个相同的码。
-            PickupRecord active = dao.findPendingByCode(normalizedCode);
-            if (active != null) {
+            // App 内列表与待取件接口可能先后返回同一包裹的不同地点。
+            // 已取件后又收到地址补全，不应把历史包裹重新打开。
+            if (isAppParcelSender(sender)) {
+                PickupRecord completed = dao.findAnyByCode(normalizedCode);
+                if (completed != null && !completed.isPending()
+                        && !conflictingPlaces(completed.place, placeVal)
+                        && receivedAt - Math.max(completed.receivedAt, completed.pickedAt)
+                        < COMPLETED_REPLAY_WINDOW_MS) {
+                    completedReplays.add(normalizedCode);
+                    if (isUnknownPlace(completed.place) && !isUnknownPlace(placeVal)) {
+                        dao.updatePlace(completed.id, placeVal);
+                        placeChanged = true;
+                    }
+                    dao.touch(completed.id, now);
+                    touched++;
+                    continue;
+                }
+            }
+
+            // 同码仅在地点相同或一方未知时合并。不同驿站的同码包裹
+            // 必须保留为独立记录，完成动作也按记录 ID 定位。
+            PickupRecord active;
+            if (isUnknownPlace(placeVal)) {
+                active = dao.findPendingByCode(normalizedCode);
+            } else {
+                // Prefer the same station. This also lets a later reload of station A
+                // find A again after a different-station duplicate B was inserted.
+                active = dao.findPendingByCodeAndPlace(normalizedCode, placeVal);
+                if (active == null) {
+                    PickupRecord unknown = dao.findPendingByCodeAndPlace(normalizedCode,
+                            DEFAULT_UNKNOWN);
+                    active = unknown;
+                }
+            }
+            if (active != null && !conflictingPlaces(active.place, placeVal)) {
                 // v13：同码合并——后到的非空内容覆盖前面的，空值保留原样。
                 //
                 // 原来只在「已有地点是 —」时补地点，来源完全不更新。结果同一个包裹
@@ -829,6 +859,20 @@ public final class PickupRepository {
      *
      * <p>写成 public static 是为了能脱离 Room 做离线回归——DAO 只负责把算好的值落库。
      */
+    private static boolean isAppParcelSender(String sender) {
+        return sender != null && sender.startsWith("App:");
+    }
+
+    private static boolean conflictingPlaces(String oldPlace, String newPlace) {
+        return !isUnknownPlace(oldPlace) && !isUnknownPlace(newPlace)
+                && !oldPlace.trim().equals(newPlace.trim());
+    }
+
+    private static boolean isUnknownPlace(String value) {
+        return value == null || value.trim().isEmpty() || DEFAULT_UNKNOWN.equals(value.trim())
+                || "—".equals(value.trim());
+    }
+
     public static String mergeField(String existing, String incoming) {
         if (incoming == null || incoming.trim().isEmpty()
                 || DEFAULT_UNKNOWN.equals(incoming.trim())) {

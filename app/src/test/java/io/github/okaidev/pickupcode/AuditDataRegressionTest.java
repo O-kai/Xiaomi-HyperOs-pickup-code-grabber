@@ -212,6 +212,42 @@ public class AuditDataRegressionTest {
         });
     }
 
+    @Test public void appAddressEnrichmentAfterCompletionDoesNotReopenParcel() throws Exception {
+        inWorker(() -> {
+            PickupRepository repository = PickupRepository.get(context);
+            repository.ingest("App:PDD", "取件码 " + CODE + "｜—", List.of(CODE),
+                    "拼多多", "—", false);
+            PickupRecord old = repository.findPendingByCodeSync(CODE);
+            assertNotNull(old);
+            repository.markDoneSync(old.id);
+            PickupRepository.IngestResult result = repository.ingest(
+                    "App:PDD", "取件码 " + CODE + "｜测试驿站", List.of(CODE),
+                    "拼多多", "测试驿站", false);
+            assertEquals(0, result.inserted);
+            assertEquals(List.of(CODE), result.completedReplays);
+            assertNull(repository.findPendingByCodeSync(CODE));
+            assertEquals(1, repository.countAllSync());
+            return null;
+        });
+    }
+
+    @Test public void sameCodeAtDifferentStationsRemainsTwoRecords() throws Exception {
+        inWorker(() -> {
+            PickupRepository repository = PickupRepository.get(context);
+            repository.ingest("App:PDD", "取件码 " + CODE + "｜甲站", List.of(CODE),
+                    "拼多多", "甲站", false);
+            repository.ingest("App:PDD", "取件码 " + CODE + "｜乙站", List.of(CODE),
+                    "拼多多", "乙站", false);
+            repository.ingest("App:PDD", "取件码 " + CODE + "｜甲站", List.of(CODE),
+                    "拼多多", "甲站", false);
+            assertEquals(2, repository.countAllSync());
+            List<PickupRecord> rows = repository.pendingSync(10);
+            assertEquals(2, rows.size());
+            assertNotEquals(rows.get(0).place, rows.get(1).place);
+            return null;
+        });
+    }
+
     @Test public void deletingParcelAlsoRemovesAllMergedEventLinks() throws Exception {
         inWorker(() -> {
             PickupRepository repository = PickupRepository.get(context);

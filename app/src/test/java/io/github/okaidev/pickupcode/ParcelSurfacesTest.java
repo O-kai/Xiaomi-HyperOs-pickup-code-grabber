@@ -132,8 +132,9 @@ public class ParcelSurfacesTest {
         android.widget.RemoteViews aod = notification.extras.getParcelable(RearScreen.AOD);
         View sleeping = aod.apply(context, new FrameLayout(context));
         assertEquals("2 件待取", ((TextView) sleeping.findViewById(R.id.rear_count)).getText().toString());
-        assertEquals("12-3-4567", ((TextView) sleeping.findViewById(R.id.rear_code)).getText().toString());
-        assertEquals("示例驿站", ((TextView) sleeping.findViewById(R.id.rear_place)).getText().toString());
+        // AOD is privacy-safe. Only the pending count is exposed while asleep.
+        assertEquals("", ((TextView) sleeping.findViewById(R.id.rear_code)).getText().toString());
+        assertEquals("", ((TextView) sleeping.findViewById(R.id.rear_place)).getText().toString());
         assertNull(sleeping.findViewById(R.id.rear_done));
         assertFalse(notification.publicVersion.extras.containsKey(RearScreen.VIEW));
         assertFalse(notification.publicVersion.extras.containsKey(RearScreen.AOD));
