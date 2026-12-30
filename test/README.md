@@ -241,3 +241,7 @@ NotesBackend    ←── TodoWriter
 用途：
 - 二次开发时作为测试素材
 - 提交自定义规则时附上你的样本（**记得自行脱敏**）
+
+## 组合场景数据形态边界（D3–D12）
+
+`ComboDataShapeTest.java` 覆盖 `COMBO_TEST_DESIGN.md` 第 3 节 D3–D12：无地点占位、超长码/2 位码、SQL 转义、LIKE 子串、正文上限、语义排除、跨年事件时间、500 条去重淘汰。已接入 `tools/run_all_tests.sh`。

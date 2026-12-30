@@ -48,6 +48,15 @@ public final class TodoContent {
         return s.replace("'", "''").replace("\0", "");
     }
 
+    /** 去重集合容量淘汰：按插入序移除最旧指纹（保持既有 500 条上限行为，便于离线单测）。 */
+    static void trimSeen(java.util.Set<String> seen, int max) {
+        while (seen.size() > max) {
+            java.util.Iterator<String> it = seen.iterator();
+            it.next();
+            it.remove();
+        }
+    }
+
     /** 按模板构建待办内容 */
     public static String buildContent(int mode, String customTpl, String code, String source, String place, String time) {
         switch (mode) {

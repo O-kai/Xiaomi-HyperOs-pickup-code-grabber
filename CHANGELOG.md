@@ -25,6 +25,7 @@
 - 拆分 `DiagSanitizer`（诊断脱敏）与 `NubiaXmlCodec`（Nubia XML 编解码）；更新 `ARCHITECTURE-4.0.md`、`TOOLCHAIN.md`、`DECISIONS.md`、`modern-xposed.md` 与审计 P2 状态文档。
 - 第二轮结构拆分（行为不变、旧入口保留转调）：`UiKit` → `UiDialog` / `UiSwitch` / `UiSplitRow`；`TodoWriter` → `TodoContent` / `TodoNubia`；`Diagnostics` → `DiagReport`；桌面与负一屏设置页共用 `WidgetThemeMath` / `WidgetAppearanceUi`；`LauncherActivity` → `AppLinks` / `AppTexts` / `AboutUi`。新增纯逻辑单测。
 - 第三轮拆分：组件设置页公共基类 `WidgetSettingsBaseActivity`（两端 44 个重复方法上移）；`Diagnostics` 探针 → `DiagProbes`；`LauncherActivity` 工具 → `LauncherUtils`、升级提示 → `UpgradeNotice`。行为不变。
+- 新增组合场景数据形态边界回归 `ComboDataShapeTest`（D3–D12，31 项）：无地点占位、超长码/2 位码边界、SQL 转义、LIKE 子串防误伤、正文上限、语义排除、跨年事件时间、去重 500 条淘汰。
 - 本地审计目录 `_tmp/` 与临时产物 `artifacts/` 加入 `.gitignore`。
 
 ## [4.5.0] - 2026-12-26 · 小米负一屏组件与 App 内包裹提取

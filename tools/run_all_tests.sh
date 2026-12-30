@@ -107,7 +107,7 @@ echo "===== javac：测试源码 ====="
   test/UserRulesTest.java test/FeatureTest.java test/DataTest.java test/V401Test.java \
   test/WidgetTest.java test/NotiEventWindowTest.java test/HonorSqlTest.java \
   test/BackendDispatchTest.java test/ObsidianTextTest.java test/NubiaXmlTest.java \
-  test/DiagnosticsSanitizeTest.java test/RecordTextTest.java 2> "$OUT/javac.log"
+  test/DiagnosticsSanitizeTest.java test/RecordTextTest.java test/ComboDataShapeTest.java 2> "$OUT/javac.log"
 if [ $? -ne 0 ]; then
   echo "javac FAILED:"
   head -30 "$OUT/javac.log"
@@ -257,6 +257,9 @@ run_java "RecordTextTest"
 
 echo "----- NubiaXmlTest（nubia XML/schema 纯函数）-----"
 run_java "NubiaXmlTest"
+
+echo "----- ComboDataShapeTest（D3–D12 数据形态边界）-----"
+run_java "io.github.okaidev.pickupcode.ComboDataShapeTest"
 
 echo ""
 echo "===== 规则单源一致性 ====="

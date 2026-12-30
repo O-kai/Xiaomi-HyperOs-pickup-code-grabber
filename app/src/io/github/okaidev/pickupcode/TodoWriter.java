@@ -262,11 +262,7 @@ public class TodoWriter {
         lastDedupHits = dedupBuf.toString();
 
         // 持久化去重集合（限制容量）
-        while (seen.size() > DEDUP_MAX) {
-            java.util.Iterator<String> it = seen.iterator();
-            it.next();
-            it.remove();
-        }
+        TodoContent.trimSeen(seen, DEDUP_MAX);
         prefs.edit()
                 .putStringSet("seen", seen)
                 .putInt("todo_mode", mode)

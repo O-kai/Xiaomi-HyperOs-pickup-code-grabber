@@ -5,6 +5,10 @@
 > 所有结论均标注行号。**"确认"** = 仅凭代码即可证明；**"待验证"** = 代码路径存在，但运行时前提需真机确认。
 > 严重度：🔴 用户实际损失 · 🟡 功能不稳定/不一致 · ⚪ 仅整洁
 
+> **2026-12-31 复核**：数据形态边界 **D3–D12** 已全部落成离线回归 `test/ComboDataShapeTest.java`（31 项断言，随 `tools/run_all_tests.sh` 执行），当前代码 31/31 通过。
+> 其中 D4（超长横线码 >20 字符）当前口径：正则形状可匹配 4 段长串，但 `PickupExtractor.validCode` 与 `TodoContent.isValidCode` 等入口统一以 20 字符为上限拒绝，不产生错误记录；如未来要支持更长码需统一放宽全部入口。
+> D8 已改为精确/前缀匹配（`TodoMatch.legacyClause`，不再用 `LIKE` 子串）；D11 事件时间已由 `SmsBridge.eventTime → TodoProvider.ts → TodoWriter` 透传；D12 去重集合 500 条淘汰逻辑抽为 `TodoContent.trimSeen` 便于单测。
+
 ---
 
 ## 0. 审计期间已被并发修掉的问题（**必须回归验证，新代码无测试覆盖**）
