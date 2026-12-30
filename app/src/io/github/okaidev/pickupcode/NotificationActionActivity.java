@@ -66,6 +66,9 @@ public class NotificationActionActivity extends Activity {
             return;
         }
         PickupActions.markDoneByCode(this, code, (localChanged, backendRc) -> {
+            if (localChanged > 0 || backendRc == 0) {
+                Notifier.cancelPerCode(getApplicationContext(), code);
+            }
             String msg;
             if (localChanged <= 0 && backendRc != 0) {
                 msg = "标记失败";

@@ -6,7 +6,8 @@
 > 是 4.0 规划期的目标方案，**尚未落地**。当前实现以 `PickupApplication`、`TodoProvider`、
 > `SmsBridge`、`NotiHook`、`PickupExtractor`、`PickupRepository`（Room）、`TodoWriter`、
 > `Diagnostics` 等单模块类为准；拆分工作按「先纯逻辑、后接口、再模块」渐进推进（见
-> `docs/AUDIT-P2-STATUS-2026-12-30.md`）。
+> `docs/AUDIT-P2-STATUS-2026-12-30.md`；2026-12-31 独立审批结论与剩余 P1/P2 清单见
+> `docs/AUDIT-2026-12-31.md`）。
 
 > 设备级 hack 红线见 `HANDOFF-INTEGRATION.md` 第二节：sqlite3 16KB 对齐、部署路径、通知字段补全、白名单顺序等，改动前必须有等价替代 + 真机验证。
 

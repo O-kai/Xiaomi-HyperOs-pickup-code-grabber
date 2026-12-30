@@ -137,15 +137,15 @@ public final class PickupExport {
                 res.skipped++;
                 continue;
             }
-            String code = o.optString("code", "").trim();
-            if (isBlank(code)) {
+            String code = cleanCode(o.optString("code", ""));
+            if (code.isEmpty()) {
                 res.skipped++;
                 continue;
             }
             PickupRow r = new PickupRow();
             r.code = code;
-            r.source = o.optString("source", "");
-            r.place = o.optString("place", "");
+            r.source = cleanField(o.optString("source", ""), MAX_FIELD_CHARS);
+            r.place = cleanField(o.optString("place", ""), MAX_FIELD_CHARS);
             r.receivedAt = o.optLong("receivedAt", 0L);
             String st = o.optString("status", PickupRecord.STATUS_PENDING);
             r.status = PickupRecord.STATUS_PICKED_UP.equals(st)
@@ -191,15 +191,15 @@ public final class PickupExport {
                 res.skipped++;
                 continue;
             }
-            String code = f.get(0).trim();
-            if (isBlank(code)) {
+            String code = cleanCode(f.get(0));
+            if (code.isEmpty()) {
                 res.skipped++;
                 continue;
             }
             PickupRow r = new PickupRow();
             r.code = code;
-            r.source = f.get(1).trim();
-            r.place = f.get(2).trim();
+            r.source = cleanField(f.get(1), MAX_FIELD_CHARS);
+            r.place = cleanField(f.get(2), MAX_FIELD_CHARS);
             try {
                 r.receivedAt = f.size() > 3 ? Long.parseLong(f.get(3).trim()) : 0L;
             } catch (Throwable t) {
@@ -240,6 +240,31 @@ public final class PickupExport {
     private static boolean isBlank(String s) {
         return s == null || s.trim().isEmpty();
     }
+
+    /** 导入取件码的最终闸门：非空、≤32 字符、不含控制字符（异常文件不得污染本地库/UI）。 */
+    static String cleanCode(String raw) {
+        if (raw == null) return "";
+        String c = raw.trim();
+        if (c.isEmpty() || c.length() > 32) return "";
+        for (int i = 0; i < c.length(); i++) {
+            if (Character.isISOControl(c.charAt(i))) return "";
+        }
+        return c;
+    }
+
+    /** 导入文本字段：去掉控制字符并限制长度，避免异常文件把列表/通知撑爆。 */
+    static String cleanField(String raw, int max) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(Math.min(raw.length(), max));
+        for (int i = 0; i < raw.length() && sb.length() < max; i++) {
+            char ch = raw.charAt(i);
+            sb.append(Character.isISOControl(ch) ? ' ' : ch);
+        }
+        return sb.toString().trim();
+    }
+
+    /** 来源 / 地点字段的长度上限（导出/导入共用）。 */
+    public static final int MAX_FIELD_CHARS = 200;
 
     private static String nz(String s) {
         return s == null ? "" : s;

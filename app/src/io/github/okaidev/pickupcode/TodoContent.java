@@ -26,7 +26,8 @@ public final class TodoContent {
     /** 黑名单：正文含任一关键词则跳过（默认常见误报词） */
     public static boolean isBlacklisted(Context ctx, String body) {
         if (body == null || body.isEmpty()) return false;
-        String list = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        String list = ctx == null ? DEFAULT_BLACKLIST
+                : ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString("blacklist", DEFAULT_BLACKLIST);
         if (list == null || list.isEmpty()) return false;
         for (String kw : list.split("[,，、;；\\s]+")) {

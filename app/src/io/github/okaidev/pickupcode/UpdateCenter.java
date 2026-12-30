@@ -128,6 +128,8 @@ public class UpdateCenter {
             // 网络失败与完整性校验失败都不记，下次仍可重试。
             stampOnSuccess(ctx, checkApp, latestVer != null, checkRules, rr == 1 || rr == 2);
             act.runOnUiThread(() -> {
+                // 网络请求最长 10s；回来时 Activity 可能已被关闭，不能对已销毁窗口弹 Dialog。
+                if (act.isFinishing() || act.isDestroyed()) return;
                 String cur = currentVersion(ctx);
                 boolean hasNewApp = latestVer != null && compareVersions(latestVer, cur) > 0;
 
@@ -392,11 +394,19 @@ public class UpdateCenter {
         try { Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { }
     }
 
+    /** 单次响应体上限：规则/版本 JSON 只有几 KB，异常响应不应把内存吃穿 */
+    private static final int MAX_RESPONSE_CHARS = 2 * 1024 * 1024;
+
     private static String readAll(InputStream in) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
         int n;
-        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        while ((n = in.read(buf)) > 0) {
+            if (bos.size() + n > MAX_RESPONSE_CHARS) {
+                throw new java.io.IOException("response too large");
+            }
+            bos.write(buf, 0, n);
+        }
         in.close();
         return new String(bos.toByteArray(), StandardCharsets.UTF_8);
     }

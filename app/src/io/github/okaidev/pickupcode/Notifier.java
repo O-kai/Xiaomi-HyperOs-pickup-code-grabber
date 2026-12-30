@@ -28,6 +28,8 @@ public class Notifier {
 
     static final int PICKUP_ID = 1001;
     static final int LEGACY_REAR_ID = 1003;
+    /** 按取件码分条通知的固定 id（tag = pickup:<code>）；默认通知模式使用。 */
+    static final int PER_CODE_ID = 2000;
     private static final AtomicLong REVISION = new AtomicLong();
     private static final AtomicLong ALERT_REVISION = new AtomicLong();
     private static final Handler REFRESH_HANDLER = new Handler(Looper.getMainLooper());
@@ -125,7 +127,7 @@ public class Notifier {
 
                 // id 跟着取件码走（不用序号）：同一个码重复通知是更新同一条，
                 // 不会因为两次短信条数不同而互相覆盖错位
-                nm.notify("pickup:" + code, 2000, b.build());
+                nm.notify("pickup:" + code, PER_CODE_ID, b.build());
             }
         } catch (Throwable t) {
             Log.e(TAG, "notify err: " + t);
@@ -150,6 +152,20 @@ public class Notifier {
             if (REVISION.get() != revision) return;
             postSnapshot(app, snapshot, consumeAlert(revision));
         });
+    }
+
+    /**
+     * 撤掉某个取件码的分条通知（默认通知模式）。
+     *
+     * <p>「已取件」是通知 Action：Android 的 autoCancel 只保证点击通知本体时撤销，
+     * 点 Action 按钮不会自动撤；聚合通知由 refreshExisting 处理，分条通知必须自己撤。
+     */
+    static void cancelPerCode(Context ctx, String code) {
+        if (ctx == null || code == null || code.trim().isEmpty()) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel("pickup:" + code.trim(), PER_CODE_ID);
+        } catch (Throwable ignored) { }
     }
 
     /** Keep an existing reminder consistent after completion/deletion, without resurrecting a swipe. */

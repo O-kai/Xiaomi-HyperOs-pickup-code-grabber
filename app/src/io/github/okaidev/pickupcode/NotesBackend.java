@@ -502,8 +502,12 @@ public class NotesBackend {
         }
         if (BACKEND_COLOROS_NOTE.equals(b)) {
             String t = TodoWriter.sqlEscapePub(title);
+            // raw_text 会被便签按 HTML 渲染：来源/地点来自短信或用户规则，可能含 < > & 等字符，
+            // 必须先做 HTML 转义再拼进 <div>，否则会破坏便签排版甚至被当成标签解析（D13）。
+            // text / summary_content 仍保持纯文本（原样，仅 SQL 转义）。
             String raw = TodoWriter.sqlEscapePub(
-                    "<head><meta name=\"feature_list\" content=\"\"></head><div>" + content + "<br></div>");
+                    "<head><meta name=\"feature_list\" content=\"\"></head><div>"
+                            + htmlEscape(content) + "<br></div>");
             return "INSERT INTO rich_notes (local_id, global_id, text, raw_text, html_text, folder_id,"
                     + " timestamp, create_time, update_time, top_time, recycle_time, alarm_time, state, deleted,"
                     + " skin_id, skin_id_pre, recycle_time_pre, alarm_time_pre, extra, version, is_local, is_preset,"
@@ -670,6 +674,24 @@ public class NotesBackend {
                     "honor_todo 的" + what + "必须经 HonorWriter 生成（需要先读表结构），"
                             + "不能走 NotesBackend 的静态模板");
         }
+    }
+
+    /** ColorOS 便签 raw_text 是 HTML 片段：把正文里的标记字符转成实体，避免破坏渲染。 */
+    static String htmlEscape(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '&': sb.append("&amp;"); break;
+                case '<': sb.append("&lt;"); break;
+                case '>': sb.append("&gt;"); break;
+                case '"': sb.append("&quot;"); break;
+                case '\'': sb.append("&#39;"); break;
+                default: sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     /** 体检文案用：目标 App 的通俗名 */

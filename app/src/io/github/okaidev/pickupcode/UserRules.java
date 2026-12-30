@@ -46,8 +46,9 @@ import java.util.regex.PatternSyntaxException;
  *
  * 【跨进程说明】
  *   真实短信 Hook 在系统进程运行，读不到 App 私有存储。
- *   因此启用规则时，会通过 root 把规则集同步写入 /data/local/tmp/pickup_sqlite/user_rules.json
- *   （世界可读），系统进程侧从该文件加载；加载失败一律回退默认规则，绝不影响主流程。
+ *   4.5.0 起启用规则时通过 LSPosed 框架远程偏好快照同步（{@code ProcessSync} /
+ *   {@code HookConfig}，不含测试样本原文）；系统进程侧从快照加载，加载失败一律回退
+ *   默认规则，绝不影响主流程。
  * ============================================================================
  */
 public class UserRules {

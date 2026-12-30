@@ -201,6 +201,23 @@ public class DataTest {
                 PickupExport.parseAuto(json).rows.size() == 2, "");
         check("自动识别 CSV",
                 PickupExport.parseAuto(csv).rows.size() == 2, "");
+
+        // 导入闸门：超长码 / 控制字符码被跳过；超长来源地点被截断
+        String overlong = new String(new char[33]).replace('\0', 'A');
+        String evil = "{\"records\":["
+                + "{\"code\":\"" + overlong + "\",\"source\":\"a\"},"
+                + "{\"code\":\"12-3\\u0007-4567\",\"source\":\"b\"},"
+                + "{\"code\":\"12-3-4567\",\"source\":\"" + new String(new char[300]).replace('\0', 's')
+                + "\",\"place\":\"x\\ny\"}"
+                + "]}";
+        PickupExport.ParseResult er = PickupExport.fromJson(evil);
+        check("异常码被跳过（超长/控制字符）", er.rows.size() == 1 && er.skipped == 2,
+                "rows=" + er.rows.size() + " skipped=" + er.skipped);
+        check("异常来源被截断", er.rows.size() == 1
+                && er.rows.get(0).source.length() == PickupExport.MAX_FIELD_CHARS,
+                "len=" + (er.rows.isEmpty() ? -1 : er.rows.get(0).source.length()));
+        check("异常地点控制字符被清理", er.rows.size() == 1
+                && !er.rows.get(0).place.contains("\n"), er.rows.isEmpty() ? "" : er.rows.get(0).place);
     }
 
     // ==================== 规则完整性 ====================

@@ -15,6 +15,9 @@ public final class NotificationDoneReceiver extends BroadcastReceiver {
         Context app = context.getApplicationContext();
         PickupActions.markDoneByCode(app, code, (local, backend) -> {
             try {
+                if (local > 0 || backend == 0) {
+                    Notifier.cancelPerCode(app, code);
+                }
                 Toast.makeText(app, local > 0 || backend == 0 ? "已标记已取件" : "未能标记已取件",
                         Toast.LENGTH_SHORT).show();
             } finally {

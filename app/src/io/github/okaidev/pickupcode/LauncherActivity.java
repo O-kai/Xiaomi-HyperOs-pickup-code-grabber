@@ -1564,12 +1564,12 @@ public class LauncherActivity extends Activity {
         final Runnable[] render = new Runnable[1];
         render[0] = () -> {
             list.removeAllViews();
-            String q = search.getText().toString().trim().toLowerCase();
+            String q = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
             int shown = 0;
             for (String[] app : apps) {
                 if (!q.isEmpty()
-                        && !app[0].toLowerCase().contains(q)
-                        && !app[1].toLowerCase().contains(q)) continue;
+                        && !app[0].toLowerCase(java.util.Locale.ROOT).contains(q)
+                        && !app[1].toLowerCase(java.util.Locale.ROOT).contains(q)) continue;
                 if (shown > 0) list.addView(UiKit.divider(this, P));
                 LinearLayout row = UiKit.row(this, P, 0, app[0], app[1],
                         UiKit.icon(this, R.drawable.ic_plus, 17, P.accentInk));
@@ -4163,19 +4163,17 @@ public class LauncherActivity extends Activity {
                         + "· 应用私有目录里的全部内容——sqlite3、依赖库、"
                         + "本地取件记录、所有设置\n"
                         + "· 桌面上的小组件\n\n"
-                        + "卸载后仍会留下（约 5KB，3 个文本文件，都在 "
-                        + RuntimePaths.SYNC_DIR + "）：\n"
-                        + "· app_state.json　　规则与通知白名单\n"
-                        + "· enable_noti_hook　通知通道开关\n"
-                        + "· user_rules.json　　用户规则\n"
-                        + "· 若导出过诊断，还可能有 hook_trace.log / pickup_hook_trace.log（一并清理）\n\n"
-                        + "为什么不能一起删：抓取时是系统进程去读这些配置，"
-                        + "而它进不去应用私有目录，只能放在这个公共位置。\n\n"
-                        + "想彻底不留，就在卸载之前点下面的按钮。"
-                        + "清掉之后通知抓取会先失效——做一次体检、或标记一次已取，"
-                        + "配置就会自动重建。",
+                        + "当前版本（4.5.0 起）的配置通过 LSPosed 框架远程偏好同步，"
+                        + "不再往 " + RuntimePaths.SYNC_DIR + " 写配置文件；"
+                        + "卸载后系统里通常不会留下配置文本。\n\n"
+                        + "可能残留的只有：\n"
+                        + "· 旧版本升级前留下的 " + RuntimePaths.SYNC_DIR
+                        + "（sqlite3 二进制与旧配置文件，约 1.5MB）——用上面的「清理旧版本残留」删除\n"
+                        + "· 导出诊断时生成的 hook_trace.log / pickup_hook_trace.log（可用下面的「彻底清理」一并删除）\n\n"
+                        + "「彻底清理」只清旧目录、Hook 轨迹与临时截图；"
+                        + "当前版本的配置保存在框架偏好里，不受影响。",
                 null, 0,
-                UiKit.primary("彻底清理（含配置）", () -> {
+                UiKit.primary("彻底清理（含旧配置）", () -> {
                     Toast.makeText(this, "正在清理…", Toast.LENGTH_SHORT).show();
                     new Thread(() -> {
                         final String msg = Repair.purgeSyncDir(this);
@@ -4274,6 +4272,7 @@ public class LauncherActivity extends Activity {
                     }
                     final String r2 = res;
                     runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         Toast.makeText(this, r2, Toast.LENGTH_LONG).show();
                         refreshHealth();
                     });
@@ -4287,7 +4286,9 @@ public class LauncherActivity extends Activity {
                         + "导出诊断报告 + 加 QQ 群 901543676 或公众号「欧锴的宝藏屋」反馈给作者", null, null);
                 return;
             }
-            runOnUiThread(() -> UiKit.dialog(this, P, R.drawable.ic_check, "排查完成",
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                UiKit.dialog(this, P, R.drawable.ic_check, "排查完成",
                     "一切 OK！六项检查全部通过。\n\n"
                             + "当前规则集：v" + PickupExtractor.getActiveRulesVersion() + "\n\n"
                             + "如果还是收不到取件码：\n"
@@ -4296,12 +4297,14 @@ public class LauncherActivity extends Activity {
                             + "3. 仍异常 → 导出诊断报告 + QQ 群 901543676（备注「取件码助手」）或公众号「欧锴的宝藏屋」", null,
                     UiKit.primary("导出诊断报告", this::exportDiag),
                     UiKit.ghost("反馈给作者", this::showFeedbackChannels),
-                    UiKit.ghost("知道了", null)));
+                    UiKit.ghost("知道了", null));
+            });
         }).start();
     }
 
     private void showTroubleshootDialog(String msg, String actionLabel, String actionPkg) {
         runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
             UiKit.Action act = (actionPkg != null && actionLabel != null)
                     ? UiKit.ghost(actionLabel, () -> {
                         try {
@@ -4353,6 +4356,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void showPrecheckResult(List<String> blocking, List<String> warning) {
+        if (isFinishing() || isDestroyed()) return;
         if (blocking.isEmpty() && warning.isEmpty()) {
             openChainTest();
             return;

@@ -18,15 +18,15 @@ import java.util.Locale;
  * 目标待办库，保证「划掉后台也能写」。
  *
  * 约束与设计（上游整合版默认【不启用】，需在设置页手动开启）：
- *  - 开关状态由 Hook 进程读模块 APK 内 assets 标志文件决定（系统进程读不到模块 SharedPreferences，
- *    而 assets 是只读打包产物，su/root 均可读）：assets/enable_sys_direct_write 存在且内容为 "1" 才生效；
- *    设置页开关通过「su 写 /data/local/tmp/pickup_sqlite/enable_sys_direct_write」同步状态，
- *    本类启动时优先读 /data/local/tmp 副本（可变），不存在再回落 assets（只读默认关）；
+ *  - 开关状态由系统进程读取 LSPosed 框架远程偏好快照（ProcessSync，4.5.0 起不再写
+ *    /data/local/tmp 配置文件）；快照缺失时 fail-closed（关闭）；
  *  - 仅在模块 App 转发失败时由 SmsBridge 调用（正常时不会走到这里）；
  *  - 写库前先查目标表是否已有同一取件码的未完成条目（进程外去重，防与模块 App 双写/重复事件）；
  *  - 后端按 ROM 属性判定（无 Context 依赖）：xiaomi / coloros_todo；
  *  - 需要给本系统进程授权 root（Magisk/KernelSU 弹窗选允许），否则自动跳过并记录日志；
  *  - 兜底只负责「写入」，不弹模块通知（冻结态无法用模块身份通知，避免误导归属）。
+ *  - 所有 su 子进程都必须有超时（ProcessOutput.collect）：系统进程里的 binder 线程被
+ *    su 授权弹窗挂住会拖死短信入库链路。
  *
  * 风险提示（设置页开关旁有同款文案）：给常驻系统进程授权 root 会扩大攻击面，
  * 请自行评估；不开启时本类代码路径完全不执行。
@@ -163,8 +163,11 @@ public class SystemDirectWriter {
 
             int totalWrote = 0;
             for (String backend : targets) {
-                // 未适配 ROM（魅族）：跳过，绝不落回小米库默认路径
-                if (NotesBackend.BACKEND_NONE.equals(backend)) continue;
+                // 未适配 ROM（魅族）/ 非数据库目标（本地记录、旧 widget 值）：跳过，绝不落回小米库默认路径
+                if (NotesBackend.BACKEND_NONE.equals(backend)
+                        || NotesBackend.BACKEND_WIDGET_ONLY.equals(backend)
+                        || NotesBackend.TARGET_LOCAL.equals(backend)
+                        || NotesBackend.TARGET_WIDGET.equals(backend)) continue;
                 // 新后端依赖模块 App 的 SharedPreferences/profile（obsidian 库路径、
                 // nubia 表结构），系统进程读不到；兜底通道既不探测也不猜，直接跳过。
                 // vivo 不走这条黑名单：它的库路径是常量、SQL 是静态模板，系统进程不需要
@@ -229,6 +232,9 @@ public class SystemDirectWriter {
         return out != null && out.trim().matches("\\d+") && !out.trim().equals("0");
     }
 
+    /** 单次 su 子进程超时：系统进程不能被授权弹窗无限挂住 */
+    private static final long SU_TIMEOUT_MS = 15_000L;
+
     /**
      * 写 SQL 文件并 su sqlite3 执行；返回 0=成功，-1=失败
      *
@@ -236,92 +242,86 @@ public class SystemDirectWriter {
      * 此前本方法内部用 NotesBackend.propsBackend() 再算一次库路径，
      * 而调用方 fallback() 用的是 ProcessSync 快照里的用户手选目标——
      * 两者不一致时会「查重查 A 库、INSERT 打进 B 库」，用户手动改过写入目标就必现。
+     *
+     * 2026-12-31 审批修补：临时文件名唯一化（原先固定 sys_direct.sql，并发 binder 线程会
+     * 互相截断）；每个 su 子进程用 ProcessOutput 带超时收集输出，超时/异常不再永久阻塞。
      */
     private static int runSqlFile(Context ctx, String sql, String backend) {
+        File sqlFile = null;
         try {
             File dir = ctx.getFilesDir();
-            File sqlFile = new File(dir, "sys_direct.sql");
+            sqlFile = new File(dir, "sys_direct_" + System.nanoTime() + ".sql");
             try (FileOutputStream fos = new FileOutputStream(sqlFile)) {
                 fos.write(sql.getBytes("UTF-8"));
             }
-            String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"};
             String effBackend = (backend == null || backend.trim().isEmpty())
                     ? NotesBackend.propsBackend() : backend.trim();
             String db = NotesBackend.dbPathOf(effBackend);
+            if (db == null || db.isEmpty()) {
+                Log.w(TAG, "SYS-WRITE skip: empty db for backend=" + effBackend);
+                return -1;
+            }
             ModuleLog.log("SYS-WRITE backend=" + effBackend + " db=" + db);
-            for (String suBin : suBins) {
+            for (String suBin : RootShell.suBins()) {
                 String cmd = suBin + " -M -c \"id; " + NotesBackend.chmodCmdOf(effBackend)
                         + "LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " " + db
                         + " < " + sqlFile.getAbsolutePath() + "\"";
                 Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
-                StringBuilder out = new StringBuilder();
-                StringBuilder err = new StringBuilder();
-                drain(p.getInputStream(), out);
-                drain(p.getErrorStream(), err);
-                int code = p.waitFor();
-                if (code == 0) return 0;
-                Log.i(TAG, "SYS-WRITE su attempt(" + suBin + ") exit=" + code
-                        + " err=" + err.toString().trim());
+                ProcessOutput.Result r = ProcessOutput.collect(p, SU_TIMEOUT_MS);
+                if (r.timedOut) {
+                    Log.w(TAG, "SYS-WRITE su attempt(" + suBin + ") timed out "
+                            + SU_TIMEOUT_MS + "ms");
+                    return -1;
+                }
+                if (r.code == 0) return 0;
+                Log.i(TAG, "SYS-WRITE su attempt(" + suBin + ") exit=" + r.code
+                        + " err=" + r.err.trim());
             }
+            return -1;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return -1;
         } catch (Throwable t) {
             Log.e(TAG, "SYS-WRITE runSql err: " + t);
             return -1;
+        } finally {
+            if (sqlFile != null) {
+                try { sqlFile.delete(); } catch (Throwable ignored) { }
+            }
         }
     }
 
     /** 执行只读查询（exists 探针）；返回输出文本 */
     private static String runSqlForOutput(Context ctx, String db, String query) {
+        File sqlFile = null;
         try {
             File dir = ctx.getFilesDir();
-            File sqlFile = new File(dir, "sys_probe.sql");
+            sqlFile = new File(dir, "sys_probe_" + System.nanoTime() + ".sql");
             try (FileOutputStream fos = new FileOutputStream(sqlFile)) {
                 fos.write((".timeout 5000\n" + query).getBytes("UTF-8"));
             }
-            String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"};
-            for (String suBin : suBins) {
+            for (String suBin : RootShell.suBins()) {
                 String cmd = suBin + " -M -c \"LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " " + db
                         + " < " + sqlFile.getAbsolutePath() + "\"";
                 Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
-                StringBuilder out = new StringBuilder();
-                StringBuilder err = new StringBuilder();
-                drain(p.getInputStream(), out);
-                drain(p.getErrorStream(), err);
-                if (p.waitFor() == 0) return out.toString();
+                ProcessOutput.Result r = ProcessOutput.collect(p, SU_TIMEOUT_MS);
+                if (r.timedOut) {
+                    Log.w(TAG, "SYS-WRITE probe timed out " + SU_TIMEOUT_MS + "ms");
+                    return null;
+                }
+                if (r.code == 0) return r.out;
             }
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return null;
         } catch (Throwable t) {
             Log.e(TAG, "SYS-WRITE probe err: " + t);
             return null;
-        }
-    }
-
-    /** 短命令执行（开关探测用；root 读文件一行输出） */
-    private static String[] runShortCmd(Context ctx, String cmd, int timeoutSec) {
-        try {
-            String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"};
-            for (String suBin : suBins) {
-                Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c",
-                        suBin + " -c \"" + cmd + "\""});
-                StringBuilder out = new StringBuilder();
-                StringBuilder err = new StringBuilder();
-                drain(p.getInputStream(), out);
-                drain(p.getErrorStream(), err);
-                if (p.waitFor() == 0) return new String[]{out.toString(), err.toString()};
+        } finally {
+            if (sqlFile != null) {
+                try { sqlFile.delete(); } catch (Throwable ignored) { }
             }
-            return null;
-        } catch (Throwable t) {
-            return null;
         }
-    }
-
-    private static void drain(java.io.InputStream in, StringBuilder sb) {
-        try {
-            byte[] buf = new byte[1024];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                sb.append(new String(buf, 0, n, "UTF-8"));
-            }
-        } catch (Throwable ignored) { }
     }
 }

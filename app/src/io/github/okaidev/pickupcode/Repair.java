@@ -264,11 +264,12 @@ public class Repair {
      * <p>和 {@link #cleanupLegacy} 的区别：那个只删旧版本的二进制、保留配置，
      * 因为还在用的用户需要它们；这个是把目录整个清空，面向「马上就卸载」的场景。
      *
-     * <p>只删已知的三个文件名再 {@code rmdir}（不存在的就跳过），
+     * <p>只删已知的文件/目录再 {@code rmdir}（不存在的就跳过），
      * 不用 {@code rm -rf} —— 万一常量写错，也不会连带删掉别的目录。
      *
-     * <p>删完会记一个「待同步」标记：如果用户其实还想继续用，
-     * 下次任何需要 root 的动作都会把配置重新写回来（自愈）。
+     * <p>4.5.0 起配置已迁到 LSPosed 框架远程偏好（{@code HookConfig}），
+     * 不再依赖 {@code /data/local/tmp} 下的文本文件；这里清掉的是旧版本残留、
+     * Hook 轨迹与临时截图，当前版本配置不受影响。
      *
      * @return 人话结果，可直接展示
      */
@@ -292,11 +293,8 @@ public class Repair {
             return "清理失败（需要 root）：" + clip(out, 120);
         }
         Log.i("PICKUPDEBUG", "purgeSyncDir done: " + clip(out, 200));
-        // 万一用户之后还想继续用：标记待同步，下次用到 root 时会自动重建配置
-        ProcessSync.markPending(ctx);
-        return "已清空同步目录。\n卸载 App 后不会在 /data/local/tmp 留下任何文件。"
-                + "\n\n如果之后还要继续用：随便做一次需要 root 的操作"
-                + "（比如标记已取），配置会自动重建。";
+        return "已清理旧版本目录、Hook 轨迹与临时截图。"
+                + "\n当前版本的配置保存在 LSPosed 框架远程偏好里，不受影响。";
     }
 
     // ================================================================

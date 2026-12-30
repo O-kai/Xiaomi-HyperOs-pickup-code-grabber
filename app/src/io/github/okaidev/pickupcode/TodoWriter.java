@@ -263,9 +263,10 @@ public class TodoWriter {
 
         // 持久化去重集合（限制容量）
         TodoContent.trimSeen(seen, DEDUP_MAX);
+        // 不回写 todo_mode：它是用户在设置页改的偏好，写库期间用户可能刚好改过；
+        // 用读到的旧值回写会把新设置覆盖掉（T10）。默认值由读取方兜底（MODE_FULL）。
         prefs.edit()
                 .putStringSet("seen", seen)
-                .putInt("todo_mode", mode)
                 .apply();
         } // end synchronized
         String status = failedCount > 0

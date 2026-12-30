@@ -109,10 +109,9 @@ public class TodoProvider extends ContentProvider {
                 return error("empty_code");
             }
             String code = arg.trim();
-            boolean valid = code.length() <= 20
-                    && code.indexOf('-') > 0
-                    && code.matches("[A-Za-z0-9-]+");
-            if (!valid) {
+            // 与通知动作/本地库统一：纯数字码（72778 / 267961）同样合法；
+            // 目标写入仍受 TodoLinks 回执约束，无回执的码不会改任何系统待办。
+            if (!TodoContent.isValidCode(code)) {
                 Log.w(TAG, "MARK_DONE(call) 拒绝非法入参: " + Privacy.code(code));
                 return error("invalid_code");
             }

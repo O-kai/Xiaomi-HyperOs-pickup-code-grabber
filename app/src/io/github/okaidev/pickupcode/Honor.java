@@ -141,7 +141,7 @@ public final class Honor {
     }
 
     private static String lower(String s) {
-        return s == null ? "" : s.toLowerCase();
+        return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT);
     }
 
     private static String prop(String key) {

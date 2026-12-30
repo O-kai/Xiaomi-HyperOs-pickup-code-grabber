@@ -357,17 +357,18 @@ public final class PickupRepository {
     public boolean insertImported(String source, String code, String place,
                                   long receivedAt, boolean finished, String eventHash) {
         try {
-            if (code == null || code.trim().isEmpty()) return false;
+            String cleanCode = PickupExport.cleanCode(code);
+            if (cleanCode.isEmpty()) return false;
             if (eventHash == null || eventHash.isEmpty()) return false;
             if (dao.findByEventHash(eventHash) != null) return false;
             // 同一个取件码本地已经有了（模块自己写进去的那批），不再重复导入
-            if (dao.findAnyByCode(code.trim()) != null) return false;
+            if (dao.findAnyByCode(cleanCode) != null) return false;
 
             long now = System.currentTimeMillis();
             PickupRecord r = new PickupRecord();
-            r.code = code.trim();
-            r.source = emptyToUnknown(source);
-            r.place = emptyToUnknown(place);
+            r.code = cleanCode;
+            r.source = emptyToUnknown(PickupExport.cleanField(source, PickupExport.MAX_FIELD_CHARS));
+            r.place = emptyToUnknown(PickupExport.cleanField(place, PickupExport.MAX_FIELD_CHARS));
             r.receivedAt = receivedAt > 0 ? receivedAt : now;
             r.createdAt = now;
             r.lastSeenAt = now;
@@ -742,16 +743,17 @@ public final class PickupRepository {
         long now = System.currentTimeMillis();
         for (PickupRow row : rows) {
             try {
-                if (row == null || row.code == null || row.code.trim().isEmpty()) continue;
-                String code = row.code.trim();
+                if (row == null) continue;
+                String code = PickupExport.cleanCode(row.code);
+                if (code.isEmpty()) continue;
                 if (dao.findAnyByCode(code) != null) {
                     res.duplicated++;
                     continue;
                 }
                 PickupRecord r = new PickupRecord();
                 r.code = code;
-                r.source = emptyToUnknown(row.source);
-                r.place = emptyToUnknown(row.place);
+                r.source = emptyToUnknown(PickupExport.cleanField(row.source, PickupExport.MAX_FIELD_CHARS));
+                r.place = emptyToUnknown(PickupExport.cleanField(row.place, PickupExport.MAX_FIELD_CHARS));
                 r.receivedAt = row.receivedAt > 0 ? row.receivedAt : now;
                 r.createdAt = now;
                 r.lastSeenAt = now;

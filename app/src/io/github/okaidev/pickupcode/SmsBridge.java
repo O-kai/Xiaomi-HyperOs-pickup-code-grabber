@@ -155,7 +155,7 @@ public class SmsBridge {
     /** 仅处理短信（含 inbox 网络短信），不处理 mms/附件 */
     private static boolean isSmsUri(Object uri) {
         String u = String.valueOf(uri == null ? "" : uri);
-        u = u.toLowerCase();
+        u = u.toLowerCase(java.util.Locale.ROOT);
         return u.contains("sms") || u.contains("inbox");
     }
 

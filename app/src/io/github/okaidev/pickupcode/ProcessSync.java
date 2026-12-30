@@ -19,7 +19,11 @@ public class ProcessSync {
     /** 系统进程侧只读快照 */
     public static class State {
         public String rulesJson = "";      // 当前生效的官方规则集 JSON（空 = 用编译内置）
-        public String blacklist = "";      // 逗号分隔（空 = 用默认）
+        /**
+         * 逗号分隔；{@code null} = 快照未携带（旧版本 / 空快照）→ 兜底通道用默认词表；
+         * 空串 = 用户明确清空（所有短信不再按关键词过滤）。
+         */
+        public String blacklist = null;
         public int todoMode = 1;           // 0=极简 1=完整 2=自定义
         public String customTpl = "";      // 自定义模板
         public String notiPkgs = "";       // 逗号分隔的通知白名单（含内置 + 用户追加）
@@ -97,22 +101,21 @@ public class ProcessSync {
     private static String buildJson(Context ctx) {
         try {
             JSONObject o = new JSONObject();
-            // 官方规则：取当前内存里生效的那份（可能是热更来的，也可能是 assets/内置）
+            // 官方规则：取当前内存里生效的那份（可能是热更来的，也可能是 assets/内置）。
+            // 直接走公开 getter，避免反射字段名后重构静默失配（失配时系统进程会回落内置规则）。
             try {
-                java.lang.reflect.Field f = PickupExtractor.class
-                        .getDeclaredField("activeRules");
-                f.setAccessible(true);
-                Object r = f.get(null);
-                if (r != null) {
-                    java.lang.reflect.Method m = r.getClass().getMethod("toJson");
-                    Object tj = m.invoke(r);
-                    o.put("rulesJson", tj != null ? tj.toString() : "");
-                }
+                ExtractorRules active = PickupExtractor.getActiveRules();
+                if (active != null) o.put("rulesJson", active.toJson());
             } catch (Throwable t) {
                 Log.w(TAG, "ProcessSync: read activeRules failed: " + t);
             }
             SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            o.put("blacklist", sp.getString("blacklist", ""));
+            // 未设置过黑名单时推送默认词表；只有用户明确保存过空串才表示「清空」。
+            // 否则兜底通道会把「从未设置」误当成「用户清空」，默认 8 个误报词全部失效。
+            String blacklist = sp.contains("blacklist")
+                    ? sp.getString("blacklist", DEFAULT_BLACKLIST) : DEFAULT_BLACKLIST;
+            if (blacklist == null) blacklist = DEFAULT_BLACKLIST;
+            o.put("blacklist", blacklist);
             o.put("todoMode", sp.getInt("todo_mode", 1));
             o.put("customTpl", sp.getString("todo_custom", ""));
             o.put("notiPkgs", notiPkgsOf(ctx));
@@ -185,10 +188,13 @@ public class ProcessSync {
     static State decode(String json) {
         State st = new State();
         try {
-            if (json.isEmpty()) return st;
+            if (json == null || json.isEmpty()) return st;
             JSONObject o = new JSONObject(json);
             st.rulesJson = o.optString("rulesJson", "");
-            st.blacklist = o.optString("blacklist", "");
+            // 字段缺失（旧版本快照）→ null，让兜底通道回落默认词表；
+            // 显式空串才是用户清空。
+            st.blacklist = (o.has("blacklist") && !o.isNull("blacklist"))
+                    ? o.optString("blacklist", "") : null;
             st.todoMode = o.optInt("todoMode", 1);
             st.customTpl = o.optString("customTpl", "");
             st.notiPkgs = o.optString("notiPkgs", "");
@@ -196,7 +202,8 @@ public class ProcessSync {
             st.backends = o.optString("backends", "");
             st.noTodo = o.optBoolean("noTodo", false);
             st.appParcelEnabled = o.optBoolean("appParcelEnabled", false);
-            st.notiHook = o.optBoolean("notiHook", false);
+            // 空快照（框架未连接）继续 fail-closed；有快照但缺字段（旧版本）按 4.5.0 默认开启。
+            st.notiHook = o.has("notiHook") ? o.optBoolean("notiHook", true) : true;
             st.sysDirectWrite = o.optBoolean("sysDirectWrite", false);
         } catch (Exception e) { Log.w(TAG, "Invalid framework configuration snapshot"); }
         return st;

@@ -6,10 +6,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 组合场景回归：数据形态边界 D3–D12（来源 test/COMBO_TEST_DESIGN.md）。
+ * 组合场景回归：数据形态边界 D3–D13（来源 test/COMBO_TEST_DESIGN.md）。
  *
  * <p>这些场景覆盖「有码无地点、超长码、2 位码、特殊字符、LIKE 子串、超长正文、
- * 语义排除、跨天时间、500 条去重淘汰」，全部在普通 JVM 上跑，不依赖真机。
+ * 语义排除、跨天时间、500 条去重淘汰、便签 HTML 转义」，全部在普通 JVM 上跑，不依赖真机。
  */
 public class ComboDataShapeTest {
 
@@ -128,5 +128,15 @@ public class ComboDataShapeTest {
         List<String> order = new ArrayList<>(seen);
         check("D12 顺序保持插入序", order.get(0).startsWith("code1|")
                 && order.get(order.size() - 1).startsWith("code500|"), "order");
+
+        // ---------- D13：ColorOS 便签 raw_text 是 HTML，正文必须转义 ----------
+        String evil = "取件码 12-3-4567｜<script>alert('x')</script>｜A&B";
+        String noteSql = NotesBackend.insertSqlOf(NotesBackend.BACKEND_COLOROS_NOTE, evil, "取件码 12-3-4567");
+        check("D13 便签 raw_text 转义标签与 &",
+                noteSql != null && noteSql.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;")
+                        && noteSql.contains("A&amp;B"), "escaped");
+        check("D13 便签 text 列仍保留纯文本",
+                noteSql != null && noteSql.contains("<script>alert(''x'')</script>"), "plain text");
+        check("D13 htmlEscape 空值安全", "".equals(NotesBackend.htmlEscape(null)), "empty");
     }
 }

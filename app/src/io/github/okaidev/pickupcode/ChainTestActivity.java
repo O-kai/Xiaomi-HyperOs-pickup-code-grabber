@@ -213,7 +213,7 @@ public class ChainTestActivity extends Activity {
      * 现在每次生成随机码（如 99-9-3271），保证每次测试都能真实走完写入链路。
      */
     private String sample() {
-        String code = "99-9-" + String.format("%04d", new Random().nextInt(10000));
+        String code = "99-9-" + String.format(java.util.Locale.ROOT, "%04d", new Random().nextInt(10000));
         return "【菜鸟驿站】测试包裹：取件码为" + code
                 + "，请到XX小区快递驿站取件（测试条目，可删除）";
     }

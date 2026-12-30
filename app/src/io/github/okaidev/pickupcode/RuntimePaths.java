@@ -24,9 +24,10 @@ package io.github.okaidev.pickupcode;
  * 而路径只是个字符串，所有进程用同一个常量即可保持一致。
  * （代价：暂不支持多用户分身场景，但本模块是整机级工具，实际不会装到副用户。）
  *
- * <p><b>与同步文件的分工</b>：跨进程同步用的 app_state.json / 开关标志必须放在
- * 系统进程【无需 root 就能读】的地方，所以仍在 {@link #LEGACY_DIR}。
- * 那里只剩几个几 KB 的文本文件，二进制已经搬走。
+ * <p><b>与旧同步文件的分工</b>：4.5.0 起跨进程配置（规则 / 黑名单 / 模板 / 开关 / 用户规则）
+ * 已改由 LSPosed 框架远程偏好同步（{@code HookConfig} / {@code ProcessSync}），
+ * 不再往 {@link #LEGACY_DIR} 写文本配置。下面几个 {@code SYNC_*} 常量只保留给
+ * 旧版本残留清理与 Hook 轨迹文件使用，新代码不要再往里写配置。
  */
 public final class RuntimePaths {
 
@@ -53,10 +54,10 @@ public final class RuntimePaths {
     /** sqlite3 可执行文件 */
     public static final String SQLITE = RT_DIR + "/sqlite3";
 
-    /** 跨进程同步目录（系统进程免 root 可读；卸载后可能残留几个 KB 文本） */
+    /** 跨进程同步目录（4.5.0 前用于文本配置；现在只用于旧残留清理与 Hook 轨迹） */
     public static final String SYNC_DIR = LEGACY_DIR;
 
-    /** 跨进程同步快照 */
+    /** 旧版本配置快照（仅清理旧残留用；当前配置走框架远程偏好） */
     public static final String SYNC_FILE = SYNC_DIR + "/app_state.json";
 
     /** 外观预览截屏临时文件（用完即删，不在卸载后保留） */
@@ -65,10 +66,10 @@ public final class RuntimePaths {
     /** sqlite3 深度自检临时库（用完即删） */
     public static final String SELFTEST_DB = "/data/local/tmp/pickup_selftest.db";
 
-    /** 通知通道开关标志（system_server 里的 NotiHook 要读，故与快照同目录） */
+    /** 旧版本通知通道开关标志（仅清理旧残留用） */
     public static final String FLAG_FILE = SYNC_DIR + "/enable_noti_hook";
 
-    /** 用户规则（系统进程要读） */
+    /** 旧版本用户规则同步文件（仅清理旧残留用） */
     public static final String USER_RULES_FILE = SYNC_DIR + "/user_rules.json";
 
     /**

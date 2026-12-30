@@ -130,6 +130,6 @@ public final class ColorOs {
     }
 
     private static String safeLower(String s) {
-        return s == null ? "" : s.toLowerCase();
+        return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT);
     }
 }

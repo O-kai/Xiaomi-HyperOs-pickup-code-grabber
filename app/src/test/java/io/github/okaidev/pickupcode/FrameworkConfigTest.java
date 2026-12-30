@@ -30,6 +30,8 @@ public class FrameworkConfigTest {
         assertTrue(snapshot.getBoolean("appParcelEnabled"));
         assertTrue(snapshot.getBoolean("notiHook"));
         assertEquals("quoted\"value\nnext", snapshot.getString("blacklist"));
+        assertTrue("Active rules are serialized without reflection",
+                snapshot.optString("rulesJson", "").contains("\"version\""));
     }
     @Test public void remoteSnapshotDistinguishesNoTodoAndHotUpdatesDisabledSwitches() throws Exception {
         SharedPreferences remote = RuntimeEnvironment.getApplication().getSharedPreferences("remote-test", Context.MODE_PRIVATE);
@@ -44,6 +46,31 @@ public class FrameworkConfigTest {
         assertTrue(HookConfig.publish(snapshot.put("sysDirectWrite", false).put("notiHook", false).toString()));
         assertFalse(SystemDirectWriter.enabled(null));
         assertFalse(ProcessSync.load().notiHook);
+    }
+    @Test public void legacySnapshotDefaultsBlacklistAndKeepsNotiHookOn() throws Exception {
+        // 旧版本快照没有 blacklist / notiHook 字段：黑名单必须回落默认词表（不能当成用户清空），
+        // 通知开关按 4.5.0 默认开启；空快照（框架未连接）仍 fail-closed。
+        ProcessSync.State legacy = ProcessSync.decode("{\"noTodo\":true}");
+        assertNull(legacy.blacklist);
+        assertTrue(legacy.notiHook);
+        assertFalse(legacy.sysDirectWrite);
+        assertEquals("", ProcessSync.decode("{\"blacklist\":\"\"}").blacklist);
+        ProcessSync.State empty = ProcessSync.decode("");
+        assertNull(empty.blacklist);
+        assertFalse(empty.notiHook);
+    }
+    @Test public void unsetBlacklistPublishesDefaultList() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("dedup", Context.MODE_PRIVATE).edit()
+                .remove("blacklist").commit();
+        SharedPreferences remote = app.getSharedPreferences("publish-default-test", Context.MODE_PRIVATE);
+        HookConfig.attach(remote);
+        ProcessSync.push(app);
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+        while (!remote.contains("snapshot") && System.nanoTime() < deadline) Thread.sleep(5);
+        assertTrue("Background snapshot was committed", remote.contains("snapshot"));
+        JSONObject snapshot = new JSONObject(remote.getString("snapshot", ""));
+        assertEquals(TodoWriter.DEFAULT_BLACKLIST, snapshot.getString("blacklist"));
     }
     @Test public void absentFrameworkFailsClosedAndIgnoresHistoricalMarker() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
