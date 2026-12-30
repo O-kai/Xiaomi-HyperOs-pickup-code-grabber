@@ -250,16 +250,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
     }
 
     private void paintColorCells(java.util.List<View> cells, int selected) {
-        for (View v : cells) {
-            int color = (int) v.getTag();
-            android.graphics.drawable.GradientDrawable d =
-                    new android.graphics.drawable.GradientDrawable();
-            d.setCornerRadius(dp(10));
-            d.setColor(color);
-            if (color == selected) d.setStroke(dp(3), P.accentInk);
-            else d.setStroke(Math.max(1, dp(1)), 0x22888888);
-            v.setBackground(d);
-        }
+        WidgetAppearanceUi.paintColorCells(this, P, cells, selected);
     }
 
     /** 展开/收起色盘（不弹窗，预览一直在下面露着） */
@@ -315,50 +306,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 滚动位置也会被重置。
      */
     private void fillAlphaStrip() {
-        if (alphaStrip == null) return;
-        int cur = MiuiWidgetPrefs.alphaIndex(this);
-        int[] steps = MiuiWidgetPrefs.ALPHA_STEPS;
-
-        // 浅色主题下色块是白的，铺在白页面上从实底到全透几乎没差别（真机反馈）。
-        // 给整条铺一块**与主题相反**的底色，透明度差异立刻能看出来。
-        boolean lightUi = MiuiPickupWidgetProvider.isLightTheme(this);
-        android.graphics.drawable.GradientDrawable trough =
-                new android.graphics.drawable.GradientDrawable();
-        trough.setCornerRadius(dp(13));
-        trough.setColor(lightUi ? 0xFF3A3A3E : 0xFFE8E8EC);
-        alphaStrip.setBackground(trough);
-        alphaStrip.setPadding(dp(4), dp(4), dp(4), dp(4));
-
-        alphaStrip.removeAllViews();
-        alphaChips.clear();
-        for (int i = 0; i < steps.length; i++) {
-            boolean on = i == cur;
-            // 字色取当前配色的主色（和上面「配色」那行同一个色），
-            // 但按各自色块的实际底色提亮/压暗，保证七块都看得清。
-            TextView t = UiKit.text(this, MiuiWidgetPrefs.ALPHA_NAMES[i], 10.5f,
-                    readableOn(paletteTint(), alphaChipBg(steps[i])));
-            t.setGravity(Gravity.CENTER);
-            t.setIncludeFontPadding(false);
-
-            android.graphics.drawable.GradientDrawable bg =
-                    new android.graphics.drawable.GradientDrawable();
-            bg.setCornerRadius(dp(9));
-            bg.setColor(alphaChipColor(steps[i]));
-            // 全透明那块在页面底色上看不见，给个细边把形状勾出来
-            bg.setStroke(steps[i] == 0 ? Math.max(1, dp(1)) : 0, 0x33888888);
-            if (on) bg.setStroke(dp(2), P.accentInk);
-            t.setBackground(bg);
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(2), 0, dp(2), 0);
-            t.setPadding(0, dp(10), 0, dp(10));
-
-            final int idx = i;
-            t.setOnClickListener(v -> pickAlpha(idx));
-            alphaChips.add(t);
-            alphaStrip.addView(t, lp);
-        }
+        WidgetAppearanceUi.fillAlphaStrip(this, P, alphaStrip, alphaChips,
+                MiuiWidgetPrefs.alphaIndex(this), MiuiWidgetPrefs.ALPHA_STEPS, MiuiWidgetPrefs.ALPHA_NAMES,
+                MiuiPickupWidgetProvider.isLightTheme(this), paletteTint(), this::pickAlpha);
     }
 
     /**
@@ -771,100 +721,14 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 展开在页面里，预览始终在下面露着，选一个色就能看到预览跟着变。
      */
     private View buildColorPanel() {
-        colorPanel = new LinearLayout(this);
-        colorPanel.setOrientation(LinearLayout.VERTICAL);
-        colorPanel.setVisibility(View.GONE);
-
-        TextView hint = UiKit.text(this, "点一个颜色先看效果，确定后才会保存", 11.5f, P.muteInk);
-        hint.setPadding(dp(2), 0, dp(2), dp(7));
-        colorPanel.addView(hint);
-
-        final int[] colors = {
-                0xFFFFFFFF, 0xFFE5E5EA, 0xFFC7C7CC, 0xFF8E8E93, 0xFF3A3A3C, 0xFF1C1C1E,
-                0xFFFFC2D8, 0xFFFF9EC4, 0xFFFF8A80, 0xFFFF6B6B, 0xFFE64980, 0xFFBE4BDB,
-                0xFFFFD98E, 0xFFFFB067, 0xFFFFD54A, 0xFF9BE7C4, 0xFF51CF66, 0xFF20C997,
-                0xFF8FC7FF, 0xFF4DABF7, 0xFF5C7CFA, 0xFFC6A8FF, 0xFF845EF7, 0xFFA9A2FF,
-        };
-        colorCells.clear();
-        for (int r = 0; r < 4; r++) {
-            LinearLayout line = new LinearLayout(this);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            for (int c = 0; c < 6; c++) {
-                final int color = colors[r * 6 + c];
-                View cell = new View(this);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(34), 1f);
-                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-                cell.setTag(color);
-                colorCells.add(cell);
-                cell.setOnClickListener(v -> pickTempColor(color));
-                line.addView(cell, lp);
-            }
-            colorPanel.addView(line);
-        }
-        paintColorCells(colorCells, MiuiWidgetPrefs.customColor(this));
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END);
-        actions.setPadding(0, dp(10), 0, dp(2));
-
-        TextView cancel = UiKit.text(this, "取消", 13f, P.muteInk);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setPadding(dp(20), dp(9), dp(20), dp(9));
-        cancel.setBackground(UiKit.bg(P.chipBg, this, 10));
-        cancel.setOnClickListener(v -> toggleColorPanel());
-
-        TextView ok = UiKit.text(this, "确定", 13f, P.onAccent);
-        ok.setGravity(Gravity.CENTER);
-        ok.setPadding(dp(26), dp(9), dp(26), dp(9));
-        ok.setBackground(UiKit.bg(P.accent, this, 10));
-        ok.setOnClickListener(v -> confirmTempColor());
-
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.setMargins(0, 0, dp(8), 0);
-        actions.addView(cancel, clp);
-        actions.addView(ok);
-        colorPanel.addView(actions);
-
+        colorPanel = WidgetAppearanceUi.buildColorPanel(this, P, colorCells,
+                MiuiWidgetPrefs.customColor(this), this::pickTempColor, this::toggleColorPanel, this::confirmTempColor);
         return colorPanel;
     }
 
     private void addPaletteChip(LinearLayout row, String label, int[] gradient,
                                 boolean selected, float weight, Runnable onClick) {
-        LinearLayout chip = new LinearLayout(this);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(0, dp(11), 0, dp(11));
-
-        android.graphics.drawable.GradientDrawable bg =
-                new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(dp(11));
-        int labelColor;
-        if (gradient == null) {
-            bg.setColor(0x11000000);
-            bg.setStroke(Math.max(1, dp(1)), 0x22888888);
-            labelColor = P.navInk;
-        } else {
-            bg.setOrientation(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT);
-            bg.setColors(gradient);
-            labelColor = 0xFFFFFFFF;
-        }
-        if (selected) bg.setStroke(dp(2), P.accentInk);
-        chip.setBackground(bg);
-
-        TextView t = UiKit.text(this, label, 10f, labelColor);
-        t.setGravity(Gravity.CENTER);
-        t.setMaxLines(1);
-        if (gradient != null) {
-            t.setShadowLayer(Math.max(2f, dp(2)), 0, dp(1), 0x99000000);
-        }
-        chip.addView(t);
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, weight);
-        lp.setMargins(dp(1.5f), 0, dp(1.5f), 0);
-        chip.setOnClickListener(v -> onClick.run());
-        row.addView(chip, lp);
+        WidgetAppearanceUi.addPaletteChip(this, P, row, label, gradient, selected, weight, onClick);
     }
 
     /**

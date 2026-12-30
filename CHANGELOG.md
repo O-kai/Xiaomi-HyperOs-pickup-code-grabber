@@ -23,6 +23,7 @@
 - 安全加固（审计 P2）：用户规则正则正文上限 1024 字并拦截多分支套量词；提取器正文兜底 4096 字；`TodoProvider` 按调用方 UID 限流；`WidgetAddActivity` 校验调用方；MIUI 小组件刷新广播校验非空 id。
 - 跨进程临时路径集中到 `RuntimePaths`；清理旧残留与彻底清理补上 `pickup_bd.png` / `pickup_selftest.db` / Hook 轨迹文件。
 - 拆分 `DiagSanitizer`（诊断脱敏）与 `NubiaXmlCodec`（Nubia XML 编解码）；更新 `ARCHITECTURE-4.0.md`、`TOOLCHAIN.md`、`DECISIONS.md`、`modern-xposed.md` 与审计 P2 状态文档。
+- 第二轮结构拆分（行为不变、旧入口保留转调）：`UiKit` → `UiDialog` / `UiSwitch` / `UiSplitRow`；`TodoWriter` → `TodoContent` / `TodoNubia`；`Diagnostics` → `DiagReport`；桌面与负一屏设置页共用 `WidgetThemeMath` / `WidgetAppearanceUi`；`LauncherActivity` → `AppLinks` / `AppTexts` / `AboutUi`。新增纯逻辑单测。
 - 本地审计目录 `_tmp/` 与临时产物 `artifacts/` 加入 `.gitignore`。
 
 ## [4.5.0] - 2026-12-26 · 小米负一屏组件与 App 内包裹提取

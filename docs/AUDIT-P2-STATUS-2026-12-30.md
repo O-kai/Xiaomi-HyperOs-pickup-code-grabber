@@ -56,9 +56,20 @@
   - 代码拆分第一轮：
     - `Diagnostics` 脱敏逻辑抽到 `DiagSanitizer`（`Diagnostics.sanitize` 保留转调）。
     - `NubiaNotesBackend` 的 XML 编解码/条目操作抽到 `NubiaXmlCodec`（旧静态入口保留转调，测试无需改调用）。
-- **下一步拆分顺序（未在本轮展开）**：纯规则/模型 → Provider contract → 数据层 → 后端适配 → UI 状态。
-  当前大文件仍包括 `LauncherActivity`、`Diagnostics`、`MiuiWidgetSettingsActivity`、`WidgetSettingsActivity`、
-  `TodoWriter`、`UiKit`；建议每次只抽一个无状态逻辑块并保持旧入口，避免大爆炸式改动。
+  - 代码拆分第二轮（2026-12-31）：
+    - `UiKit`（1124 → 791 行）：弹窗实现 → `UiDialog`；开关绘制/交互 → `UiSwitch`（`UiKit.Switch` 继承并保留 OnToggle API）；
+      两端行 → `UiSplitRow`（`UiKit.SplitRow` 继承）。`UiKit` 保留全部旧入口转调。
+    - `TodoWriter`（1196 → 858 行）：纯文本规则/来源/黑名单 → `TodoContent`；Nubia 写入/分组/已取件 → `TodoNubia`。
+    - `Diagnostics`（1772 → 1384 行）：报告生成、JSON、导出 → `DiagReport`（探针与体检仍在 Diagnostics）。
+    - `WidgetSettingsActivity` / `MiuiWidgetSettingsActivity`：纯颜色计算 → `WidgetThemeMath`；
+      色盘/色阶条/配色按钮构造 → `WidgetAppearanceUi`（两端共用，去掉重复实现）。
+    - `LauncherActivity`（4834 → 4639 行）：外部链接/反馈渠道 → `AppLinks`；长文案与致谢名单 → `AppTexts`；
+      版本/协议/关于弹窗 → `AboutUi`。
+    - 新增 `SplitLogicTest` 覆盖 `WidgetThemeMath` 与 `TodoContent` 纯逻辑；Gradle 单测 91 / 0 失败。
+- **下一步拆分顺序（后续按需推进）**：纯规则/模型 → Provider contract → 数据层 → 后端适配 → UI 状态。
+  当前大文件：`LauncherActivity`（UI 编排，建议后续按页面/tab 继续抽）、`MiuiWidgetSettingsActivity` /
+  `WidgetSettingsActivity`（可进一步抽公共基类或外观控制器）、`Diagnostics`（可继续抽体检项）；
+  每次只抽一个无状态逻辑块并保留旧入口，避免大爆炸式改动。
 
 ## P2-6 历史文档把旧测试当现状
 
