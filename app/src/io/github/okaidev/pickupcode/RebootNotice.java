@@ -30,9 +30,11 @@ public final class RebootNotice {
      * <p>4.4.0(440)：Flyme 抓取、通知钩子自检等 system_server 侧改动。
      * 4.4.0.dev(441)：合入 PR #21——libxposed API 102、菜鸟/拼多多 App 内 Hook、背屏宿主 Hook。
      * 4.5.0(450)：正式发布，纪元置 450；4.5.0.dev(451) 只做 App 内兼容/加固，未改 Hook，纪元保持 450。
+     * 4.5.0.dev(451) 后续：静态作用域（scope.list 收敛）与 XposedEntry 新增 ColorOS 短信分支，
+     * 属于目标 App Hook 变更 → 纪元抬到 451；从 450 及更早升上来要重启才生效。
      * 以后哪版改了系统进程/目标 App Hook 再把纪元抬到对应版本码。
      */
-    public static final int HOOK_EPOCH_CODE = 450;
+    public static final int HOOK_EPOCH_CODE = 451;
 
     /** 当前这一版是否改过系统进程代码（epoch 等于本版 versionCode；供单测/文档自检）。 */
     public static final boolean NEEDS_REBOOT = HOOK_EPOCH_CODE == ReleaseNotes.CURRENT_CODE;

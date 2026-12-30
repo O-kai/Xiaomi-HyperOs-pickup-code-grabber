@@ -103,7 +103,7 @@
   `SmsIngestQueueTest` 5 项。
 - 同轮 P3：`Notifier` 渠道按需创建、`DiagEvents` 追加写 + 阈值压缩、`scope.list` 补齐短信包名、
   诊断报告显示待处理短信事件。
-- 门禁更新：离线回归 24 项全绿（1069 断言）；Gradle 单测 **100 / 0**；`lintRelease` **0 Error / 328 Warning**；
+- 门禁更新：离线回归 24 项全绿（1071 断言）；Gradle 单测 **100 / 0**；`lintRelease` **0 Error / 328 Warning**；
   生产签名 APK（4.5.0.dev / 451，SHA-256 `ae0aa3eb…`）构建成功；K90 覆盖安装冷启动正常。
 - 累计三轮共修 33 项（A1–A33）。剩余仅 P3：`SmsAudit` 轨迹 666、`UserRules.lastHitRule` 进程级、
   `Notifier` 重复刷新评估、`LauncherActivity` 等继续拆分；P1-1/P1-2/P2 已处理。
@@ -115,6 +115,14 @@
   `com.miui.mms` 短信包，短信入库由 telephony provider 覆盖）。
 - 新增 `ScopeListTest`：强制 `staticScope=true`、API 102、清单与 `XposedTargets` 一致、含 `system`
   不含 `android`、无重复；以后新增可选应用漏改清单会单测失败。
-- 门禁更新：离线回归 24 项全绿（1069 断言）；Gradle 单测 **102 / 0**；`lintRelease` **0 Error / 328 Warning**；
-  生产签名 APK（4.5.0.dev / 451，SHA-256 `ad07a903…`）构建成功；K90 覆盖安装冷启动正常。
+- 门禁更新：离线回归 24 项全绿（1071 断言）；Gradle 单测 **102 / 0**；`lintRelease` **0 Error / 328 Warning**；
+  生产签名 APK（4.5.0.dev / 451，SHA-256 `c774e7a1…`）构建成功；K90 覆盖安装冷启动正常。
 - 累计四轮共修 34 项（A1–A34）。静态作用域在 LSPosed 管理器页面的实际显示/重启生效待真机确认。
+
+## 2026-12-31 App 内更新日志与重启纪元（补充）
+
+- `ReleaseNotes` 换为 4.5.0.dev 五项要点（后台写入、静态作用域、隐私安全、识别通知、兜底细节）；
+  `README` 更新版本/静态作用域/安装说明；`HOOK_EPOCH_CODE` 抬到 451（从 450 升级提示重启，同版不重复），
+  `FeatureTest` 65/65。
+- 门禁：离线 24 项全绿（约 1071 断言）；Gradle 102/0；lint 0E/328W；APK SHA-256 `c774e7a1…`。
+- 累计五轮共修 35 项（A1–A35）。

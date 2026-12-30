@@ -14,8 +14,9 @@
 ```java
 // app/src/io/github/okaidev/pickupcode/RebootNotice.java
 /** 最近一次改了系统进程/目标 App Hook 的版本码（hook 纪元）。
- *  4.4.0(440)：Flyme 抓取 + 通知钩子自检；4.5.0(450)：PR #21（API 102、菜鸟/拼多多、背屏等） */
-public static final int HOOK_EPOCH_CODE = 450;
+ *  4.4.0(440)：Flyme 抓取 + 通知钩子自检；4.5.0(450)：PR #21（API 102、菜鸟/拼多多、背屏等）；
+ *  4.5.0.dev(451)：静态作用域 + XposedEntry 新增 ColorOS 短信分支 */
+public static final int HOOK_EPOCH_CODE = 451;
 ```
 
 判定函数：
@@ -29,6 +30,8 @@ public static boolean shouldNotify(int seenCode) {
 
 例：`4.4.0(440) → 4.5.0(450)` 合入 PR #21 后新增了 API 102 入口与目标 App Hook，
 纪元置 450，`shouldNotify(440)` = true → 装完提示重启；同纪元内（seenCode ≥ 450）升级不提示。
+`4.5.0(450) → 4.5.0.dev(451)` 改了静态作用域与 `XposedEntry` 的 ColorOS 短信分支，
+纪元置 451，`shouldNotify(450)` = true → 从 450 升上来提示重启；同版 451 不提示。
 
 `NEEDS_REBOOT` 仍保留，但改为推导值 `HOOK_EPOCH_CODE == ReleaseNotes.CURRENT_CODE`
 （表示「本版就是改了 hook 的那一版」），不再手写 true/false。
@@ -42,6 +45,7 @@ public static boolean shouldNotify(int seenCode) {
 - `NotiHook` / 短信 Provider 相关 Hook
 - 跑在 `system_server`、`com.android.providers.telephony`、`com.android.mms` 里的任何代码
 - 新增/删除 Hook 点、改 Hook 的作用方法签名
+- 静态作用域清单变更（`module.prop`/`scope.list`）需要 LSPosed 重新读取，同样按改了 Hook 处理
 
 ### 什么不算（不要设 true）
 
