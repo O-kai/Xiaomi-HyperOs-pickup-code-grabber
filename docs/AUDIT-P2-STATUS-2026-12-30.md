@@ -95,3 +95,15 @@
   `NotiRelay` 队列、兜底节流原子化、死代码清理、`isValidCode` 收紧、截图降采样。
 - 仍待处理：**P1-2 `TodoProvider.onSms` 同步执行 Room + su + 通知**（异步化架构专项）；P3 项（Hook 轨迹 666、Notifier 渠道重复创建、
   `UserRules.lastHitRule` 进程级、拆分等），详见报告 §4。P1-1 与 P2 已处理。
+
+## 2026-12-31 P1-2 异步化与 P3 加固（补充）
+
+- 新增立项/设计 `docs/P1-2-PROVIDER-ASYNC.md` 并实施：`TodoProvider.onSms` 持久入队 + 快速回执，
+  `SmsIngest`/`SmsIngestQueue` 后台单线程消费，`ingestResult` 查询；`ChainTestActivity` 轮询；
+  `SmsIngestQueueTest` 5 项。
+- 同轮 P3：`Notifier` 渠道按需创建、`DiagEvents` 追加写 + 阈值压缩、`scope.list` 补齐短信包名、
+  诊断报告显示待处理短信事件。
+- 门禁更新：离线回归 24 项全绿（1069 断言）；Gradle 单测 **100 / 0**；`lintRelease` **0 Error / 328 Warning**；
+  生产签名 APK（4.5.0.dev / 451，SHA-256 `ae0aa3eb…`）构建成功；K90 覆盖安装冷启动正常。
+- 累计三轮共修 33 项（A1–A33）。剩余仅 P3：`SmsAudit` 轨迹 666、`UserRules.lastHitRule` 进程级、
+  `Notifier` 重复刷新评估、`LauncherActivity` 等继续拆分；P1-1/P1-2/P2 已处理。

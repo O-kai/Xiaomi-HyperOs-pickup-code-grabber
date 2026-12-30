@@ -54,32 +54,40 @@ public class Notifier {
         }
     }
 
+    /**
+     * 只在渠道不存在时创建（2026-12-31 P3）：此前每次通知都 new 两个 channel 并
+     * createNotificationChannel，属于重复系统调用；同时保留「用户清除通知设置后
+     * 渠道丢失 → 下次通知自动重建」的行为。
+     */
+    private static void ensureChannels(NotificationManager nm) {
+        if (Build.VERSION.SDK_INT < 26 || nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "取件码通知",
+                    NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("收到快递取件码时提醒");
+            nm.createNotificationChannel(ch);
+        }
+        // 同一条短信里的第 2、3 个码走静默渠道：一次来三个码不该响三声，
+        // 但每一条都要在通知栏里各占一行，别拼成一条
+        if (nm.getNotificationChannel(CHANNEL_QUIET) == null) {
+            NotificationChannel quiet = new NotificationChannel(CHANNEL_QUIET,
+                    "取件码通知（静默）", NotificationManager.IMPORTANCE_LOW);
+            quiet.setDescription("同一条短信里的其余取件码，只显示不响铃");
+            quiet.setSound(null, null);
+            quiet.enableVibration(false);
+            nm.createNotificationChannel(quiet);
+        }
+    }
+
     private static void notifyPerCode(Context ctx, List<String> codes, String titleExtra) {
         if (codes == null || codes.isEmpty()) return;
         // v4.2.1：统一关断点。三个调用方（已写待办 / 仅内部记录 / 写入失败）都走这里，
         // 关掉后不再弹通知栏，但待办、内部记录、小组件完全不受影响。
         if (!isEnabled(ctx)) return;
         try {
-            if (Build.VERSION.SDK_INT >= 26) {
-                NotificationManager nm0 = ctx.getSystemService(NotificationManager.class);
-                if (nm0 != null) {
-                    NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "取件码通知",
-                            NotificationManager.IMPORTANCE_HIGH);
-                    ch.setDescription("收到快递取件码时提醒");
-                    nm0.createNotificationChannel(ch);
-                    // 同一条短信里的第 2、3 个码走静默渠道：一次来三个码不该响三声，
-                    // 但每一条都要在通知栏里各占一行，别拼成一条
-                    NotificationChannel quiet = new NotificationChannel(CHANNEL_QUIET,
-                            "取件码通知（静默）", NotificationManager.IMPORTANCE_LOW);
-                    quiet.setDescription("同一条短信里的其余取件码，只显示不响铃");
-                    quiet.setSound(null, null);
-                    quiet.enableVibration(false);
-                    nm0.createNotificationChannel(quiet);
-                }
-            }
-
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
+            ensureChannels(nm);
 
             for (int i = 0; i < codes.size(); i++) {
                 String code = codes.get(i);
@@ -300,7 +308,10 @@ public class Notifier {
         NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "取件码通知",
                 NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription("收到取件码时提醒，支持小米超级岛");
-        ctx.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        NotificationManager manager0 = ctx.getSystemService(NotificationManager.class);
+        if (manager0.getNotificationChannel(CHANNEL_ID) == null) {
+            manager0.createNotificationChannel(channel);
+        }
         String first = codes.get(0);
         String summary = count + " 件待取";
         String text = place == null || place.isEmpty() ? summary : place + " · " + summary;
@@ -390,11 +401,14 @@ public class Notifier {
     public static void notifyWriteFailed(Context ctx, String reason) {
         if (ctx == null || !isEnabled(ctx)) return;
         try {
-            if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm =
+                    (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && Build.VERSION.SDK_INT >= 26
+                    && nm.getNotificationChannel("pickup_error") == null) {
                 NotificationChannel ch = new NotificationChannel("pickup_error", "写入失败提示",
                         NotificationManager.IMPORTANCE_DEFAULT);
                 ch.setDescription("取件码已识别但未能写入待办时提醒");
-                ctx.getSystemService(NotificationManager.class).createNotificationChannel(ch);
+                nm.createNotificationChannel(ch);
             }
             String text = reason != null && !reason.trim().isEmpty() ? reason.trim() : "原因未知";
             if (text.length() > 160) text = text.substring(0, 160) + "…";
@@ -417,9 +431,7 @@ public class Notifier {
             b.setAutoCancel(true);
             b.setOngoing(false);
 
-            NotificationManager nm =
-                    (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            nm.notify(1002, b.build());
+            if (nm != null) nm.notify(1002, b.build());
             Log.w(TAG, "NOTIFY-FAIL: " + text);
         } catch (Throwable t) {
             Log.e(TAG, "notifyWriteFailed err: " + t);

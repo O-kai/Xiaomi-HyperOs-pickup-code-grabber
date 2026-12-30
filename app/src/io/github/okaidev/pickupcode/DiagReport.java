@@ -90,6 +90,12 @@ final class DiagReport {
         } catch (Throwable ignored) { }
         String extraLine = extraPkgs == null ? "" : extraPkgs.trim().replaceAll("[,\\uFF0C\\s]+", ", ");
         sb.append("手动追加的通知包名: ").append(extraLine.isEmpty() ? "（无）" : extraLine).append("\n");
+        // P1-2：短信事件异步队列积压（只数文件，不引 SmsIngestQueue，避免拖入 Room 依赖链）。
+        try {
+            java.io.File qdir = new java.io.File(ctx.getFilesDir(), "sms_queue");
+            java.io.File[] qf = qdir.listFiles((d, name) -> name.endsWith(".json"));
+            sb.append("待处理短信事件: ").append(qf == null ? 0 : qf.length).append(" 条\n");
+        } catch (Throwable ignored) { }
         sb.append("\n");
 
         // v4.3.2：链路预演——让一份报告就能回答「识别引擎正不正常、后端选对没、库能不能写」，

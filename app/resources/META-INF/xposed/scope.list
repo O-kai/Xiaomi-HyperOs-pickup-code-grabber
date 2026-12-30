@@ -12,7 +12,13 @@ system
 com.android.phone
 com.miui.home
 com.android.mms
+com.miui.mms
+com.android.messaging
+com.google.android.apps.messaging
+com.oplus.mms
+com.coloros.mms
 com.hihonor.mms
+com.huawei.mms
 com.android.providers.telephony
 
 # 可选：App 内包裹提取

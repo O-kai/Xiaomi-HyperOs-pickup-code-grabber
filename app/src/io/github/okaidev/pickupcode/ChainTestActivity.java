@@ -365,9 +365,9 @@ public class ChainTestActivity extends Activity {
      */
     private void doWrite(final String sms, final String sender) {
         new Thread(() -> {
-            final String wrote;
-            final String dedup;
-            final String diag;
+            String wrote = "";
+            String dedup = "";
+            String diag = "";
             try {
                 android.os.Bundle extras = new android.os.Bundle();
                 // 必须与第 2 步解析用同一个发送方：Provider 侧会拿它去做用户规则号码匹配，
@@ -383,9 +383,42 @@ public class ChainTestActivity extends Activity {
                 // 内部记录和桌面小组件也是这条链路的一部分，跳过它们等于只验证了一半。
                 // 所以现在测试事件和真实短信走完全相同的分支，包括首页「待取件」和小组件。
                 extras.putBoolean("test", false);
-                android.os.Bundle res = getContentResolver().call(
-                        android.net.Uri.parse("content://io.github.okaidev.pickupcode.provider"),
-                        "onSms", null, extras);
+                android.net.Uri uri = android.net.Uri.parse(
+                        "content://io.github.okaidev.pickupcode.provider");
+                android.os.Bundle res = getContentResolver().call(uri, "onSms", null, extras);
+                // P1-2：Provider 默认异步：onSms 只做校验 + 落盘入队并返回 queued，
+                // 真实处理（Room/su/通知）在后台线程。链测需要真实结果，按 event_id 轮询
+                // ingestResult（500ms × 25s，约 50 次，低于 Provider 120 次/60s 限流）。
+                if (res != null && res.getBoolean("queued", false)) {
+                    String eventId = res.getString("event_id");
+                    long deadline = System.currentTimeMillis() + 25000L;
+                    android.os.Bundle done = null;
+                    while (System.currentTimeMillis() < deadline) {
+                        if (isFinishing() || isDestroyed()) return;
+                        android.os.Bundle poll = getContentResolver().call(
+                                uri, "ingestResult", eventId, null);
+                        if (poll != null && poll.getBoolean("done", false)) {
+                            done = poll;
+                            break;
+                        }
+                        try {
+                            Thread.sleep(500L);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                    if (done == null) {
+                        final String msg = "后台写入未在 25 秒内完成。\n\n"
+                                + "可能原因：root 授权弹窗未处理、系统待办库被占用。\n"
+                                + "事件已保存在队列里，不会丢失；处理完成后首页「待取件」会自动出现。";
+                        runOnUiThread(() -> UiKit.dialog(this, UiKit.palette(this),
+                                R.drawable.ic_alert, "仍在处理中", msg, null,
+                                UiKit.primary("知道了", null)));
+                        return;
+                    }
+                    res = done;
+                }
                 String r = res == null ? null : res.getString("result");
                 wrote = (r == null) ? "" : r.replace("[", "").replace("]", "").trim();
                 // 用本次回执里的 dedup_count / diag，不再读进程级全局变量：
@@ -400,7 +433,10 @@ public class ChainTestActivity extends Activity {
                         UiKit.primary("知道了", null)));
                 return;
             }
-            runOnUiThread(() -> showWriteResult(wrote, dedup, diag));
+            final String fw = wrote;
+            final String fd = dedup;
+            final String fdiag = diag;
+            runOnUiThread(() -> showWriteResult(fw, fd, fdiag));
         }).start();
     }
 

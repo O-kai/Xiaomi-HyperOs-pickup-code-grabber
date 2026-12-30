@@ -27,6 +27,8 @@ public class TodoProvider extends ContentProvider {
     private static final String TAG = "PICKUPDEBUG";
     private static final String METHOD_ON_SMS = "onSms";
     private static final String METHOD_MARK_DONE = "markDone";
+    /** P1-2：异步处理结果查询（仅模块自身 UID，供链路测试轮询）。 */
+    private static final String METHOD_INGEST_RESULT = "ingestResult";
     static final String APP_PARCEL_PREF = "app_parcel_enabled";
     /** r4：通知钩子自检回执。只落探针文件，不提取、不写库 */
     private static final String METHOD_SELFTEST = "selftest";
@@ -72,6 +74,26 @@ public class TodoProvider extends ContentProvider {
     public Bundle call(String method, String arg, Bundle extras) {
         final Context ctx = getContext();
         final int callingUid = Binder.getCallingUid();
+        // P1-2：只读内存结果查询，放在限流之前——链路测试 500ms 轮询不应占用写操作配额。
+        if (METHOD_INGEST_RESULT.equals(method)) {
+            if (!CallerPolicy.isSelf(callingUid)) {
+                return denied(ctx, callingUid, method);
+            }
+            String id = arg;
+            if ((id == null || id.isEmpty()) && extras != null) {
+                id = extras.getString("event_id");
+            }
+            Bundle res = SmsIngestQueue.resultOf(id);
+            if (res == null) {
+                Bundle b = new Bundle();
+                b.putInt("rc", 0);
+                b.putBoolean("done", false);
+                return b;
+            }
+            res.putBoolean("done", true);
+            res.putInt("rc", 0);
+            return res;
+        }
         if (!RATE_LIMITER.allow(callingUid, System.currentTimeMillis())) {
             Log.w(TAG, "IPC rate limited: method=" + method + " " + CallerPolicy.describe(ctx, callingUid));
             return error("rate_limited");
@@ -241,90 +263,28 @@ public class TodoProvider extends ContentProvider {
                 return r;
             }
 
-            // 4.0 Stage 2：先落本地取件库，再走系统待办写穿。
-            // 本地库只在 App 进程使用，Hook/SystemDirectWriter 不引用 Room。
-            boolean blacklisted = TodoWriter.isBlacklisted(ctx, body);
-            diag.blacklisted = blacklisted;
-            java.util.List<String> parsed = blacklisted
-                    ? java.util.Collections.emptyList()
-                    : PickupExtractor.extract(sender, body);
-            diag.parsed = parsed.size();
-            if (blacklisted) diag.preview = body;
-            // v4.0.3 第二轮：「软件内部记录」关掉时不往 Room 落数据。
-            // 用户在那个开关上表达的是「不要 App 帮我记」，此时还偷存一份就是撒谎；
-            // 系统待办的写入与通知不受影响，那条链路照常。
-            final boolean localOn = NotesBackend.localSelected(ctx);
-            PickupRepository.IngestResult local = null;
-            if (localOn && !blacklisted && !parsed.isEmpty()) {
-                try {
-                    local = PickupRepository.get(ctx).ingest(
-                            sender, body, parsed,
-                            TodoWriter.resolveSource(sender, body),
-                            TodoWriter.extractPlace(sender, body),
-                            extras.getBoolean("test", false), ts);
-                } catch (Throwable t) {
-                    Log.w(TAG, "LOCAL DB ingest failed: " + t);
-                    diag.localError = String.valueOf(t);
+            // P1-2：Binder 线程只做校验与入队；Room/su/通知在 SmsIngestQueue 后台线程执行。
+            // 入队失败（磁盘满等极端情况）回退同步，保证事件不丢。
+            // sync=true 仅模块自身可用（单测/兜底），系统/短信进程始终走队列。
+            boolean sync = extras.getBoolean("sync", false) && CallerPolicy.isSelf(callingUid);
+            if (!sync) {
+                String eventId = SmsIngestQueue.enqueue(ctx, sender, body, ts,
+                        extras.getBoolean("test", false));
+                if (eventId != null) {
+                    Log.i(TAG, "PROVIDER-CALL: queued id=" + eventId
+                            + " sender=" + Privacy.sender(sender) + " ts=" + ts
+                            + " pending=" + SmsIngestQueue.pendingCount(ctx));
+                    Bundle r = new Bundle();
+                    r.putInt("rc", 0);
+                    r.putString("status", "queued");
+                    r.putBoolean("queued", true);
+                    r.putString("event_id", eventId);
+                    r.putString("result", "[]");
+                    return r;
                 }
+                Log.w(TAG, "PROVIDER-CALL: queue unavailable, fallback sync");
             }
-            if (local != null) {
-                diag.localNew = local.inserted;
-                diag.localTouched = local.touched;
-                diag.replays = local.completedReplays.size();
-            }
-
-            // v4.0.2 第八轮（来自 PR #14）：用「这条事件自己的结果」判断，
-            // 不再读进程级的 lastWriteDiag / lastDedupHits——
-            // 两条短信并发时那份全局状态会被后一条覆盖，导致误报/漏报。
-            TodoWriter.HandleResult outcome = TodoWriter.handleDetailed(ctx, sender, body,
-                    local == null ? java.util.Collections.emptyList() : local.completedReplays, ts);
-            java.util.List<String> wrote = outcome.written;
-            boolean localNew = local != null && local.hasNew();
-            boolean notified = false;
-            if (!wrote.isEmpty()) {
-                Log.i(TAG, "PROVIDER-CALL: "
-                        + ("local_only".equals(outcome.status) ? "仅记入内部记录 " : "已写入待办 ")
-                        + wrote.size() + "条");
-                Notifier.notifyCodes(ctx, wrote, null);
-                notified = true;
-            } else if (localNew) {
-                // 系统待办已存在（或写入失败），但本地库首次记录：仍然提醒，
-                // 因为本地取件库是 4.0 的事实源。
-                Log.i(TAG, "PROVIDER-CALL: 本地首次记录 " + parsed.size() + "条");
-                Notifier.notifyCodes(ctx, parsed, null);
-                notified = true;
-            } else if (outcome.failedCount > 0 && !blacklisted) {
-                String writeDiag = outcome.diagnostic;
-                Log.e(TAG, "PROVIDER-CALL: 提取到取件码但写入失败: " + writeDiag);
-                Notifier.notifyWriteFailed(ctx,
-                        writeDiag == null || writeDiag.trim().isEmpty() ? "原因未知" : writeDiag);
-                notified = true;
-            } else if (outcome.dedupCount > 0) {
-                Log.i(TAG, "PROVIDER-CALL: 全部命中去重 n=" + outcome.dedupCount);
-            }
-            diag.outcome = outcome.status;
-            diag.stage = outcome.status;
-            diag.codeCount = outcome.codeCount;
-            diag.written = wrote.size();
-            diag.dedup = outcome.dedupCount;
-            diag.failed = outcome.failedCount;
-            diag.writeDiag = outcome.diagnostic == null ? "" : outcome.diagnostic;
-            diag.notified = notified;
-            if (parsed.isEmpty() && diag.preview.isEmpty()) diag.preview = body;
-            DiagEvents.record(ctx, diag);
-            Log.i(TAG, "PROVIDER-CALL: status=" + outcome.status
-                    + " codes=" + outcome.codeCount + " written=" + wrote.size()
-                    + " dedup=" + outcome.dedupCount + " failed=" + outcome.failedCount);
-            Bundle r = new Bundle();
-            r.putInt("rc", 0);
-            r.putString("status", outcome.status);
-            r.putInt("code_count", outcome.codeCount);
-            r.putInt("written_count", wrote.size());
-            r.putInt("dedup_count", outcome.dedupCount);
-            r.putInt("failed_count", outcome.failedCount);
-            r.putString("diag", outcome.diagnostic == null ? "" : outcome.diagnostic);
-            r.putString("result", wrote.toString());   // 兼容旧调用方
-            return r;
+            return SmsIngest.process(ctx, sender, body, ts, extras.getBoolean("test", false));
         }
         return null;
     }

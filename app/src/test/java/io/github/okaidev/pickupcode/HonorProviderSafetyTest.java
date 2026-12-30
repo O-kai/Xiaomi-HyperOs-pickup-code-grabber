@@ -16,6 +16,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowBinder;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -129,6 +130,8 @@ public class HonorProviderSafetyTest {
         java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
             worker.submit(() -> {
+                // P1-2：sync=true 仅模块自身 UID 生效；测试直接走同步分支保持原断言。
+                ShadowBinder.setCallingUid(android.os.Process.myUid());
                 String code = "1-2-3456";
                 PickupRepository repository = PickupRepository.get(context);
                 PickupDao dao = PickupDatabase.get(context).pickupDao();
@@ -139,6 +142,7 @@ public class HonorProviderSafetyTest {
                 event.putString("sender", "1060000");
                 event.putString("body", "快递已到测试站，请凭取件码 1-2-3456 取件");
                 event.putLong("ts", oldTime);
+                event.putBoolean("sync", true);
                 assertEquals("written", ingress.call("onSms", null, event).getString("status"));
                 PickupRecord old = repository.findPendingByCodeSync(code);
                 assertNotNull(old);

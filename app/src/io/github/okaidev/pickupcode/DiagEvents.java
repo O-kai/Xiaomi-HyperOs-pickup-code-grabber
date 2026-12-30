@@ -31,8 +31,9 @@ final class DiagEvents {
 
     private static final String TAG = "PICKUPDEBUG";
     private static final String FILE = "diag_events.jsonl";
-    private static final int MAX_LINES = 200;
     private static final int KEEP_LINES = 160;
+    /** 追加写超过该大小才压缩（2026-12-31 P3：此前每条事件都整文件读改写）。 */
+    private static final long MAX_FILE_BYTES = 96L * 1024L;
     private static final int PREVIEW_CHARS = 160;
     private static final Object LOCK = new Object();
 
@@ -137,19 +138,29 @@ final class DiagEvents {
 
     private static void append(Context ctx, JSONObject o) {
         synchronized (LOCK) {
-            List<String> lines = readLines(ctx);
-            lines.add(o.toString());
-            if (lines.size() > MAX_LINES) {
-                lines = new ArrayList<>(lines.subList(lines.size() - KEEP_LINES, lines.size()));
-            }
             File f = new File(ctx.getFilesDir(), FILE);
-            File tmp = new File(ctx.getFilesDir(), FILE + ".tmp");
             try {
-                writeLines(tmp, lines);
-                if (!tmp.renameTo(f)) {
-                    writeLines(f, lines);
-                    //noinspection ResultOfMethodCallIgnored
-                    tmp.delete();
+                // 2026-12-31 P3：正常只追加一行；文件超过阈值再读回压缩到最近 KEEP_LINES 行。
+                // 原来每条事件都 readLines + 重写整份文件，通知洪峰时会放大 IO。
+                FileOutputStream fo = new FileOutputStream(f, true);
+                try {
+                    fo.write((o.toString() + "\n").getBytes("UTF-8"));
+                    fo.flush();
+                } finally {
+                    fo.close();
+                }
+                if (f.length() > MAX_FILE_BYTES) {
+                    List<String> lines = readLines(ctx);
+                    if (lines.size() > KEEP_LINES) {
+                        lines = new ArrayList<>(lines.subList(lines.size() - KEEP_LINES, lines.size()));
+                    }
+                    File tmp = new File(ctx.getFilesDir(), FILE + ".tmp");
+                    writeLines(tmp, lines);
+                    if (!tmp.renameTo(f)) {
+                        writeLines(f, lines);
+                        //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    }
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "DiagEvents append failed: " + t);

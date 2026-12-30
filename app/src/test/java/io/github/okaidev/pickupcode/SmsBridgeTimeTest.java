@@ -34,7 +34,12 @@ public class SmsBridgeTimeTest {
         @Override public boolean onCreate() { return true; }
         @Override public Bundle call(String method, String arg, Bundle extras) {
             events.add(new Bundle(extras));
-            if (deliver) return super.call(method, arg, extras);
+            if (deliver) {
+                // P1-2：生产路径默认异步入队；本测试验证的是「恢复旧短信」的同步结果，
+                // 显式走 sync 分支（仅自身 UID 生效）。
+                if (extras != null) extras.putBoolean("sync", true);
+                return super.call(method, arg, extras);
+            }
             Bundle result = new Bundle(); result.putInt("rc", 0); return result;
         }
         @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
