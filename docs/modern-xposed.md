@@ -10,7 +10,7 @@
 
 ## 静态作用域（2026-12-31 起）
 
-`module.prop` 已设 `staticScope=true`：模块作用域锁定为 `scope.list` 中列出的应用，用户在 LSPosed 中不能再勾选清单外的应用，清单外的包也不会被注入。LSPosed 管理器页面是否仍列出其他应用取决于其版本 UI（多数版本是列出但不可勾选/标为固定作用域），模块侧只能通过 `staticScope` + `scope.list` 控制可注入范围。
+`module.prop` 已设 `staticScope=true`：模块的可选应用锁定为 `scope.list` 中列出的清单，用户在 LSPosed 中不能再勾选清单外的应用，清单外的包也不会被注入；清单内按需勾选（新安装通常预勾选，旧版覆盖安装保留原选择，需要时补勾新可选应用并重启手机）。LSPosed 管理器页面是否仍列出其他应用取决于其版本 UI（多数版本是列出但不可勾选/标为固定作用域），模块侧只能通过 `staticScope` + `scope.list` 控制可注入范围。
 
 - **单一事实源**：`app/src/io/github/okaidev/pickupcode/XposedTargets.java` 的 `PACKAGES` 是模块实际安装 Hook 的全部目标包（含 9 个桌面、`com.android.phone`、`com.android.providers.telephony`、`com.android.mms`、`com.oplus.mms`、`com.hihonor.mms`、魅族短信/电话、`com.miui.notes`、`com.xiaomi.subscreencenter`、菜鸟、拼多多）；`scope.list` 必须与它 + `system` 完全一致。
 - **门禁**：`ScopeListTest` 读取 `module.prop`/`scope.list`，强制 `staticScope=true`、API 102、清单与 `XposedTargets` 一致、包含 `system` 且不含 `android`、无重复；漏改会单测失败。

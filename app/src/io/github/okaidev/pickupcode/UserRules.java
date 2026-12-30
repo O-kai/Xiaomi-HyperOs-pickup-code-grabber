@@ -240,6 +240,12 @@ public class UserRules {
         for (Rule r : rules) {
             String err = quickValidate(r);
             if (err != null) return "规则「" + safeName(r) + "」" + err;
+            // 2026-12-31 P3：启用的规则必须通过自测（至少 1 条样本且全部匹配），
+            // 不能只靠 UI 层校验；未启用的草稿仍允许保存。
+            if (r.enabled) {
+                VerifyResult vr = verify(r);
+                if (!vr.ok) return "规则「" + safeName(r) + "」" + vr.message;
+            }
             arr.put(toJson(r));
         }
         sp(ctx).edit().putString(KEY_JSON, arr.toString()).apply();
@@ -549,10 +555,11 @@ public class UserRules {
             if ((place == null || place.isEmpty()) && r.place != null && !r.place.trim().isEmpty()) {
                 place = interpolate(r.place, first, r, text);
             }
-            lastHitRule = r;   // 溯源：记录本次命中的是哪条用户规则（供 UI 展示"用了哪条规则"）
+            // 溯源：按线程保存，避免并发时别的线程覆盖本次命中（旧实现是进程级单值）
+            LAST_HIT.set(r);
             return new String[]{String.join(";", codes), source, place};
         }
-        lastHitRule = null;
+        LAST_HIT.remove();
         return null;
     }
 
@@ -560,16 +567,16 @@ public class UserRules {
      * v3.0.1：最近一次 tryMatch 命中的用户规则（null = 未命中任何用户规则，走官方规则）
      * 用于「一键链路测试」等场景展示"本次解析用的是官方规则还是你的哪条规则"
      */
-    private static volatile Rule lastHitRule;
+    private static final ThreadLocal<Rule> LAST_HIT = new ThreadLocal<>();
 
-    /** 最近命中的用户规则名称；未命中返回 null */
+    /** 当前线程最近命中的用户规则名称；未命中返回 null */
     public static String lastHitRuleName() {
-        Rule r = lastHitRule;
+        Rule r = LAST_HIT.get();
         return (r == null) ? null : safeName(r);
     }
 
-    /** 清除溯源记录（每次新一轮解析前调用，避免显示上一条的结果） */
-    public static void clearLastHit() { lastHitRule = null; }
+    /** 清除当前线程的溯源记录（每次新一轮解析前调用，避免显示上一条的结果） */
+    public static void clearLastHit() { LAST_HIT.remove(); }
 
     /**
      * 按规则提取【全部】取件码（多码簇）

@@ -47,7 +47,10 @@ public class Repair {
         java.util.List<String> need = new java.util.ArrayList<>();
         need.add("system");                       // 框架：system/android 任一即可
         need.add("com.android.phone");             // 电话进程
-        need.add(smsAppPackage(ctx));              // 短信 App（按机型取实际安装的那个）
+        // 静态作用域只注入 scope.list 里的短信 App；AOSP/Google/旧 ColorOS 等不在清单的
+        // 短信 App 由 com.android.providers.telephony 的 SmsProvider.insert 覆盖，不要求作用域。
+        String smsPkg = smsAppPackage(ctx);
+        if (XposedTargets.packages().contains(smsPkg)) need.add(smsPkg);
         // v4.1.0：从「建议」升级为「必须」——它是短信库主通道，
         // 少勾时短信仍可能抓到（走电话进程），但会少一层兜底，行为不稳定。
         // 只在本机确实装了这个包时才要求，避免某些 ROM 上永远「缺一项」。

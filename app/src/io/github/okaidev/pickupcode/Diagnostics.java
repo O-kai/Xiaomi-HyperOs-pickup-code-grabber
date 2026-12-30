@@ -400,36 +400,23 @@ public class Diagnostics {
             // 否则用户会以为自己没勾作用域，反复折腾（真机上已出现过这种误报）
             return new Check("LSPosed 作用域", false,
                     "无法自动核对（" + st.detail + "）。\n"
-                            + "这不代表配置有问题——请手动确认一次：LSPosed / Vector → 模块 → 取件码助手 →"
-                            + " 作用域已勾选「系统框架」（旧版叫「Android 系统」）+ 电话 + 短信"
-                            + " + 电话和短信存储（com.android.providers.telephony）。\n"
+                            + "这不代表配置有问题——静态作用域已固定可选范围，请手动确认 LSPosed 清单内"
+                            + "已勾选「系统框架」+ 电话 + 短信 + 电话和短信存储（清单外不可选）。\n"
                             + "核对无误即可忽略本项。");
         }
         if (!st.moduleEnabled) {
             return new Check("LSPosed 作用域", false,
-                    "模块在 LSPosed 中未启用 → LSPosed 管理器 → 模块 → 勾选「取件码助手」，然后重启手机");
+                    "模块在 LSPosed 中未启用 → LSPosed 管理器 → 模块 → 启用「取件码助手」，然后重启手机");
         }
         if (st.missingScope == null) {
             String extra = "";
             return new Check("LSPosed 作用域", true,
                     "必需目标齐全 ✓ " + st.scopeList + extra);
         }
-        // 按整项比对：com.android.providers.telephony 里也含 "android"，子串匹配会误报
-        boolean missFramework = false;
-        for (String p : st.missingScope.split("、")) {
-            String t = p.trim();
-            if ("android".equals(t) || "system".equals(t)) missFramework = true;
-        }
         return new Check("LSPosed 作用域", false,
                 "缺少必需作用域：" + st.missingScope
-                        + " → LSPosed 管理器 → 模块 → 取件码助手 → 作用域补勾后【重启手机】；"
-                        + (missFramework
-                            // v4.1.0：LSPosed 2.x 把框架记作 system（置顶、带推荐标记），
-                            // 旧版记作 android。原先这段写反了（让人别勾系统框架），已纠正。
-                            ? "框架那一项是「系统框架（system）」，置顶、带推荐标记；"
-                              + "旧版 LSPosed 显示为「Android 系统（android）」。API 102 必须勾选 system，android 仅代表系统应用进程；"
-                            : "")
-                        + "当前：" + (st.scopeList.isEmpty() ? "(空)" : st.scopeList));
+                        + " → 请在 LSPosed → 模块 → 取件码助手 → 作用域清单内勾选这些项（清单外不可选），"
+                        + "并【重启手机】；当前：" + (st.scopeList.isEmpty() ? "(空)" : st.scopeList));
     }
 
     /** 3.6) 通知权限（v2.2.0）：Android 13+ POST_NOTIFICATIONS */

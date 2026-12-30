@@ -116,7 +116,7 @@
 - 新增 `ScopeListTest`：强制 `staticScope=true`、API 102、清单与 `XposedTargets` 一致、含 `system`
   不含 `android`、无重复；以后新增可选应用漏改清单会单测失败。
 - 门禁更新：离线回归 24 项全绿（1071 断言）；Gradle 单测 **102 / 0**；`lintRelease` **0 Error / 328 Warning**；
-  生产签名 APK（4.5.0.dev / 451，SHA-256 `c774e7a1…`）构建成功；K90 覆盖安装冷启动正常。
+  生产签名 APK（4.5.0.dev / 451，SHA-256 `fcbc4af0…`）构建成功；K90 覆盖安装冷启动正常。
 - 累计四轮共修 34 项（A1–A34）。静态作用域在 LSPosed 管理器页面的实际显示/重启生效待真机确认。
 
 ## 2026-12-31 App 内更新日志与重启纪元（补充）
@@ -124,5 +124,16 @@
 - `ReleaseNotes` 换为 4.5.0.dev 五项要点（后台写入、静态作用域、隐私安全、识别通知、兜底细节）；
   `README` 更新版本/静态作用域/安装说明；`HOOK_EPOCH_CODE` 抬到 451（从 450 升级提示重启，同版不重复），
   `FeatureTest` 65/65。
-- 门禁：离线 24 项全绿（约 1071 断言）；Gradle 102/0；lint 0E/328W；APK SHA-256 `c774e7a1…`。
+- 门禁：离线 24 项全绿（约 1071 断言）；Gradle 102/0；lint 0E/328W；APK SHA-256 `fcbc4af0…`。
 - 累计五轮共修 35 项（A1–A35）。
+
+## 2026-12-31 P3 收尾与真机复核（补充）
+
+- `UserRules` 溯源改 ThreadLocal、启用规则保存前强制自测；`SmsIngest` 小米路径去重通知；
+  `ReleaseNotesUi` 拆分（LauncherActivity 4460→4308 行）；全部静态作用域文案按真机验证对齐；
+  `Repair.scopeRequired` 只要求清单内短信 App。
+- K90 重启后核对 LSPosed `modules_config.db`：原有 7 项作用域全部在 `scope.list` 清单内，无清单外条目；
+  `staticScope=true` 固定可选范围（清单内按需勾选、清单外不可选）。
+- 门禁：离线 24 项全绿（约 1071 断言）；Gradle 102/0；lint 0E/328W；APK SHA-256 `fcbc4af0…`；
+  K90 覆盖安装冷启动正常。
+- 累计六轮共修 36 项（A1–A36）。

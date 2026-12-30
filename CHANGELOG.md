@@ -37,6 +37,7 @@
 - ColorOS 便签 `raw_text` 做 HTML 转义（D13）；`ComboDataShapeTest` 扩到 D3–D13 36 项（无地点占位、超长码/2 位码、SQL 转义、LIKE 子串、正文上限、语义排除、跨年事件时间、500 条去重淘汰、纯横线码拒绝）。
 - 分条通知「已取件」后撤销；`Notifier` 渠道按需创建（保留用户清除通知设置后自动重建）；异步回调弹窗补生命周期保护；`ChainTestActivity` 读 Provider 回执并按 `event_id` 轮询；`DiagEvents.append` 改追加写 + 96KB 压缩；诊断报告显示待处理短信事件数。
 - 删除 `writeTodo` / `markPending` 死代码；`Locale.ROOT` 修正；`WidgetBackdrop` 整屏截图降采样；旧 `/data/local/tmp` 文案/注释同步。
+- P3 收尾（2026-12-31，A36）：规则命中溯源改 ThreadLocal 防并发串味，启用规则保存前强制自测；小米聚合通知避免与后台写入重复刷新；更新日志弹窗拆到 `ReleaseNotesUi`；静态作用域文案在 App / README / 体检中对齐，必需作用域只要求清单内短信 App（AOSP / Google / 旧 ColorOS 由 telephony provider 覆盖）。
 - App 内更新日志已同步为 4.5.0.dev 五项要点（后台写入、静态作用域、隐私安全、识别通知、兜底细节）；`README` 更新版本与静态作用域说明；重启提示纪元抬到 451（从 4.5.0 升级会提示重启，同版 451 不重复提示，`FeatureTest` 65 项）。
 
 ### 结构与工程
@@ -49,7 +50,7 @@
 - 离线回归 `tools/run_all_tests.sh`：24 项全绿，约 1071 项断言（`RulesRegression` 186+16、`RuleLab` 186、`FeatureTest` 65、`DataTest` 97、`ComboDataShapeTest` 36、`DiagnosticsSanitizeTest` 9、`ObsidianTextTest` 111、`NubiaXmlTest` 84、`obsidian_shell` 48 等）。
 - Gradle 单测：**102 / 0 失败**（新增 `FrameworkConfigTest` 2、`AuditHardeningTest` 2、`SmsIngestQueueTest` 5、`ScopeListTest` 2）。
 - `lintRelease`：0 Error / 328 Warning。
-- 生产签名 APK：4.5.0.dev / 451，6.5 MB，SHA-256 `c774e7a1b67016d80b95cdae42b878f9e7fbd0497f8b3ba8b7371ecc20a9b275`；APK 内 `module.prop` 为 `staticScope=true`，`scope.list` 22 个目标包 + `system`；K90 覆盖安装、冷启动正常，无 `FATAL EXCEPTION`。
+- 生产签名 APK：4.5.0.dev / 451，6.5 MB，SHA-256 `fcbc4af03bd1c4ac0412815f46c7d42a0c6a873364ec580b319d692aa89ac919`；APK 内 `module.prop` 为 `staticScope=true`，`scope.list` 22 个目标包 + `system`；K90 覆盖安装、冷启动正常，无 `FATAL EXCEPTION`。
 
 ## [4.5.0] - 2026-12-26 · 小米负一屏组件与 App 内包裹提取
 

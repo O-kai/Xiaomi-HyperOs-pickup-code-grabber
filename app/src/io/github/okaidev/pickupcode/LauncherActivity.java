@@ -64,17 +64,16 @@ public class LauncherActivity extends Activity {
     private static final String TPL_DEFAULT = TodoWriter.TPL_DEFAULT;
     /** 缺作用域时的统一提示文案（Toast 与开关态共用一份，避免两处说法不一致） */
     private static final String NOTI_SCOPE_TOAST =
-            "开关虽已打开，但 LSPosed 作用域没勾「系统框架」，\n"
-            + "这种状态下通知取件【不会生效】。\n"
-            + "请到：LSPosed → 模块 → 取件码助手 → 作用域勾选「系统框架」\n"
-            + "（置顶、带推荐标记那一项；旧版叫「Android 系统」），再重启手机。";
+            "开关虽已打开，但模块尚未在 LSPosed 生效。\n"
+            + "静态作用域已固定可选应用范围（含系统框架、电话、短信/短信存储），清单外不可选。\n"
+            + "请到：LSPosed → 模块 → 启用「取件码助手」并确认这几项已勾选，然后重启手机。";
     /** 作用域校验节流窗口：同一次打开里 onResume 可能连着触发多次，不必每次都 su+sqlite3 */
     private static final long NOTI_SCOPE_CHECK_INTERVAL = 60_000L;
     /** 前台恢复节流：避免每次从弹窗/设置返回都同时查库、刷组件、跑诊断和查更新。 */
     private static final long RESUME_MAINTENANCE_INTERVAL = 4_000L;
 
     // ==================== 界面骨架 ====================
-    private UiKit.Palette P;
+    UiKit.Palette P;
     private int currentTab = 0;
     private final View[] tabViews = new View[4];
     private LinearLayout contentHost;
@@ -778,20 +777,9 @@ public class LauncherActivity extends Activity {
         for (String p : missing.split("、")) {
             sb.append("· ").append(friendlyScopeName(p.trim())).append("\n");
         }
-        // 注意：不能用 contains——"com.android.providers.telephony" 里也含 android，
-        // 会把「只少了短信存储」误判成「少了框架」。
-        boolean missingFramework = hasScopeToken(missing, "android") || hasScopeToken(missing, "system");
-        if (missingFramework) {
-            sb.append("\n")
-                    .append("**系统框架**（英文 system）是让模块进入系统进程的那一项，")
-                    .append("短信、通知都从那里经过；新版 LSPosed 把它置顶并标了「推荐应用」。\n")
-                    .append("如果你的列表里还有一个「Android 系统」（英文 android），")
-                    .append("API 102 请勾选 system；android 只代表系统应用进程。\n");
-        } else {
-            sb.append("\n")
-                    .append("这些项在作用域列表里都能搜到；漏勾时模块会显示已激活、但对应功能不生效。\n");
-        }
-        sb.append("\n勾齐后重启手机，回来点「我已勾好」重新检查。");
+        sb.append("\n静态作用域已固定可选应用范围（框架项写作 system，清单外不可选）。\n")
+                .append("请在 LSPosed 作用域里勾选上面几项，然后重启手机（覆盖安装后也要重启）。\n")
+                .append("重启后回来点「我已勾好」重新检查。");
 
         UiKit.dialog(this, P, R.drawable.ic_shield, "还差几项才能用",
                 sb.toString().replace("**", ""), null,
@@ -838,7 +826,7 @@ public class LauncherActivity extends Activity {
         }
         Toast.makeText(this,
                 "没找到 LSPosed 管理器入口——从 LSPosed 的通知或快捷方式打开，"
-                        + "再进「模块 → 取件码助手 → 作用域」",
+                        + "再进「模块 → 取件码助手」确认已启用并重启手机",
                 Toast.LENGTH_LONG).show();
     }
 
@@ -1292,7 +1280,7 @@ public class LauncherActivity extends Activity {
         notiCard.addView(notiRow);
 
         notiScopeHintView = UiKit.text(this,
-                "LSPosed 作用域未勾选「系统框架」（旧版叫「Android 系统」），此时通知取件提取不会生效。",
+                "LSPosed 尚未按静态作用域加载模块（未启用或覆盖安装后未重启），此时通知取件提取不会生效。",
                 11.5f, UiKit.INK3);
         notiScopeHintView.setLineSpacing(dp(2), 1.0f);
         notiScopeHintView.setVisibility(View.GONE);
@@ -1378,7 +1366,7 @@ public class LauncherActivity extends Activity {
         // 「Android 系统」是旧版显示名，新用户照着旧文案根本找不到这一项。
         // 另外这里只说「来源增删」，实际规则集更新走同一条 30 秒重读通道，一并讲清。
         TextView scopeNote = UiKit.text(this,
-                "需在 LSPosed 作用域勾选「系统框架」；来源增删、规则更新约 30 秒生效，不用重启",
+                "静态作用域已包含「系统框架」，无需手动勾选；启用模块并重启手机后生效；来源增删、规则更新约 30 秒生效，不用重启",
                 12.5f, P.heroSubInk);
         scopeNote.setBackground(UiKit.bg(P.accentTint, this, 12));
         scopeNote.setPadding(dp(13), dp(11), dp(13), dp(11));
@@ -2041,159 +2029,7 @@ public class LauncherActivity extends Activity {
      *             两种都：点任意处关闭，点公众号那一行复制公众号名。
      */
     private void showWhatsNew(boolean auto) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-
-        // 软件公众号放在第一眼就能看见的位置（与设置页 / 更多选项一致）
-        LinearLayout wechat = UiKit.row(this, P, R.drawable.ic_chat, "软件公众号",
-                "微信搜索：欧锴的宝藏屋", copyPill(this::copyWechatOfficial));
-        wechat.setOnClickListener(v2 -> copyWechatOfficial());
-        wrap.addView(wechat);
-
-        wrap.addView(UiKit.divider(this, P));
-
-        // 只放当前版本要点、一屏显示完、不滚动。
-        // 标题一行、说明紧接着下一行，全部左对齐 —— 不做左右两列（对不齐、显得乱）。
-        for (String[] h : ReleaseNotes.HIGHLIGHTS) {
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-
-            TextView key = UiKit.text(this, h[0], 15f, P.accentInk);
-            key.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            item.addView(key);
-
-            TextView detail = UiKit.text(this, h[1], 12.5f, UiKit.INK2);
-            detail.setLineSpacing(dp(3), 1f);
-            detail.setPadding(0, dp(4), 0, 0);
-            item.addView(detail);
-
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            ilp.setMargins(0, dp(10), 0, 0);
-            wrap.addView(item, ilp);
-
-            if (h != ReleaseNotes.HIGHLIGHTS[ReleaseNotes.HIGHLIGHTS.length - 1]) {
-                View sep = new View(this);
-                sep.setBackgroundColor(P.line);
-                LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 1);
-                splp.setMargins(0, dp(9), 0, 0);
-                wrap.addView(sep, splp);
-            }
-        }
-
-        final android.app.Dialog[] holder = new android.app.Dialog[1];
-        holder[0] = UiKit.dialog(this, P, R.drawable.ic_sparkle,
-                auto ? "本次更新" : "更新日志",
-                ReleaseNotes.CURRENT_VERSION + " · 点首屏版本号可随时回看",
-                wrap, 0);
-        final android.app.Dialog dlg = holder[0];
-
-        if (dlg != null) {
-            android.view.Window w = dlg.getWindow();
-            if (w != null) {
-                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT);
-                w.setGravity(Gravity.CENTER);
-                // contentView 默认贴在 decor 顶部；把整张卡片放到真正的屏幕中央
-                android.view.View decor = w.getDecorView();
-                android.view.View content = decor.findViewById(android.R.id.content);
-                if (content instanceof ViewGroup) {
-                    ViewGroup cg = (ViewGroup) content;
-                    if (cg.getChildCount() > 0) {
-                        android.view.View child = cg.getChildAt(0);
-                        ViewGroup.LayoutParams clp = child.getLayoutParams();
-                        // UiKit.dialog 的外层容器高度是 MATCH_PARENT，
-                        // 改 layoutParams.gravity 没用 —— 要改容器自身的 gravity。
-                        if (child instanceof LinearLayout) {
-                            ((LinearLayout) child).setGravity(Gravity.CENTER_VERTICAL);
-                        }
-                        if (clp instanceof android.widget.FrameLayout.LayoutParams) {
-                            ((android.widget.FrameLayout.LayoutParams) clp).gravity = Gravity.CENTER;
-                            child.setLayoutParams(clp);
-                        }
-                    }
-                }
-            }
-
-            // 从首页版本号那里展开；关闭时收回到版本号。
-            // 注意：必须缩放【整张白色卡片】，不能只缩放内容 ——
-            // 只缩内容的话卡片不动，看着就不像从版本号长出来。
-            final android.view.View[] card = { null };
-            if (w != null) {
-                android.view.View content = w.getDecorView().findViewById(android.R.id.content);
-                if (content instanceof ViewGroup) {
-                    ViewGroup outer = (ViewGroup) content;
-                    if (outer.getChildCount() > 0 && outer.getChildAt(0) instanceof ViewGroup) {
-                        ViewGroup shell = (ViewGroup) outer.getChildAt(0);
-                        if (shell.getChildCount() > 0) card[0] = shell.getChildAt(0);
-                    }
-                }
-            }
-
-            Runnable playOpen = () -> {
-                if (!dlg.isShowing() || card[0] == null) return;
-                int[] a = new int[2], b = new int[2];
-                if (headerSub != null) headerSub.getLocationOnScreen(a);
-                card[0].getLocationOnScreen(b);
-                // headerSub 本身是 MATCH_PARENT 宽，它的中心就是屏幕中心 ——
-                // 用它会「只往上缩」。版本号文字在左边缘，取文字中心。
-                float verX = a[0] + dp(36);
-                float verY = a[1] + (headerSub == null ? 0 : headerSub.getHeight() / 2f);
-                float curX = b[0] + card[0].getWidth() / 2f;
-                float curY = b[1] + card[0].getHeight() / 2f;
-                card[0].setPivotX(card[0].getWidth() / 2f);
-                card[0].setPivotY(card[0].getHeight() / 2f);
-                card[0].setScaleX(0.06f);
-                card[0].setScaleY(0.06f);
-                card[0].setAlpha(0f);
-                card[0].setTranslationX(verX - curX);
-                card[0].setTranslationY(verY - curY);
-                card[0].animate().scaleX(1f).scaleY(1f).alpha(1f)
-                        .translationX(0f).translationY(0f)
-                        .setDuration(280)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.3f))
-                        .start();
-            };
-            if (card[0] != null) card[0].post(playOpen);
-
-            final boolean[] closing = { false };
-            Runnable closeWithAnim = () -> {
-                if (closing[0]) return;
-                closing[0] = true;
-                if (card[0] == null) {
-                    if (dlg.isShowing()) dlg.dismiss();
-                    return;
-                }
-                int[] a = new int[2], b = new int[2];
-                if (headerSub != null) headerSub.getLocationOnScreen(a);
-                card[0].getLocationOnScreen(b);
-                float verX = a[0] + dp(36);
-                float verY = a[1] + (headerSub == null ? 0 : headerSub.getHeight() / 2f);
-                float curX = b[0] + card[0].getWidth() / 2f;
-                float curY = b[1] + card[0].getHeight() / 2f;
-                card[0].animate().scaleX(0.06f).scaleY(0.06f).alpha(0f)
-                        .translationX(verX - curX).translationY(verY - curY)
-                        .setDuration(200)
-                        .setInterpolator(new android.view.animation.AccelerateInterpolator())
-                        .withEndAction(() -> {
-                            if (dlg.isShowing()) dlg.dismiss();
-                        }).start();
-            };
-
-            // 点内容任意处关闭（QQ 群那一行有自己的监听，不会误关）
-            wrap.setOnClickListener(v2 -> closeWithAnim.run());
-            // 卡片外面：把窗口撑成全屏，未被子 View 消费的点击都算「点空白」
-            if (w != null) {
-                w.getDecorView().setOnTouchListener((vv, ev) -> {
-                    if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-                        closeWithAnim.run();
-                        return true;
-                    }
-                    return false;
-                });
-            }
-        }
+        ReleaseNotesUi.show(this, headerSub, auto);
     }
 
     /**
@@ -2238,7 +2074,7 @@ public class LauncherActivity extends Activity {
     }
 
     /** v4.4.0：同款复制按钮，点击动作由调用方指定（QQ 群 / 公众号共用样式） */
-    private View copyPill(Runnable action) {
+    View copyPill(Runnable action) {
         TextView t = UiKit.text(this, "复制", 12f, P.onAccent);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setGravity(Gravity.CENTER);
@@ -2838,7 +2674,7 @@ public class LauncherActivity extends Activity {
                     .putBoolean(TodoProvider.APP_PARCEL_PREF, on).apply();
             ProcessSync.push(this);
             Toast.makeText(this, on
-                    ? "请在 LSPosed 作用域勾选菜鸟、拼多多，然后重新打开对应 App"
+                    ? "请在 LSPosed 静态作用域清单内勾选菜鸟、拼多多（清单外不可选），再重新打开对应 App"
                     : "已关闭 App 内包裹提取", Toast.LENGTH_LONG).show();
         });
         String title = "App 内包裹提取";
@@ -3796,15 +3632,15 @@ public class LauncherActivity extends Activity {
         if (title == null) return null;
         switch (title) {
             case "LSPosed 注入":
-                return "在 LSPosed 里启用本模块，并勾选作用域「Android 系统」";
+                return "在 LSPosed 里启用本模块，确认静态作用域清单内已勾选系统框架、电话、短信，然后重启手机";
             case "root 授权":
                 return "给 Magisk / KernelSU 授权 root（本模块需要读写待办库）";
             case "LSPosed 作用域":
-                return "LSPosed 作用域里勾选：电话、短信、com.android.providers.telephony";
+                return "静态作用域清单内包含电话、短信、com.android.providers.telephony；确认已勾选并重启手机";
             case "通知权限":
                 return "系统设置 → 应用 → 取件码助手 → 通知，允许通知";
             case "通知钩子":
-                return "作用域要勾「系统框架」；装完或改完必须重启手机，这一项才会变绿";
+                return "静态作用域清单内包含「系统框架」；确认已勾选，装完或覆盖安装后必须重启手机，这一项才会变绿";
             case "sqlite3 部署":
                 return "点首页「一键部署 sqlite3」（若已存在则跳过这步）";
             case "待办库访问":
@@ -4191,7 +4027,7 @@ public class LauncherActivity extends Activity {
         AppLinks.copyQuarkLink(this);
     }
 
-    private void copyWechatOfficial() {
+    void copyWechatOfficial() {
         AppLinks.copyWechatOfficial(this);
     }
 
@@ -4222,15 +4058,15 @@ public class LauncherActivity extends Activity {
 
             if (inject == null || !inject.ok) {
                 String backendHint = NotesBackend.BACKEND_XIAOMI.equals(NotesBackend.detect(this))
-                        ? "（小米侧含 com.miui.notes；写入目标 App 无需勾选）"
+                        ? "（静态作用域清单内也包含 com.miui.notes）"
                         : NotesBackend.BACKEND_HONOR_TODO.equals(NotesBackend.detect(this))
-                        ? "（荣耀侧短信 App 是 com.hihonor.mms；写入目标 App 无需勾选）"
-                        : "（勾 3 项即可；写入目标 App 无需勾选）";
+                        ? "（静态作用域清单内也包含 com.hihonor.mms）"
+                        : "（清单内按需勾选）";
                 showTroubleshootDialog(
                         "【第 1 步：让模块生效】\n\n"
                         + "1. 打开 LSPosed 管理器 → 模块 → 取件码助手\n"
                         + "2. 打开「启用模块」开关\n"
-                        + "3. 勾选作用域：必须包含「Android 系统」，再加 电话、短信" + backendHint + "\n"
+                        + "3. 在静态作用域清单内勾选：系统框架、电话、短信/短信存储" + backendHint + "\n"
                         + "4. 重启手机（必须）\n"
                         + "5. 重启后打开本 App，再点一次「排查问题向导」", null, null);
                 return;
@@ -4247,10 +4083,9 @@ public class LauncherActivity extends Activity {
             }
             if (scope != null && !scope.ok) {
                 showTroubleshootDialog(
-                        "【第 3 步：补齐作用域】\n\n" + nz(scope.detail)
-                        + "\n\n特别提醒：框架那一项叫「系统框架（system）」，"
-                        + "在列表置顶、带「推荐应用」标记；旧版 LSPosed 显示为「Android 系统（android）」，"
-                        + "两者指同一个进程，勾一个即可。\n补勾后务必【重启手机】",
+                        "【第 3 步：在静态作用域清单内勾齐必需项】\n\n" + nz(scope.detail)
+                        + "\n\n静态作用域已固定可选应用范围（系统框架、电话、短信/短信存储都在清单内，清单外不可选）。"
+                        + "勾选后务必【重启手机】。",
                         null, null);
                 return;
             }
@@ -4453,7 +4288,7 @@ public class LauncherActivity extends Activity {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
-    private int dp(int v) {
+    int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
                 getResources().getDisplayMetrics());
     }

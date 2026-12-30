@@ -88,18 +88,22 @@ final class SmsIngest {
                 local == null ? Collections.emptyList() : local.completedReplays, ts);
         List<String> wrote = outcome.written;
         boolean localNew = local != null && local.hasNew();
+        // 小米聚合通知：本地新增时 PickupRepository.ingest 已经通过 pendingAvailable
+        // 触发过一次带提醒的刷新（非测试记录）；这里再调 notifyCodes 会重复快照/重建通知。
+        // ColorOS/荣耀等非小米路径 pendingAvailable 不做事，仍需 notifyCodes 分条通知。
+        boolean localAlertHandled = localNew && !test && XiaomiSurfaces.active(ctx);
         boolean notified = false;
         if (!wrote.isEmpty()) {
             Log.i(TAG, "INGEST: "
                     + ("local_only".equals(outcome.status) ? "仅记入内部记录 " : "已写入待办 ")
                     + wrote.size() + "条");
-            Notifier.notifyCodes(ctx, wrote, null);
+            if (!localAlertHandled) Notifier.notifyCodes(ctx, wrote, null);
             notified = true;
         } else if (localNew) {
             // 系统待办已存在（或写入失败），但本地库首次记录：仍然提醒，
             // 因为本地取件库是 4.0 的事实源。
             Log.i(TAG, "INGEST: 本地首次记录 " + parsed.size() + "条");
-            Notifier.notifyCodes(ctx, parsed, null);
+            if (!localAlertHandled) Notifier.notifyCodes(ctx, parsed, null);
             notified = true;
         } else if (outcome.failedCount > 0 && !blacklisted) {
             String writeDiag = outcome.diagnostic;
