@@ -7,6 +7,16 @@
 - 编译依赖 `io.github.libxposed:api:102.0.0`（compileOnly），应用侧使用 Maven Central 已发布的 `service:102.0.0`。
 - `META-INF/xposed/java_init.list` 声明 `XposedEntry`，`module.prop` 的最低与目标 API 均为 102。移除 `assets/xposed_init`、旧 Manifest 元数据和旧推荐作用域数组。
 - 通过 `onPackageReady` 获取 AppComponentFactory 最终提供的 ClassLoader；按包名和 ClassLoader 防止重复挂载。系统框架使用独立的 `onSystemServerStarting` 回调，作用域为 `system`，不能用普通包 `android` 替代。
+
+## 静态作用域（2026-12-31 起）
+
+`module.prop` 已设 `staticScope=true`：模块作用域锁定为 `scope.list` 中列出的应用，用户在 LSPosed 中不能再勾选清单外的应用，清单外的包也不会被注入。LSPosed 管理器页面是否仍列出其他应用取决于其版本 UI（多数版本是列出但不可勾选/标为固定作用域），模块侧只能通过 `staticScope` + `scope.list` 控制可注入范围。
+
+- **单一事实源**：`app/src/io/github/okaidev/pickupcode/XposedTargets.java` 的 `PACKAGES` 是模块实际安装 Hook 的全部目标包（含 9 个桌面、`com.android.phone`、`com.android.providers.telephony`、`com.android.mms`、`com.oplus.mms`、`com.hihonor.mms`、魅族短信/电话、`com.miui.notes`、`com.xiaomi.subscreencenter`、菜鸟、拼多多）；`scope.list` 必须与它 + `system` 完全一致。
+- **门禁**：`ScopeListTest` 读取 `module.prop`/`scope.list`，强制 `staticScope=true`、API 102、清单与 `XposedTargets` 一致、包含 `system` 且不含 `android`、无重复；漏改会单测失败。
+- **维护规则**：新增/删除可选应用时，同时改 `XposedTargets`（`LAUNCHERS` 或 `build()`）、`scope.list`，以及 `XposedEntry.onPackageReady` 的对应 Hook 分支；只改其一会被 `ScopeListTest` 拦下。`scope.list` 不能为空（空清单 + 静态作用域会让 LSPosed 锁成无可选应用）。
+- **不列入清单的短信 App**（AOSP Messages、Google Messages、华为短信、旧 ColorOS `com.coloros.mms`、`com.miui.mms`）：模块没有它们的专用 Hook 分支，短信入库由 `com.android.providers.telephony` 的 `SmsProvider.insert` 覆盖；列入只会造成“可选但不生效”。后续若为某个 ROM 新增专用 Hook，再按维护规则补入。
+- 覆盖安装后需重启手机（或重新启用模块并强停目标应用），LSPosed 才会重新读取静态作用域；系统框架 Hook 仍需重启手机。
 - Hook 使用 `hook(...).intercept(...)`。观察前后事件时原方法只执行一次；原方法异常原样传递，提取异常隔离。ColorOS 放行只短路本模块 Provider 的 system/phone 调用，其他调用继续原链。
 - `Chain` 仅用于当前同步调用。后台任务只接收字符串和必要字段快照。通过 `Application.attach` 捕获 App Context，替代 AndroidAppHelper。
 - 拼多多回调通过有容量上限的弱引用身份表关联物流接口，复用回调请求时先清除旧关联。不同但 equals 相等的回调不会串数据。

@@ -41,11 +41,16 @@ public final class XposedEntry extends XposedModule {
         else if ("com.android.phone".equals(pkg) || Flyme.isPhone(pkg)) hookTelephony(loader);
         else if (Honor.PKG_MMS.equals(pkg)) hookHonorMms(loader);
         else if (NotesBackend.PKG_XIAOMI.equals(pkg)) XiaomiTodoSortHook.install(loader);
-        else if ("com.android.mms".equals(pkg) || Flyme.isMmsApp(pkg)) hookMmsApp(loader);
+        else if ("com.android.mms".equals(pkg) || "com.oplus.mms".equals(pkg)
+                || Flyme.isMmsApp(pkg)) hookMmsApp(loader);
+        else if (XposedTargets.packages().contains(pkg)) {
+            // 防漏：XposedTargets 新增了可选应用但这里没有对应 Hook 分支时，日志可见。
+            ModuleLog.log("onPackageReady: unhandled target " + pkg);
+        }
         boolean smsPkg = "com.android.providers.telephony".equals(pkg)
                 || "com.android.phone".equals(pkg) || Flyme.isPhone(pkg)
-                || "com.android.mms".equals(pkg) || Flyme.isMmsApp(pkg)
-                || Honor.PKG_MMS.equals(pkg);
+                || "com.android.mms".equals(pkg) || "com.oplus.mms".equals(pkg)
+                || Flyme.isMmsApp(pkg) || Honor.PKG_MMS.equals(pkg);
         if (smsPkg) {
             // 轻量心跳：只写一行到轨迹文件；写不进去时静默跳过，不影响 Hook。
             HookTrace.note("hook", pkg, "ok=" + hookOk + "/" + hookAttempts
@@ -62,11 +67,13 @@ public final class XposedEntry extends XposedModule {
         HookTrace.note("hook", "system_server", "telephony+noti installed proc=" + processName);
     }
 
+    /** 与 scope.list 一一对应的目标包（单测强制一致；system_server 用 "system" 单独表示）。 */
+    static Set<String> targetPackages() {
+        return XposedTargets.packages();
+    }
+
     private static boolean isTarget(String pkg) {
-        return LauncherProbe.supports(pkg) || RearHostHook.HOST.equals(pkg) || AppParcelData.supports(pkg) || "com.android.mms".equals(pkg)
-                || Honor.PKG_MMS.equals(pkg) || "com.android.phone".equals(pkg)
-                || "com.android.providers.telephony".equals(pkg)
-                || NotesBackend.PKG_XIAOMI.equals(pkg) || Flyme.isMmsApp(pkg) || Flyme.isPhone(pkg);
+        return XposedTargets.packages().contains(pkg);
     }
 
     private static int observe(ClassLoader loader, String cls, String method, boolean before,

@@ -107,3 +107,14 @@
   生产签名 APK（4.5.0.dev / 451，SHA-256 `ae0aa3eb…`）构建成功；K90 覆盖安装冷启动正常。
 - 累计三轮共修 33 项（A1–A33）。剩余仅 P3：`SmsAudit` 轨迹 666、`UserRules.lastHitRule` 进程级、
   `Notifier` 重复刷新评估、`LauncherActivity` 等继续拆分；P1-1/P1-2/P2 已处理。
+
+## 2026-12-31 静态作用域（补充）
+
+- `module.prop` 设 `staticScope=true`；新增 `XposedTargets` 单一事实源，`scope.list` 与 `XposedEntry`
+  注入目标一一对齐（补齐 9 个桌面包、`com.oplus.mms`；移除无专用 Hook 的 AOSP/Google/华为/旧 ColorOS/
+  `com.miui.mms` 短信包，短信入库由 telephony provider 覆盖）。
+- 新增 `ScopeListTest`：强制 `staticScope=true`、API 102、清单与 `XposedTargets` 一致、含 `system`
+  不含 `android`、无重复；以后新增可选应用漏改清单会单测失败。
+- 门禁更新：离线回归 24 项全绿（1069 断言）；Gradle 单测 **102 / 0**；`lintRelease` **0 Error / 328 Warning**；
+  生产签名 APK（4.5.0.dev / 451，SHA-256 `ad07a903…`）构建成功；K90 覆盖安装冷启动正常。
+- 累计四轮共修 34 项（A1–A34）。静态作用域在 LSPosed 管理器页面的实际显示/重启生效待真机确认。

@@ -36,10 +36,8 @@ public final class LauncherProbe {
     /** 写进桌面的私有目录：App 用 root 读，不涉及跨进程写权限 */
     static final String FILE_NAME = "pickup_widget_rect.txt";
 
-    private static final java.util.Set<String> PACKAGES = java.util.Set.of(
-            Flyme.PKG_LAUNCHER, "com.miui.home", "com.hihonor.home", "com.android.launcher3",
-            "com.google.android.apps.nexuslauncher", "com.coloros.launcher",
-            "com.oppo.launcher", "com.bbk.launcher2", "com.sec.android.app.launcher");
+    // 桌面包清单统一由 XposedTargets 维护，scope.list 与代码共用同一份事实源。
+    private static final java.util.Set<String> PACKAGES = XposedTargets.LAUNCHERS;
 
     static boolean supports(String pkg) { return PACKAGES.contains(pkg); }
 

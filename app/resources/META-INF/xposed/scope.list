@@ -1,29 +1,38 @@
-# 推荐作用域（LSPosed 现代模块格式，v4.1.0 起）
-# 一行一个包名；系统框架写 system（不是 android），这是新版 LSPosed 的约定：
-#   写 android 时它只被当成普通包名，框架那一项不会被算进「推荐应用」。
-# com.miui.home 用于读取小组件在桌面上的真实像素矩形（预览 1:1）
-# 选择小米系统待办时，用于同步手动新增待办的排序
+# 可选作用域（LSPosed 现代模块格式，API 102 静态作用域）
+# 一行一个包名；system 表示 system_server（不能写 android，否则 system_server 不会加载）。
+# module.prop 已设 staticScope=true：LSPosed 只允许本模块注入这里列出的应用，其他应用不可选。
+#
+# 维护规则：新增/删除可选应用时，必须同步修改
+#   app/src/io/github/okaidev/pickupcode/XposedTargets.java
+# 与 scope.list；ScopeListTest 会强制两者一致，漏改会单测失败。
+#
+# 小米系统待办：同步手动新增待办的排序
 com.miui.notes
+# 魅族短信/电话
 com.meizu.mms
 com.meizu.flyme.mms
 com.meizu.phone
-com.meizu.flyme.launcher
+# 系统框架（system_server：短信/通知/ColorOS 唤醒）
 system
+# 电话与短信 Provider（所有短信入库的兜底路径）
 com.android.phone
-com.miui.home
-com.android.mms
-com.miui.mms
-com.android.messaging
-com.google.android.apps.messaging
-com.oplus.mms
-com.coloros.mms
-com.hihonor.mms
-com.huawei.mms
 com.android.providers.telephony
-
+# 小米/ColorOS/荣耀短信 App
+com.android.mms
+com.oplus.mms
+com.hihonor.mms
+# 桌面进程：读取小组件真实像素矩形（预览 1:1）
+com.meizu.flyme.launcher
+com.miui.home
+com.hihonor.home
+com.android.launcher3
+com.google.android.apps.nexuslauncher
+com.coloros.launcher
+com.oppo.launcher
+com.bbk.launcher2
+com.sec.android.app.launcher
 # 可选：App 内包裹提取
 com.cainiao.wireless
 com.xunmeng.pinduoduo
-
 # 小米背屏：仅放行本模块的待取卡片
 com.xiaomi.subscreencenter
