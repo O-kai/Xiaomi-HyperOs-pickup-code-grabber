@@ -53,6 +53,10 @@ public class DiagnosticsSanitizeTest {
         String r5 = (String) sanitize.invoke(null, "取件码助手 V4.3.1 运行正常");
         check("普通文本原样保留", r5.contains("V4.3.1") && r5.contains("运行正常"), r5);
 
+        // 6) 106 服务号（短信发送方常见）也要掩码
+        String r6 = (String) sanitize.invoke(null, "发送方 1069888877 通知");
+        check("106 服务号掩码", !r6.contains("1069888877"), r6);
+
         System.out.println();
         System.out.println("TOTAL=" + (pass + fail) + " PASS=" + pass + " FAIL=" + fail);
         if (fail > 0) System.exit(1);

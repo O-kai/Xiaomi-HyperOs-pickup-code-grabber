@@ -21,11 +21,18 @@ public class NotiRelay {
     private static final String TAG = "PICKUPDEBUG";
     private static final java.util.concurrent.ThreadPoolExecutor IO = new java.util.concurrent.ThreadPoolExecutor(
             0, 1, 30, java.util.concurrent.TimeUnit.SECONDS,
-            new java.util.concurrent.ArrayBlockingQueue<>(16), runnable -> {
+            new java.util.concurrent.ArrayBlockingQueue<>(64), runnable -> {
                 Thread thread = new Thread(runnable, "pickup-noti-relay");
                 thread.setDaemon(true);
                 return thread;
-            }, new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+            }, (runnable, executor) -> {
+                // 2026-12-31：队列从 16 扩到 64；极端洪峰仍满时丢弃最旧一条并记录，
+                // 而不是直接拒绝新事件（取件码通知通常“新的更重要”）。
+                if (executor.isShutdown()) return;
+                Object dropped = ((java.util.concurrent.ThreadPoolExecutor) executor).getQueue().poll();
+                ModuleLog.log(TAG + ": relay queue full, dropped oldest=" + (dropped != null));
+                executor.execute(runnable);
+            });
     private static final Uri PROVIDER_URI =
             Uri.parse("content://io.github.okaidev.pickupcode.provider");
 

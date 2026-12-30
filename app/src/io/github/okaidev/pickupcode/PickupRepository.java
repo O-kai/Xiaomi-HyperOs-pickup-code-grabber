@@ -745,34 +745,45 @@ public final class PickupRepository {
             return res;
         }
         long now = System.currentTimeMillis();
-        for (PickupRow row : rows) {
-            try {
-                if (row == null) continue;
-                String code = PickupExport.cleanCode(row.code);
-                if (code.isEmpty()) continue;
-                if (dao.findAnyByCode(code) != null) {
-                    res.duplicated++;
-                    continue;
+        // 2026-12-31 P2-6：整批导入放进一个事务，避免中途失败留下半批记录。
+        // 单行坏数据仍按原有策略跳过并计入 duplicated（不中断整批）。
+        try {
+            database.runInTransaction(() -> {
+                for (PickupRow row : rows) {
+                    try {
+                        if (row == null) continue;
+                        String code = PickupExport.cleanCode(row.code);
+                        if (code.isEmpty()) continue;
+                        if (dao.findAnyByCode(code) != null) {
+                            res.duplicated++;
+                            continue;
+                        }
+                        PickupRecord r = new PickupRecord();
+                        r.code = code;
+                        r.source = emptyToUnknown(PickupExport.cleanField(row.source, PickupExport.MAX_FIELD_CHARS));
+                        r.place = emptyToUnknown(PickupExport.cleanField(row.place, PickupExport.MAX_FIELD_CHARS));
+                        r.receivedAt = row.receivedAt > 0 ? row.receivedAt : now;
+                        r.createdAt = now;
+                        r.lastSeenAt = now;
+                        boolean picked = PickupRecord.STATUS_PICKED_UP.equals(row.status);
+                        r.status = picked ? PickupRecord.STATUS_PICKED_UP : PickupRecord.STATUS_PENDING;
+                        r.pickedAt = picked ? (row.pickedAt > 0 ? row.pickedAt : r.receivedAt) : 0L;
+                        r.eventHash = "import:" + sha256(code + "\u0000" + r.receivedAt);
+                        r.syncState = "NONE";
+                        r.isTest = 0;
+                        r.backend = NotesBackend.detect(appContext);
+                        if (dao.insert(r) > 0) res.inserted++;
+                        else res.duplicated++;
+                    } catch (Throwable t) {
+                        Log.w(TAG, "import row failed: " + t);
+                    }
                 }
-                PickupRecord r = new PickupRecord();
-                r.code = code;
-                r.source = emptyToUnknown(PickupExport.cleanField(row.source, PickupExport.MAX_FIELD_CHARS));
-                r.place = emptyToUnknown(PickupExport.cleanField(row.place, PickupExport.MAX_FIELD_CHARS));
-                r.receivedAt = row.receivedAt > 0 ? row.receivedAt : now;
-                r.createdAt = now;
-                r.lastSeenAt = now;
-                boolean picked = PickupRecord.STATUS_PICKED_UP.equals(row.status);
-                r.status = picked ? PickupRecord.STATUS_PICKED_UP : PickupRecord.STATUS_PENDING;
-                r.pickedAt = picked ? (row.pickedAt > 0 ? row.pickedAt : r.receivedAt) : 0L;
-                r.eventHash = "import:" + sha256(code + "\u0000" + r.receivedAt);
-                r.syncState = "NONE";
-                r.isTest = 0;
-                r.backend = NotesBackend.detect(appContext);
-                if (dao.insert(r) > 0) res.inserted++;
-                else res.duplicated++;
-            } catch (Throwable t) {
-                Log.w(TAG, "import row failed: " + t);
-            }
+            });
+        } catch (Throwable t) {
+            res.inserted = 0;
+            res.duplicated = 0;
+            res.error = "导入失败：" + t.getClass().getSimpleName();
+            Log.w(TAG, "import transaction failed: " + t);
         }
         if (res.inserted > 0) {
             PickupWidgetProvider.refreshAsync(appContext);

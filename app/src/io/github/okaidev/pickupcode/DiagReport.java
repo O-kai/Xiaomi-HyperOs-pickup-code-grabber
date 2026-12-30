@@ -35,7 +35,7 @@ final class DiagReport {
 
     /** 一步生成完整诊断报告（脱敏后纯文本） */
     public static String collectReport(Context ctx) {
-        return collectReport(ctx, null);
+        return collectReport(ctx, null, false);
     }
 
     /**
@@ -43,6 +43,14 @@ final class DiagReport {
      *        JSON 报告会先把体检结果算一次再传进来，避免两次 su 体检把等待时间翻倍。
      */
     public static String collectReport(Context ctx, List<Diagnostics.Check> health) {
+        return collectReport(ctx, health, false);
+    }
+
+    /**
+     * @param includeRaw 是否在导出文本中保留短信正文预览（事件/对账/错题本）。
+     *        导出默认 false：姓名/地址无法靠现有脱敏规则可靠覆盖；结构化字段与脱敏摘要仍保留。
+     */
+    static String collectReport(Context ctx, List<Diagnostics.Check> health, boolean includeRaw) {
         // v4.0.1：版本号统一走 AppVersion，报告里不再混排两套数字
         String ver = AppVersion.dotted(ctx);
         int verCode = AppVersion.code(ctx);
@@ -136,7 +144,7 @@ final class DiagReport {
         SmsAudit.Result auditRes = null;
         Throwable auditErr = null;
         try {
-            auditRes = SmsAudit.run(ctx);
+            auditRes = SmsAudit.run(ctx, includeRaw);
         } catch (Throwable t) {
             auditErr = t;
             Log.w(TAG, "SmsAudit failed: " + t);
@@ -151,7 +159,7 @@ final class DiagReport {
 
         sb.append("---- 最近处理事件（持久化，重启/日志滚动不丢）----\n");
         try {
-            sb.append(DiagEvents.formatRecent(ctx, 12)).append("\n\n");
+            sb.append(DiagEvents.formatRecent(ctx, 12, includeRaw)).append("\n\n");
         } catch (Throwable t) {
             sb.append("读取持久化事件失败: ").append(t).append("\n\n");
         }
@@ -191,7 +199,7 @@ final class DiagReport {
 
         sb.append("---- 疑似漏抓样本（错题本，已脱敏）----\n");
         try {
-            appendMissedSamples(ctx, sb);
+            appendMissedSamples(ctx, sb, includeRaw);
         } catch (Throwable t) {
             sb.append("读取漏抓样本失败: ").append(t).append("\n");
         }
@@ -283,12 +291,16 @@ final class DiagReport {
         String ml = Diagnostics.readModulesLog();
         sb.append(ml.isEmpty() ? "(读取失败——可手动从 LSPosed 管理器导出模块日志)" : ml).append("\n\n");
 
-        sb.append("===== 报告结束（内容已脱敏：手机号 / 身份证 / 取件码）=====\n");
+        sb.append("===== 报告结束（内容已脱敏：手机号 / 身份证 / 取件码；正文预览默认不导出）=====\n");
         return DiagSanitizer.sanitize(sb.toString());
     }
 
     /** 诊断报告：把错题本里的疑似漏抓样本摘要带出来（最多最近 3 条）。 */
     static void appendMissedSamples(Context ctx, StringBuilder sb) {
+        appendMissedSamples(ctx, sb, false);
+    }
+
+    static void appendMissedSamples(Context ctx, StringBuilder sb, boolean includeRaw) {
         java.util.List<MissedSmsStore.Sample> list = MissedSmsStore.getAll(ctx);
         sb.append("共 ").append(list.size()).append(" 条（错题本开关: ")
                 .append(MissedSmsStore.isEnabled(ctx) ? "开" : "关").append("）\n");
@@ -299,9 +311,14 @@ final class DiagReport {
             MissedSmsStore.Sample s = list.get(i);
             sb.append("[").append(sdf.format(new Date(s.timestamp))).append("] ");
             if (s.sender != null && !s.sender.isEmpty()) {
-                sb.append("发件人=").append(s.sender).append(" | ");
+                sb.append("发件人=").append(Privacy.sender(s.sender)).append(" | ");
             }
-            sb.append(DiagEvents.snippet(MissedSmsStore.sanitize(s.body), 220)).append("\n");
+            if (includeRaw) {
+                sb.append(DiagEvents.snippet(MissedSmsStore.sanitize(s.body), 220)).append("\n");
+            } else {
+                sb.append("正文预览已省略（长度=").append(s.body == null ? 0 : s.body.length())
+                        .append("；隐私保护，可在 App 内查看原文）\n");
+            }
         }
     }
 

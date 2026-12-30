@@ -773,9 +773,16 @@ public class Diagnostics {
         cb.append("[ -f ").append(db).append("-shm ] && cp ").append(db).append("-shm ")
                 .append(dir).append("/db-shm 2>/dev/null; ");
         cb.append("LD_LIBRARY_PATH=").append(LIBS).append(" ").append(SQLITE)
-                .append(" -readonly ").append(dir).append("/db '").append(sqlOrCmd).append("' 2>&1; ");
+                .append(" -readonly ").append(dir).append("/db ")
+                .append(shellSingleQuote(sqlOrCmd)).append(" 2>&1; ");
         cb.append("rm -rf ").append(dir).append("; echo ").append(PROBE_MARK);
         return suExecPublic(cb.toString(), timeoutSec);
+    }
+
+    /** 把一段文本安全地包成 POSIX shell 单引号参数（内部单引号用 '\'' 转义）。 */
+    static String shellSingleQuote(String s) {
+        if (s == null) return "''";
+        return "'" + s.replace("'", "'\\''") + "'";
     }
 
     private static String LD() { return "LD_LIBRARY_PATH=" + LIBS; }
@@ -805,8 +812,11 @@ public class Diagnostics {
     private static String[] suExec(String suBin, String cmd, int timeoutSec) {
         Process p = null;
         try {
+            // 2026-12-31 审批修补：不再把 cmd 拼进双引号并替换其中的 "。
+            // 通过 sh 的位置参数把 cmd 原样作为单个参数传给 su -c（su 自己会交给 shell 解析），
+            // 外层 shell 不展开/改写 cmd 里的引号、$、反引号；sqliteSnap 的 SQL 可安全含单引号。
             p = Runtime.getRuntime().exec(new String[]{"sh", "-c",
-                    suBin + " -M -c \"" + cmd.replace("\"", "'") + "\""});
+                    "exec \"$0\" -M -c \"$1\"", suBin, cmd});
             final StringBuilder out = new StringBuilder();
             final StringBuilder err = new StringBuilder();
             Thread tOut = drainThread(p.getInputStream(), out, DRAIN_MAX_CHARS);

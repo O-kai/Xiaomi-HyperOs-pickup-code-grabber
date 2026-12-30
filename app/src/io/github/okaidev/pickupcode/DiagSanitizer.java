@@ -22,7 +22,7 @@ final class DiagSanitizer {
     //     · 形状独特的（多段横线码、字母码）→ 不需要锚定，认形状就脱敏；
     //     · 形状烂大街的（3~9 位裸数字）→ 必须有语境锚点（关键词/竖线分隔位）才脱敏，
     //       否则 logcat 的 PID、"近 400 行"、堆栈行号全会被打成 ***。
-    private static final Pattern P_PHONE = Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)");
+    private static final Pattern P_PHONE = Pattern.compile("(?<!\\d)(?:1[3-9]\\d{9}|106\\d{6,})(?!\\d)");
 
     /**
      * `pm list users` 的输出形态：{@code UserInfo{0:张三:4c13}}，第 2 段是真实姓名。

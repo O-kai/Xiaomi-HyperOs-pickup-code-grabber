@@ -144,12 +144,24 @@ public final class WidgetBackdrop {
         Bitmap full = null;
         Bitmap crop = null;
         try {
-            full = BitmapFactory.decodeFile(TMP);
+            // 2026-12-31：高分屏整屏 PNG 直接解码可能 OOM；先读边界，宽度超过 1600 时
+            // 按 2 的幂降采样（裁剪比例不变，pad 按缩放比换算）。
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(TMP, bounds);
+            int sample = 1;
+            while (bounds.outWidth > 0 && bounds.outWidth / sample > 1600) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            full = BitmapFactory.decodeFile(TMP, opts);
             if (full == null) return false;
 
             int w = full.getWidth();
             int h = full.getHeight();
-            int pad = (int) (PAD_DP * ctx.getResources().getDisplayMetrics().density);
+            int logicalW = pl.screenW > 0 ? pl.screenW : w;
+            int logicalH = pl.screenH > 0 ? pl.screenH : h;
+            float scale = w / (float) Math.max(1, logicalW);
+            int pad = (int) (PAD_DP * ctx.getResources().getDisplayMetrics().density * scale);
 
             // 裁「整块格子」（桌面那个蓝框），不是卡片本身：
             // 卡片在格子里还有留白，只裁卡片会把圆角切掉，预览就看不到边缘了。
@@ -167,9 +179,6 @@ public final class WidgetBackdrop {
 
             // 截图比逻辑屏幕高时（部分 ROM 会把系统手势条算进 screencap），
             // 按逻辑屏高换算，否则比例会被拉长、底部把导航条一起裁进来。
-            int logicalH = pl.screenH > 0 ? pl.screenH : h;
-            int logicalW = pl.screenW > 0 ? pl.screenW : w;
-
             int left = clamp((int) (w * fl) - pad, 0, w - 1);
             int right = clamp((int) (w * fr) + pad, left + 1, w);
             int top = clamp((int) (h * ft) - pad, 0, h - 1);

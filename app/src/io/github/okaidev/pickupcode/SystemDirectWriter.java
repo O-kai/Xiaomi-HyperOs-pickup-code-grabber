@@ -43,6 +43,7 @@ public class SystemDirectWriter {
             TodoWriter.DEFAULT_BLACKLIST.split("[,，、;；\\s]+");
 
     /** 单进程节流：同指纹 10 秒内只直写一次（防多 Hook 点并发刷写） */
+    private static final Object THROTTLE_LOCK = new Object();
     private static volatile String lastFingerprint = "";
     private static volatile long lastWriteAt = 0L;
 
@@ -129,9 +130,15 @@ public class SystemDirectWriter {
 
             String fp = sender + "|" + body.hashCode();
             long now = System.currentTimeMillis();
-            if (fp.equals(lastFingerprint) && now - lastWriteAt < 10000L) {
-                ModuleLog.log("SYS-WRITE throttle skip: " + fp);
-                return;
+            synchronized (THROTTLE_LOCK) {
+                if (fp.equals(lastFingerprint) && now - lastWriteAt < 10000L) {
+                    ModuleLog.log("SYS-WRITE throttle skip: " + fp);
+                    return;
+                }
+                // 先占位，避免两个并发 binder 线程同时通过 check-then-act；
+                // 本次完全没写成功时在下方撤销占位，允许立即重试。
+                lastFingerprint = fp;
+                lastWriteAt = now;
             }
 
             // v3.1.0：优先用用户在设置页手动指定的写入目标（来自 ProcessSync 快照）。
@@ -217,10 +224,15 @@ public class SystemDirectWriter {
                 totalWrote += wrote;
                 ModuleLog.log("SYS-WRITE backend=" + backend + " codes=" + wrote + " rc=" + rc);
             }
-            if (totalWrote == 0) return;
-
-            lastFingerprint = fp;
-            lastWriteAt = now;
+            if (totalWrote == 0) {
+                synchronized (THROTTLE_LOCK) {
+                    if (fp.equals(lastFingerprint)) {
+                        lastFingerprint = "";
+                        lastWriteAt = 0L;
+                    }
+                }
+                return;
+            }
         } catch (Throwable t) {
             ModuleLog.log("SYS-WRITE err: " + Privacy.error(t));
         }
@@ -263,10 +275,11 @@ public class SystemDirectWriter {
             }
             ModuleLog.log("SYS-WRITE backend=" + effBackend + " db=" + db);
             for (String suBin : RootShell.suBins()) {
-                String cmd = suBin + " -M -c \"id; " + NotesBackend.chmodCmdOf(effBackend)
-                        + "LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " " + db
-                        + " < " + sqlFile.getAbsolutePath() + "\"";
-                Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+                String script = "id; " + NotesBackend.wrapChmodOf(effBackend,
+                        "LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " " + db
+                                + " < " + sqlFile.getAbsolutePath());
+                Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c",
+                        "exec \"$0\" -M -c \"$1\"", suBin, script});
                 ProcessOutput.Result r = ProcessOutput.collect(p, SU_TIMEOUT_MS);
                 if (r.timedOut) {
                     Log.w(TAG, "SYS-WRITE su attempt(" + suBin + ") timed out "
@@ -301,9 +314,10 @@ public class SystemDirectWriter {
                 fos.write((".timeout 5000\n" + query).getBytes("UTF-8"));
             }
             for (String suBin : RootShell.suBins()) {
-                String cmd = suBin + " -M -c \"LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " " + db
-                        + " < " + sqlFile.getAbsolutePath() + "\"";
-                Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+                String script = "LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " " + db
+                        + " < " + sqlFile.getAbsolutePath();
+                Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c",
+                        "exec \"$0\" -M -c \"$1\"", suBin, script});
                 ProcessOutput.Result r = ProcessOutput.collect(p, SU_TIMEOUT_MS);
                 if (r.timedOut) {
                     Log.w(TAG, "SYS-WRITE probe timed out " + SU_TIMEOUT_MS + "ms");

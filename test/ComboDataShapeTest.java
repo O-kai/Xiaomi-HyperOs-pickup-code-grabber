@@ -138,5 +138,7 @@ public class ComboDataShapeTest {
         check("D13 便签 text 列仍保留纯文本",
                 noteSql != null && noteSql.contains("<script>alert(''x'')</script>"), "plain text");
         check("D13 htmlEscape 空值安全", "".equals(NotesBackend.htmlEscape(null)), "empty");
+        check("D13 纯横线串被 isValidCode 拒绝", !TodoContent.isValidCode("---"), "reject ---");
+        check("D13 纯数字码仍合法", TodoContent.isValidCode("72778"), "72778");
     }
 }

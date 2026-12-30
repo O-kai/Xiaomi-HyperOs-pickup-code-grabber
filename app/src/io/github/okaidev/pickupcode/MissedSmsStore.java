@@ -139,13 +139,14 @@ public class MissedSmsStore {
     public static String formatReport(List<Sample> samples) {
         StringBuilder sb = new StringBuilder();
         sb.append("=== 【取件码助手】疑似漏抓短信样本上报 ===\n");
+        sb.append("（已掩手机号/链接/取件码/身份证；发送前请再检查姓名、地址等隐私信息）\n");
         sb.append("规则版本: v").append(PickupExtractor.getActiveRulesVersion()).append("\n");
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
 
         for (int i = 0; i < samples.size(); i++) {
             Sample s = samples.get(i);
             sb.append("\n【样本 ").append(i + 1).append("】 时间: ").append(sdf.format(new Date(s.timestamp))).append("\n");
-            sb.append("正文(已脱敏): ").append(sanitize(s.body)).append("\n");
+            sb.append("正文(已脱敏): ").append(DiagSanitizer.sanitize(sanitize(s.body))).append("\n");
         }
         sb.append("\n=========================================");
         return sb.toString();

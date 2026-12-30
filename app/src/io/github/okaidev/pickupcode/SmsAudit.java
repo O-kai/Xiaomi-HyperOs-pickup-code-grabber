@@ -100,13 +100,21 @@ final class SmsAudit {
     }
 
     static Result run(Context ctx) {
+        return run(ctx, false);
+    }
+
+    /**
+     * @param includePreview 是否把未处理短信的正文预览写进对账结果。
+     *        导出诊断默认 false：正文可能含姓名/地址，脱敏规则只能可靠覆盖手机号/证件/取件码。
+     */
+    static Result run(Context ctx, boolean includePreview) {
         Result result = new Result();
         long now = System.currentTimeMillis();
         long cutoff = now - WINDOW_MS;
 
         // 一次 root 调用：探测所有候选库 + 准备/读取 Hook 轨迹文件（创建后 666，供 radio 进程追加）。
-        // 注意：suExecPublic 会把命令包进双引号并替换双引号，因此这里不能用 shell 变量
-        // （会被外层提前展开成空），也不能出现双引号；路径全部展开成字面量。
+        // 注意：suExec 通过位置参数把整段命令交给 su -c（外层不再展开引号/变量），
+        // 但为兼容旧路径仍不使用 shell 变量、路径全部展开成字面量。
         String probeSql = "'select count(*), coalesce(max(date),0) from sms where date >= "
                 + cutoff + " and type = 1'";
         StringBuilder cb = new StringBuilder();
@@ -417,7 +425,7 @@ final class SmsAudit {
 
             boolean wantPreview = (ev == null && (feature || codeCount > 0))
                     || (ev != null && !handled);
-            if (wantPreview && previewBudget > 0) {
+            if (includePreview && wantPreview && previewBudget > 0) {
                 previewBudget--;
                 previews.append("  [").append(sdf.format(new Date(smsTime))).append("] 正文预览: ")
                         .append(DiagEvents.snippet(body, 120)).append("\n");

@@ -162,7 +162,9 @@ public final class TodoContent {
     public static boolean isValidCode(String s) {
         if (s == null) return false;
         String c = s.trim();
-        return c.length() >= 3 && c.length() <= 20 && c.matches("[A-Za-z0-9-]{3,20}");
+        // 至少含一个字母/数字：拒绝 "---" 这类只有横线的串（2026-12-31 审批收紧）。
+        return c.length() >= 3 && c.length() <= 20
+                && c.matches("(?=.*[A-Za-z0-9])[A-Za-z0-9-]{3,20}");
     }
 
     /** 文件里是否已有一条承载同一个取件码的任务行（按码而非整行比对，时间戳会变） */

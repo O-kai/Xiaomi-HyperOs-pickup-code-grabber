@@ -244,4 +244,4 @@ NotesBackend    ←── TodoWriter
 
 ## 组合场景数据形态边界（D3–D13）
 
-`ComboDataShapeTest.java` 覆盖 `COMBO_TEST_DESIGN.md` 第 3 节 D3–D13：无地点占位、超长码/2 位码、SQL 转义、LIKE 子串、正文上限、语义排除、跨年事件时间、500 条去重淘汰、ColorOS 便签 `raw_text` HTML 转义（D13，2026-12-31 审批新增）。已接入 `tools/run_all_tests.sh`（当前 34 项）。
+`ComboDataShapeTest.java` 覆盖 `COMBO_TEST_DESIGN.md` 第 3 节 D3–D13：无地点占位、超长码/2 位码、SQL 转义、LIKE 子串、正文上限、语义排除、跨年事件时间、500 条去重淘汰、ColorOS 便签 `raw_text` HTML 转义（D13，2026-12-31 审批新增）。已接入 `tools/run_all_tests.sh`（当前 36 项，含纯横线码拒绝 2 项）。

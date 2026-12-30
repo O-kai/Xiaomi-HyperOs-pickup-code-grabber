@@ -69,7 +69,6 @@ public class ProcessSync {
     private static final long SYNC_DEBOUNCE_MS = 180L;
 
     public static void pushThrottled(Context ctx) { push(ctx); }
-    public static void markPending(Context ctx) { }
     public static void flushIfReady(Context ctx) { push(ctx); }
 
     /** Serial writes ensure an older snapshot cannot overwrite a newer setting. */

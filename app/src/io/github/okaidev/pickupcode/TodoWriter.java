@@ -35,7 +35,26 @@ public class TodoWriter {
 
     public static String getLastWriteDiag() { return lastWriteDiag; }
 
-    static void setLastWriteDiag(String diag) { lastWriteDiag = diag; }
+    /**
+     * 本次调用线程最近一次写库诊断（2026-12-31 P2-5）。
+     *
+     * <p>全局 {@link #lastWriteDiag} 仍保留给诊断报告/界面展示“最近一次”；
+     * 但并发事件时全局值会被后一条覆盖，`HandleResult.diagnostic` 必须取本线程的值。
+     */
+    private static final ThreadLocal<String> THREAD_DIAG = new ThreadLocal<>();
+
+    static void setLastWriteDiag(String diag) {
+        lastWriteDiag = diag;
+        if (diag == null) THREAD_DIAG.remove();
+        else THREAD_DIAG.set(diag);
+    }
+
+    private static String currentWriteDiag() {
+        String d = THREAD_DIAG.get();
+        return d != null ? d : lastWriteDiag;
+    }
+
+    private static void clearThreadDiag() { THREAD_DIAG.remove(); }
 
     /**
      * v3.0.0：最近一次处理中被去重拦截的指纹（多条以 ; 分隔）
@@ -190,41 +209,57 @@ public class TodoWriter {
         int failedCount = 0;
         String failureDiagnostic = "";
 
-        // v3.1.0：整个去重集合的读-改-写必须在同一个锁内。
-        // 此前只把「改+写」放进锁里，而 `prefs.getStringSet("seen")` 的「读」留在锁外 ——
-        // 两条通道真并发时（T1/T2 都在对方落盘前读到同一份旧集合），
-        // 后写的会把先写的指纹整个抹掉，同一个取件码被判「未见过」而写两条待办。
-        // 这是唯一一道跨进程去重防线（短信通道 / 通知通道 / 兜底通道都会汇合到这里），
-        // 必须读改写全在同一临界区。
+        // v3.1.0：去重集合的读-改-写必须在同一个锁内（跨进程/跨通道唯一防线）。
+        // 2026-12-31 P1-1：锁内只做内存集合操作与 apply，不再执行任何 su/sqlite 写库 IO。
+        // 这样一次 root 授权超时不会把后续短信/通知/已取件的去重判定一起堵死。
+        final int mode;
+        final String customTpl;
+        final String day = time.length() >= 10 ? time.substring(0, 10) : time;
+        final List<String> pending = new ArrayList<>();
         synchronized (DEDUP_LOCK) {
-        Set<String> seen = new LinkedHashSet<>(prefs.getStringSet("seen", new LinkedHashSet<>()));
-        int mode = prefs.getInt("todo_mode", MODE_FULL);
-        String customTpl = prefs.getString("todo_custom", TPL_DEFAULT);
-        // Local-only reminders keep the daily code fingerprint. System todos use
-        // their current target rows as the authority, regardless of the day.
-        String day = time.length() >= 10 ? time.substring(0, 10) : time;
-        for (String code : codes) {
-            String fingerprint = code + "|" + day;
-            if (noTodo && seen.contains(fingerprint)) {
-                if (dedupBuf.length() > 0) dedupBuf.append("; ");
-                dedupBuf.append(fingerprint);
-                dedupCount++;
-                continue;
+            Set<String> seen = new LinkedHashSet<>(prefs.getStringSet("seen", new LinkedHashSet<>()));
+            mode = prefs.getInt("todo_mode", MODE_FULL);
+            customTpl = prefs.getString("todo_custom", TPL_DEFAULT);
+            for (String code : codes) {
+                String fingerprint = code + "|" + day;
+                if (noTodo && seen.contains(fingerprint)) {
+                    if (dedupBuf.length() > 0) dedupBuf.append("; ");
+                    dedupBuf.append(fingerprint);
+                    dedupCount++;
+                    continue;
+                }
+                // 先在短锁内预留指纹，写库失败时在阶段 3 撤销；同一码并发事件进入写库阶段后
+                // 会在 WRITE_LOCK 内重新查目标库（activeTodoExists），不会双写。
+                seen.add(fingerprint);
+                pending.add(code);
             }
-            seen.add(fingerprint);
-            String content = buildContent(mode, customTpl, code, source, place, time);
-            boolean ok;
+            TodoContent.trimSeen(seen, DEDUP_MAX);
+            // 不回写 todo_mode：它是用户在设置页改的偏好，写库期间用户可能刚好改过；
+            // 用读到的旧值回写会把新设置覆盖掉（T10）。默认值由读取方兜底（MODE_FULL）。
+            prefs.edit().putStringSet("seen", seen).apply();
+        }
+
+        // 阶段 2：写库在 DEDUP_LOCK 之外进行；WRITE_LOCK 保留“同一时刻只写一个系统待办”
+        // 的串行保证（原 writeTodoFor 的 synchronized 已移到这里），但不再阻塞去重集合读写。
+        List<String> failedFingerprints = new ArrayList<>();
+        for (String code : pending) {
+            String fingerprint = code + "|" + day;
             if (noTodo) {
                 // 一个系统待办都没勾：本地库已由 Provider 写好（内部记录开着的话），
-                // 这里不再碰系统库。仍走一遍去重集合，
-                // 保证同一条短信重发不会重复提醒。
-                ok = true;
+                // 这里不再碰系统库。仍走一遍去重集合，保证同一条短信重发不会重复提醒。
+                wrote.add(code);
                 Log.i(TAG, "TODO SKIP (no todo target): " + Privacy.code(code));
-            } else {
+                continue;
+            }
+            String content = buildContent(mode, customTpl, code, source, place, time);
+            boolean ok = true;
+            boolean missingTarget = false;
+            clearThreadDiag();
+            synchronized (WRITE_LOCK) {
                 // Check every target before inserting, even on the next day or after
                 // fingerprint eviction. Partial retries must not duplicate successful targets.
-                ok = true;
-                boolean missingTarget = false;
+                // Re-check inside WRITE_LOCK: a concurrent event for the same code may have
+                // written it while this event was waiting.
                 for (String target : todoTargets) {
                     if (activeTodoExists(ctx, java.util.Collections.singletonList(target), code)) {
                         if (mode == MODE_FULL) fillBlankInTarget(ctx, target, code, source, place);
@@ -235,40 +270,42 @@ public class TodoWriter {
                         ok = false;
                     }
                 }
-                if (!missingTarget) {
-                    if (dedupBuf.length() > 0) dedupBuf.append("; ");
-                    dedupBuf.append(fingerprint);
-                    dedupCount++;
-                    continue;
-                }
+            }
+            if (!missingTarget) {
+                if (dedupBuf.length() > 0) dedupBuf.append("; ");
+                dedupBuf.append(fingerprint);
+                dedupCount++;
+                continue;
             }
             if (ok) {
                 wrote.add(code);
                 Log.i(TAG, "TODO OK: " + Privacy.code(code));
             } else {
                 failedCount++;
-                failureDiagnostic = lastWriteDiag;
+                failureDiagnostic = currentWriteDiag();
                 Log.e(TAG, "TODO FAIL: " + Privacy.code(code));
                 // v3.1.0 修复：写入失败必须把指纹撤掉。
                 // 否则一次 su 授权超时 / sqlite3 异常，就会让这个取件码被去重永久挡掉——
                 // 用户再也收不到这条提醒，且界面上看不出任何异常。
-                seen.remove(fingerprint);
-                if (lastWriteDiag == null || lastWriteDiag.isEmpty()) {
-                    lastWriteDiag = "写入失败（原因未记录）";
+                failedFingerprints.add(fingerprint);
+                if (failureDiagnostic == null || failureDiagnostic.isEmpty()) {
+                    setLastWriteDiag("写入失败（原因未记录）");
+                    failureDiagnostic = currentWriteDiag();
                 }
             }
         }
 
-        lastDedupHits = dedupBuf.toString();
+        // 阶段 3：只把失败码的指纹撤销；成功/去重/仅本地模式的预留保留。
+        if (!failedFingerprints.isEmpty()) {
+            synchronized (DEDUP_LOCK) {
+                Set<String> seen = new LinkedHashSet<>(prefs.getStringSet("seen", new LinkedHashSet<>()));
+                seen.removeAll(failedFingerprints);
+                TodoContent.trimSeen(seen, DEDUP_MAX);
+                prefs.edit().putStringSet("seen", seen).apply();
+            }
+        }
 
-        // 持久化去重集合（限制容量）
-        TodoContent.trimSeen(seen, DEDUP_MAX);
-        // 不回写 todo_mode：它是用户在设置页改的偏好，写库期间用户可能刚好改过；
-        // 用读到的旧值回写会把新设置覆盖掉（T10）。默认值由读取方兜底（MODE_FULL）。
-        prefs.edit()
-                .putStringSet("seen", seen)
-                .apply();
-        } // end synchronized
+        lastDedupHits = dedupBuf.toString();
         String status = failedCount > 0
                 ? (wrote.isEmpty() ? "write_failed" : "partial")
                 : (wrote.isEmpty() ? "deduplicated"
@@ -410,8 +447,17 @@ public class TodoWriter {
         }
     }
 
-    /** v3.1.0：去重集合读-改-写的锁（跨通道并发写入的唯一防线） */
+    /** v3.1.0：去重集合读-改-写的锁（跨通道并发写入的唯一防线；只做内存操作，禁止放 IO） */
     private static final Object DEDUP_LOCK = new Object();
+
+    /**
+     * 写系统待办/标记已取的串行锁（2026-12-31 P1-1）。
+     *
+     * <p>与 {@link #DEDUP_LOCK} 分离：写库可能因 su 授权/超时阻塞数十秒，
+     * 不能把去重集合的读改写一起占住；但同一时刻仍只允许一个写库/已取件操作，
+     * 避免并发 sqlite3 写同一目标库和同码双写。
+     */
+    private static final Object WRITE_LOCK = new Object();
 
     /**
      * v3.1.0：su + sqlite3 单次执行的超时上限。
@@ -456,16 +502,16 @@ public class TodoWriter {
      */
     public static String runSqlForPath(Context ctx, String backend, String dbPath, String sql) {
         if (ctx == null || sql == null || sql.isEmpty()) {
-            lastWriteDiag = "SQL 参数为空";
+            setLastWriteDiag("SQL 参数为空");
             return null;
         }
         if (dbPath == null || dbPath.isEmpty()) {
-            lastWriteDiag = "目标库路径为空";
+            setLastWriteDiag("目标库路径为空");
             return null;
         }
         String dbPathError = ObsidianStore.validateShellSafe(dbPath);
         if (dbPathError != null) {
-            lastWriteDiag = "目标库路径非法：" + dbPathError;
+            setLastWriteDiag("目标库路径非法：" + dbPathError);
             Log.w(TAG, "runSqlForPath rejected unsafe db path: " + Privacy.path(dbPath));
             return null;
         }
@@ -497,7 +543,7 @@ public class TodoWriter {
             if (viaShell != null) return viaShell;
             // 记住常驻通道给出的原因：它往往就是真因（比如「no such table」），
             // 不能被下面一次性 su 的失败信息覆盖掉——vivo 那份诊断报告就是这么被误导的。
-            String shellWhy = lastWriteDiag;
+            String shellWhy = currentWriteDiag();
 
             // HyperOS 的 Magisk su 位于 /product/bin/su（应用 PATH 不含该目录）→ 多路径尝试
             String[] suBins = {"su", "/product/bin/su", "/system/bin/su", "/sbin/su", "/su/bin/su"};
@@ -511,12 +557,12 @@ public class TodoWriter {
                             buildSuCmd(ctx, backend, dbPath, sqlFile)});
                 } catch (java.io.IOException e) {
                     trace += "su=" + suBin + " unavailable；";
-                    lastWriteDiag = "全部 su 路径失败 → " + trace;
+                    setLastWriteDiag("全部 su 路径失败 → " + trace);
                     continue;
                 }
                 ProcessOutput.Result result = ProcessOutput.collect(p, SU_TIMEOUT_MS);
                 if (result.timedOut) {
-                    lastWriteDiag = "写入超时（" + (SU_TIMEOUT_MS / 1000) + "秒）：可能是 root 未授权或授权弹窗未处理";
+                    setLastWriteDiag("写入超时（" + (SU_TIMEOUT_MS / 1000) + "秒）：可能是 root 未授权或授权弹窗未处理");
                     Log.e(TAG, "su attempt(" + suBin + ") timed out " + SU_TIMEOUT_MS + "ms");
                     continue;
                 }
@@ -525,23 +571,23 @@ public class TodoWriter {
                 String err = result.err;
                 Log.i(TAG, "sqlite exit=" + code);
                 if (code == 0) {
-                    lastWriteDiag = "OK（su=" + suBin + "）" + (!err.isEmpty()
-                            ? " stderr=" + tail(err, 160) : "");
+                    setLastWriteDiag("OK（su=" + suBin + "）" + (!err.isEmpty()
+                            ? " stderr=" + tail(err, 160) : ""));
                     return out;
                 }
                 trace += "su=" + suBin + " exit=" + code
                         + " err=" + tail(err, 160) + "；";
                 // 未授权的 su 会输出 "not found"/"Permission denied" —— 记录下来便于诊断。
                 // 把常驻通道的原因一并带上：真因常常在那里（表不存在 / 库路径不对）。
-                lastWriteDiag = "写入失败：" + shellWhy + "；一次性 su 也失败 → " + trace;
+                setLastWriteDiag("写入失败：" + shellWhy + "；一次性 su 也失败 → " + trace);
             }
             return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            lastWriteDiag = "SQL 执行已中断";
+            setLastWriteDiag("SQL 执行已中断");
             return null;
         } catch (Throwable t) {
-            lastWriteDiag = "runSqlForOutput 异常: " + Privacy.error(t);
+            setLastWriteDiag("runSqlForOutput 异常: " + Privacy.error(t));
             Log.e(TAG, "runSqlForOutput err: " + Privacy.error(t));
             return null;
         } finally {
@@ -602,20 +648,6 @@ public class TodoWriter {
     }
 
     /**
-     * 直写待办库：内容转义后写入模块私有 SQL 文件，su -M sqlite3 执行。
-     * v2.7.0：目标库与置顶算法由 NotesBackend 决定
-     * （小米 todo 堆栈置顶 / ColorOS Tasks 直插 / ColorOS rich_notes top_time 置顶）
-     */
-    private static synchronized boolean writeTodo(Context ctx, String content, String title) {
-        String backend = NotesBackend.detect(ctx);
-        if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {
-            return HonorWriter.write(ctx, backend, content, title);
-        }
-        String sql = ".timeout 5000\n" + NotesBackend.insertSql(ctx, content, title);
-        return runSql(ctx, sql) == 0;
-    }
-
-    /**
      * 在所有勾选的待办目标里把某条标记为已取（v4.0.3）。
      *
      * <p>多选之后不能只改一个库：用户勾了两个（ColorOS 日历 + 便签），
@@ -624,7 +656,8 @@ public class TodoWriter {
      * @return 成功写入的目标数；0 表示没有待办目标或全部失败
      */
     public static int markDoneAll(Context ctx, String code) {
-        synchronized (DEDUP_LOCK) {
+        // 2026-12-31 P1-1：与写库共用 WRITE_LOCK（不再占用 DEDUP_LOCK）。
+        synchronized (WRITE_LOCK) {
         java.util.List<String> targets = NotesBackend.todoTargets(ctx);
         int ok = 0;
         for (String t : targets) {
@@ -673,13 +706,14 @@ public class TodoWriter {
      * 其余后端完全忽略 —— 所以没有「不带 place」的重载，
      * 免得新后端被从一条没有地点的路径调进来、分组静默失效。</p>
      */
-    private static synchronized boolean writeTodoFor(Context ctx, String backend,
-                                                     String code, String content, String title, String place) {
+    private static boolean writeTodoFor(Context ctx, String backend,
+                                         String code, String content, String title, String place) {
+        // 调用方必须持有 WRITE_LOCK（2026-12-31 P1-1：锁从方法级 synchronized 移到 WRITE_LOCK）。
         // v4.1.0：荣耀侧先走 CalendarProvider、失败再按表结构直写，逻辑在 HonorWriter 里
         if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) {
             boolean ok = HonorWriter.write(ctx, backend, code, content, title);
-            if (ok) lastWriteDiag = "OK（荣耀）" + HonorWriter.getLastDiag();
-            else lastWriteDiag = "荣耀写入失败：" + HonorWriter.getLastDiag();
+            if (ok) setLastWriteDiag("OK（荣耀）" + HonorWriter.getLastDiag());
+            else setLastWriteDiag("荣耀写入失败：" + HonorWriter.getLastDiag());
             return ok;
         }
         if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return writeObsidian(ctx, content, place);
@@ -690,7 +724,7 @@ public class TodoWriter {
         if (output == null) return false;
         long rowId = TodoMatch.insertedRow(output);
         if (rowId <= 0) {
-            lastWriteDiag = "待办写入缺少目标行 ID";
+            setLastWriteDiag("待办写入缺少目标行 ID");
             return false;
         }
         TodoLinks.remember(ctx, backend, code, NotesBackend.dbPathOf(backend),
@@ -709,13 +743,13 @@ public class TodoWriter {
      */
     private static boolean writeObsidian(Context ctx, String content, String place) {
         if (!ObsidianBackend.isConfigured(ctx)) {
-            lastWriteDiag = "未配置 Obsidian 库路径";
+            setLastWriteDiag("未配置 Obsidian 库路径");
             Log.e(TAG, "obsidian not configured");
             return false;
         }
         String target = ObsidianBackend.targetPath(ctx);
         if (target == null) {
-            lastWriteDiag = "Obsidian 目标路径校验未通过";
+            setLastWriteDiag("Obsidian 目标路径校验未通过");
             return false;
         }
         // 配置读取统一走 ObsidianBackend 的三个 getter，默认值与设置页保持一致
@@ -727,8 +761,8 @@ public class TodoWriter {
         synchronized (ObsidianStore.writeLockFor(target)) {
             String existing = ObsidianStore.readText(target);
             if (ObsidianBackend.mustRefuseWrite(existing, ObsidianStore.fileExists(target))) {
-                lastWriteDiag = "Obsidian 文件存在但读取失败，为防数据丢失已跳过（文件="
-                        + Privacy.path(target) + "）";
+                setLastWriteDiag("Obsidian 文件存在但读取失败，为防数据丢失已跳过（文件="
+                        + Privacy.path(target) + "）");
                 Log.e(TAG, "TODO SKIP(obsidian): 读取失败，拒绝写入文件=" + Privacy.path(target));
                 Notifier.notifyWriteFailed(ctx, "Obsidian 笔记读取失败（已防误删，未写入）");
                 return false;
@@ -747,7 +781,7 @@ public class TodoWriter {
                 }
             }
             if (existing != null && containsSameCode(existing, content)) {
-                lastWriteDiag = "OK（Obsidian → 文件里已有该取件码，跳过）";
+                setLastWriteDiag("OK（Obsidian → 文件里已有该取件码，跳过）");
                 return true;
             }
             String locker = ObsidianBackend.extractLockerLabel(place);
@@ -756,23 +790,23 @@ public class TodoWriter {
                         ? line.substring(ObsidianBackend.TODO.length()) : line;
                 ObsidianBackend.GroupResult g = ObsidianBackend.groupTask(existing, locker, subtaskBody);
                 if (g.alreadyExisted) {
-                    lastWriteDiag = "OK（Obsidian → " + locker + " 下已有该取件码）";
+                    setLastWriteDiag("OK（Obsidian → " + locker + " 下已有该取件码）");
                     return true;
                 }
                 if (g.inserted) {
                     boolean needHead = existing == null || existing.trim().isEmpty();
                     String body = needHead ? ObsidianBackend.fileHeader() + g.text : g.text;
                     ObsidianStore.Result w = ObsidianStore.writeText(target, body);
-                    lastWriteDiag = w.ok ? "OK（Obsidian → " + locker + "）"
-                            : "Obsidian 分组写入失败：" + w.detail;
+                    setLastWriteDiag(w.ok ? "OK（Obsidian → " + locker + "）"
+                            : "Obsidian 分组写入失败：" + w.detail);
                     return w.ok;
                 }
             }
             boolean needHead = existing == null || existing.trim().isEmpty();
             ObsidianStore.Result r = ObsidianStore.appendText(ctx, target, line + "\n",
                     needHead ? ObsidianBackend.fileHeader() : "");
-            lastWriteDiag = r.ok ? "OK（Obsidian → " + r.detail + "）"
-                    : "Obsidian 写入失败：" + r.detail;
+            setLastWriteDiag(r.ok ? "OK（Obsidian → " + r.detail + "）"
+                    : "Obsidian 写入失败：" + r.detail);
             return r.ok;
         }
     }
@@ -781,23 +815,23 @@ public class TodoWriter {
     private static boolean markDoneObsidian(Context ctx, String code) {
         String target = ObsidianBackend.targetPath(ctx);
         if (target == null) {
-            lastWriteDiag = "Obsidian 目标路径不可用，无法标记已取件";
+            setLastWriteDiag("Obsidian 目标路径不可用，无法标记已取件");
             return false;
         }
         synchronized (ObsidianStore.writeLockFor(target)) {
             String text = ObsidianStore.readText(target);
             if (text == null) {
-                lastWriteDiag = "读取 Obsidian 文件失败：" + Privacy.path(target);
+                setLastWriteDiag("读取 Obsidian 文件失败：" + Privacy.path(target));
                 return false;
             }
             ObsidianBackend.ChangeResult cr = ObsidianBackend.markDoneInText(text, code);
             if (!cr.changed) {
-                lastWriteDiag = "OK（Obsidian：文件里没有该码的未完成任务行）";
+                setLastWriteDiag("OK（Obsidian：文件里没有该码的未完成任务行）");
                 return true;
             }
             ObsidianStore.Result w = ObsidianStore.writeText(target, cr.text);
-            lastWriteDiag = w.ok ? "OK（Obsidian：- [ ] → - [x]）"
-                    : "Obsidian 已取件写入失败：" + w.detail;
+            setLastWriteDiag(w.ok ? "OK（Obsidian：- [ ] → - [x]）"
+                    : "Obsidian 已取件写入失败：" + w.detail);
             return w.ok;
         }
     }
@@ -814,14 +848,14 @@ public class TodoWriter {
             String script = buildSuCmd(ctx, backend, dbPath, sqlFile) + " 2>&1";
             RootShell.Result r = RootShell.execResult(script, SU_TIMEOUT_MS);
             if (r == null) {
-                lastWriteDiag = "常驻 root 通道不可用";
+                setLastWriteDiag("常驻 root 通道不可用");
                 Log.w(TAG, "root shell unavailable, fallback to one-shot su");
                 return null;
             }
             Log.i(TAG, "root shell exec: exit=" + r.code
                     + " out=" + r.output.trim());
             if (r.ok()) {
-                lastWriteDiag = "OK（常驻 root 通道）";
+                setLastWriteDiag("OK（常驻 root 通道）");
                 // 已经付过一次 root 的代价了：顺手把跨进程配置快照同步出去。
                 // ProcessSync.flushIfReady 只是调度到后台单线程（180ms 去抖），不会阻塞锁。
                 // 旧版本残留清理（Repair.autoCleanupLegacyOnce）需要再跑 RootShell.exec，
@@ -830,8 +864,8 @@ public class TodoWriter {
                 try { ProcessSync.flushIfReady(ctx); } catch (Throwable ignored) { }
                 return r.output;
             }
-            lastWriteDiag = "常驻通道执行失败 exit=" + r.code
-                    + " err=" + tail(r.output, 160);
+            setLastWriteDiag("常驻通道执行失败 exit=" + r.code
+                    + " err=" + tail(r.output, 160));
             return null;    // 失败也回退：一次性 su 可能走别的路径成功
         } catch (Throwable t) {
             Log.w(TAG, "root shell exec error: " + t);
@@ -846,10 +880,11 @@ public class TodoWriter {
             return "false";
         }
         // 自愈式：每次写入前确保目录/文件可访问（App su 子进程缺 DAC 特权，需要放开；仅小米后端需要）
-        // LD_LIBRARY_PATH 必须写在命令串内（su 会保留命令行内的环境变量赋值）
-        return NotesBackend.chmodCmdOf(backend)
-                + "LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " "
+        // LD_LIBRARY_PATH 必须写在命令串内（su 会保留命令行内的环境变量赋值）。
+        // 2026-12-31 P2-2：chmod 666 只在子 shell 内临时生效，写完恢复 660（见 NotesBackend.wrapChmodOf）。
+        String body = "LD_LIBRARY_PATH=" + LIBS + " " + SQLITE + " "
                 + dbPath + " < " + sqlFile.getAbsolutePath();
+        return NotesBackend.wrapChmodOf(backend, body);
     }
 
 

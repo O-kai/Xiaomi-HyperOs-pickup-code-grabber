@@ -475,6 +475,32 @@ public class NotesBackend {
         return "";
     }
 
+    /**
+     * 写库后把小米笔记 DB 从临时 666 恢复为 660（2026-12-31 审批 P2-2）。
+     *
+     * <p>666 只在 su 子进程缺少 DAC 特权时才需要；长期保持 world-writable 会让同机
+     * 任意 App 都能改用户待办库。现在在同一个子 shell 里写前放开、写后恢复：
+     * 目标 App 仍以属主身份读写，su 超时/异常时子 shell 被强杀可能残留 666，
+     * 下次成功写入会再次恢复。目录保持 711/771（其他 App 只有 x 无 w，无法创建/列目录）。
+     */
+    public static String restoreChmodCmdOf(String b) {
+        if (BACKEND_XIAOMI.equals(b)) {
+            return "chmod 660 /data/user/0/" + PKG_XIAOMI + "/databases/todo.db 2>/dev/null; ";
+        }
+        return "";
+    }
+
+    /**
+     * 把 chmod 前缀与写库命令包成子 shell：写前放开、写后恢复权限，并原样返回 sqlite 退出码。
+     * 调用方（RootShell / su -c）拿到的 $? 仍是写库命令的结果。
+     */
+    public static String wrapChmodOf(String b, String body) {
+        String chmod = chmodCmdOf(b);
+        if (chmod == null || chmod.isEmpty()) return body;
+        return "( " + chmod + body + "; __pc_rc=$?; " + restoreChmodCmdOf(b)
+                + "exit $__pc_rc )";
+    }
+
     /** 新增一条置顶待办/笔记。title 仅 coloros_note 用（列表标题），其余后端忽略 */
     public static String insertSql(Context ctx, String content, String title) {
         return insertSqlOf(detect(ctx), content, title);

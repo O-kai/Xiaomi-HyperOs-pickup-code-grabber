@@ -86,10 +86,12 @@
 ## 2026-12-31 独立审批复核（补充）
 
 - 新增独立报告 `docs/AUDIT-2026-12-31.md`：基线 `3413046` 全量重读 + 回归 + 生产签名构建 + K90 覆盖安装。
-- 门禁更新：离线回归 24 项全绿（`ComboDataShapeTest` 扩至 D3–D13 / 34 项、`DataTest` 97 项）；Gradle 单测 **93 / 0**；
-  `lintRelease` **0 Error / 328 Warning**；生产签名 APK（4.5.0.dev / 451，SHA-256 `e8a5df86…`）构建成功。
-- 本轮已修 20 项（配置快照黑名单缺省、`SystemDirectWriter` 超时/临时文件、便签 HTML 转义、分条通知撤销、
-  异步弹窗生命周期、导入校验与大小上限、`todo_mode` 回写、`markDone` 纯数字码、`ProcessSync` 去反射、旧目录文案、Locale、
-  `RootShell` 预算/队列、`HookConfig` 快照就绪、桌面探针权限、链路测试回执等）。
-- 仍待处理：**P1-1 `DEDUP_LOCK` 持锁执行写库/root IO**（正式 4.5.0 前建议专项重构）；P2 隐私脱敏边界、
-  小米笔记 `chmod 666` 评估、诊断 `suExec` 引号处理、`NotiRelay` 队列、`RootShell` 队列/建 shell 预算等，详见报告 §4。
+- 门禁更新：离线回归 24 项全绿（`ComboDataShapeTest` 扩至 D3–D13 / 36 项、`DataTest` 97 项）；Gradle 单测 **95 / 0**；
+  `lintRelease` **0 Error / 328 Warning**；生产签名 APK（4.5.0.dev / 451，SHA-256 `64dd8771…`）构建成功。
+- 两轮共修 29 项（A1–A29）：配置快照黑名单缺省、`SystemDirectWriter` 超时/临时文件、便签 HTML 转义、分条通知撤销、
+  异步弹窗生命周期、导入校验/大小上限/事务、`todo_mode` 回写、`markDone` 纯数字码、`ProcessSync` 去反射、旧目录文案、Locale、
+  `RootShell` 预算/队列、`HookConfig` 快照就绪、桌面探针权限、链路测试回执；以及 `DEDUP_LOCK`/`WRITE_LOCK` 拆分、
+  写库诊断 ThreadLocal、诊断 su 位置参数与 shell 转义、小米笔记 chmod 写后恢复 660、诊断导出默认不含正文预览、
+  `NotiRelay` 队列、兜底节流原子化、死代码清理、`isValidCode` 收紧、截图降采样。
+- 仍待处理：**P1-2 `TodoProvider.onSms` 同步执行 Room + su + 通知**（异步化架构专项）；P3 项（Hook 轨迹 666、Notifier 渠道重复创建、
+  `UserRules.lastHitRule` 进程级、拆分等），详见报告 §4。P1-1 与 P2 已处理。

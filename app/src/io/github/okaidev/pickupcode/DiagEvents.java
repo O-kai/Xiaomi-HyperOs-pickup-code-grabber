@@ -216,8 +216,12 @@ final class DiagEvents {
         return stageLabel(stage);
     }
 
-    /** 诊断报告用：最近事件（取最近 max 条，按时间正序展示）。 */
+    /** 诊断报告用：最近事件（取最近 max 条，按时间正序展示）。默认不输出正文预览（隐私）。 */
     static String formatRecent(Context ctx, int max) {
+        return formatRecent(ctx, max, false);
+    }
+
+    static String formatRecent(Context ctx, int max, boolean includePreview) {
         List<JSONObject> all = load(ctx);
         if (all.isEmpty()) return "（暂无持久化事件记录）";
         int start = Math.max(0, all.size() - Math.max(1, max));
@@ -247,7 +251,7 @@ final class DiagEvents {
             if (!localErr.isEmpty()) sb.append("    本地库异常: ").append(localErr).append('\n');
             String diag = opt(o, "writeDiag", "");
             if (!diag.isEmpty()) sb.append("    写库诊断: ").append(diag).append('\n');
-            String preview = opt(o, "preview", "");
+            String preview = includePreview ? opt(o, "preview", "") : "";
             if (!preview.isEmpty()) sb.append("    正文预览: ").append(preview).append('\n');
         }
         return sb.toString().trim();
