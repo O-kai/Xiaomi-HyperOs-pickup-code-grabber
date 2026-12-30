@@ -48,8 +48,8 @@ public class LauncherActivity extends Activity {
     /** v4.2.1：用户点掉「建议重启」叉叉的版本码（分级提醒用） */
     private static final String KEY_REBOOT_DISMISSED = "reboot_notice_dismissed";
     private static final String KEY_SYS_DIRECT = "sys_direct_write";
-    private static final String REPO_URL = "https://github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber";
-    private static final String ISSUES_URL = REPO_URL + "/issues";
+    private static final String REPO_URL = AppLinks.REPO_URL;
+    private static final String ISSUES_URL = AppLinks.ISSUES_URL;
     /**
      * 开发者的酷安个人主页。
      *
@@ -57,8 +57,8 @@ public class LauncherActivity extends Activity {
      * 帖子会沉，链接也会随版本失效，新用户点进去可能看到几年前的动态。
      * 个人主页长期有效，也不会因为换版本而失效。
      */
-    private static final String COOLAPK_URL = "https://coolapk.com/u/1222904";
-    private static final String CHANGELOG_URL = REPO_URL + "/blob/main/CHANGELOG.md";
+    private static final String COOLAPK_URL = AppLinks.COOLAPK_URL;
+    private static final String CHANGELOG_URL = AppLinks.CHANGELOG_URL;
     /** 黑名单默认关键词（恢复默认时回填用；唯一来源在 TodoWriter） */
     private static final String BLACKLIST_DEFAULT = TodoWriter.DEFAULT_BLACKLIST;
     /** 来源识别覆盖的快递公司数（菜鸟 / 丰巢 / 京东 / 顺丰 / 中通 / 圆通 / 韵达 / 申通 / 邮政） */
@@ -2525,19 +2525,7 @@ public class LauncherActivity extends Activity {
 
     /** v4.3：使用说明弹窗（原先是页面底部一大段裸露文字） */
     private void showUsageDialog() {
-        String text =
-                "1. 在 LSPosed 里启用本模块，作用域必勾「系统框架」\n"
-                        + "   （置顶、带推荐标记那一项；旧版叫「Android 系统」）\n"
-                        + "   再加：电话、短信、电话和短信存储\n"
-                        + "   「笔记」和「Android 系统」可勾可不勾（后者与「系统框架」重复）\n\n"
-                        + "2. 收到取件短信后自动保存：系统待办里一码一条、新码置顶，\n"
-                        + "   App 内「待取件」同步出现，桌面小组件跟着刷新\n\n"
-                        + "3. 通知可点击复制取件码；通知上「已取件」可一键勾选\n\n"
-                        + "4. 需要 root（Magisk / KernelSU）授权一次；\n"
-                        + "   sqlite3 缺失时首页会出现「一键部署」按钮\n\n"
-                        + "5. 首次使用可点首页的「一键链路测试」验证整条链路\n\n"
-                        + "6. 交流反馈：QQ 群 901543676（进群备注「取件码助手」）\n"
-                        + "   或公众号「欧锴的宝藏屋」（微信搜索）";
+        String text = AppTexts.USAGE;
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         TextView tv = UiKit.text(this, text, 13f, UiKit.INK2);
@@ -3179,16 +3167,7 @@ public class LauncherActivity extends Activity {
 
     private void showAgreementDialog() {
         UiKit.dialog(this, P, R.drawable.ic_file, "用户协议与隐私说明",
-                "· 本项目以 MIT License 开源，仅供学习交流；使用即表示你自行承担相应风险。\n\n"
-                        + "· 隐私：模块不申请短信权限，不收集、不上传任何个人信息；短信内容仅在本机处理，"
-                        + "写入的是你自己的待办。来源原文默认仅保存在本机的「完整信息」中，供查看与复制；"
-                        + "诊断只保留阶段、长度与脱敏摘要。\n\n"
-                        + "· 联网（默认关闭）：不联网更安全，所有功能都能用。仅在「允许联网检查」开启时，"
-                        + "才会访问 GitHub Releases 与规则集热更新；可随时关闭。\n\n"
-                        + "· 下载隔离：新版本下载走夸克网盘（浏览器/网盘内完成），不经过本模块，"
-                        + "把联网场景隔在模块外，保持模块最小联网面。\n\n"
-                        + "· 风险提示：需要 root 与 LSPosed 环境；「冻结免疫直写」会给系统进程授权 root，"
-                        + "请自行评估后再开启。", null,
+                AppTexts.AGREEMENT, null,
                 UiKit.primary("我知道了", null),
                 UiKit.ghost("完整协议", () -> openUrl(REPO_URL + "/blob/main/LICENSE")));
     }
@@ -3253,39 +3232,12 @@ public class LauncherActivity extends Activity {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
 
-        addCredit(list, 1, "VWV2005", "ColorOS 适配",
-                "最早实现 ColorOS 上的捕获与写入，奠定跨 ROM 支持基础");
-        addCredit(list, 2, "Artifical0", "ColorOS Hook 修正",
-                "修正 ColorOS 上失效的 Hook 类名，使短信在 ColorOS 16 可正常捕获");
-        addCredit(list, 3, "Seven2023Six", "界面布局重构",
-                "四 Tab 结构、UiKit 设计系统、矢量图标体系");
-        addCredit(list, 4, "ByteJuno", "ColorOS 适配与体检修正",
-                "通知通道参数校验、冻结后 Provider 唤醒放行、短信 Hook 类名；"
-                        + "4.0.4 起：唤醒体检改读 DEX 类定义、设置开关的触摸与无障碍交互");
-        addCredit(list, 5, "GXR-SX", "荣耀 MagicOS 适配",
-                "日历待办走 CalendarProvider 写入（给日历权限即可，无需 root）、"
-                        + "表结构运行时自适应、短信包名 com.hihonor.mms");
-        addCredit(list, 6, "wangzhen9331", "桌面小组件方案参考",
-                "小组件的行数自适应与「立即刷 + 补刷」时序参考其改版；"
-                        + "实现与数据口径仍为本项目自有");
-        addCredit(list, 7, "QQ群社区用户", "ColorOS 小组件引导",
-                "ColorOS 16 上系统不出确认框，实测出「卡片 → 全部卡片 → 插件」"
-                        + "这条二级入口并提供初版补丁");
-        addCredit(list, 8, "709***560", "魅族 Flyme 适配",
-                "确认 Flyme 沿用 AOSP 类名、短信与通知无需新增 Hook；"
-                        + "待办后端按「没有样本就不猜」处理，只写内部记录");
-        addCredit(list, 9, "zxcdeyouxiang", "nubia 系统 / Obsidian 适配",
-                "PR #24 / #25：新增努比亚记事本与 Obsidian 写入后端，"
-                        + "并修复 Shell、XML 属主与分组判重问题");
-        addCredit(list, 10, "279***865", "vivo / iQOO 系统适配",
-                "多次用 vivo 真机远程协助调试，打通系统待办适配的关键问题");
-        addCredit(list, 11, "W1lsp0", "API 102 / App 内抓取 / 超级岛与背屏",
-                "PR #21：迁移 libxposed API 102，新增菜鸟/拼多多 App 内包裹提取、"
-                        + "小米超级岛与背屏提醒，并重设计主应用与小组件界面");
+        for (int k = 0; k < AppTexts.CREDITS.length; k++) {
+            String[] c = AppTexts.CREDITS[k];
+            addCredit(list, k + 1, c[0], c[1], c[2]);
+        }
 
-        TextView tail = UiKit.text(this,
-                "LSPosed 模块仓库已上架，酷安同步更新\n遇到问题欢迎到 QQ 群、公众号或酷安主页找作者",
-                12f, UiKit.INK3);
+        TextView tail = UiKit.text(this, AppTexts.ABOUT_TAIL, 12f, UiKit.INK3);
         tail.setLineSpacing(dp(3), 1.05f);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -4386,13 +4338,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void copyQqGroup() {
-        try {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("qq_group", "901543676"));
-            Toast.makeText(this, "群号已复制：901543676\n进群请备注「取件码助手」", Toast.LENGTH_LONG).show();
-        } catch (Throwable t) {
-            Toast.makeText(this, "复制失败，群号：901543676", Toast.LENGTH_SHORT).show();
-        }
+        AppLinks.copyQqGroup(this);
     }
 
     /**
@@ -4402,16 +4348,7 @@ public class LauncherActivity extends Activity {
      * 这里再留一个入口就等于「删了又没删」。现在留 QQ 群、公众号和酷安三个。
      */
     private void showFeedbackChannels() {
-        UiKit.chooser(this, P, R.drawable.ic_chat, "联系作者",
-                new CharSequence[]{
-                        "QQ 群：901543676（复制群号）",
-                        "公众号：欧锴的宝藏屋（复制名称）",
-                        "酷安（开发者主页）"
-                }, -1, which -> {
-                    if (which == 0) copyQqGroup();
-                    else if (which == 1) copyWechatOfficial();
-                    else openUrl(COOLAPK_URL);
-                });
+        AppLinks.showFeedbackChannels(this, P);
     }
 
     private void exportDiag() {
@@ -4533,50 +4470,20 @@ public class LauncherActivity extends Activity {
                 UiKit.ghost("关闭", null));
     }
 
-    /** 夸克网盘分享页（国内用户的更新下载渠道；由作者提供链接，填入此处即可） */
-    private static final String QUARK_URL = "https://pan.quark.cn/s/0f6549448079";
-
     private void openQuarkDownload() {
-        String url = QUARK_URL == null ? "" : QUARK_URL.trim();
-        if (url.isEmpty()) {
-            Toast.makeText(this, "夸克网盘链接暂未配置", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        openUrl(url);
+        AppLinks.openQuarkDownload(this);
     }
 
     private void copyQuarkLink() {
-        String url = QUARK_URL == null ? "" : QUARK_URL.trim();
-        if (url.isEmpty()) {
-            Toast.makeText(this, "夸克网盘链接暂未配置", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("quark_share", url));
-            Toast.makeText(this, "链接已复制：" + url, Toast.LENGTH_LONG).show();
-        } catch (Throwable t) {
-            Toast.makeText(this, "复制失败：" + url, Toast.LENGTH_LONG).show();
-        }
+        AppLinks.copyQuarkLink(this);
     }
 
     private void copyWechatOfficial() {
-        final String name = "欧锴的宝藏屋";
-        try {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("wechat_official", name));
-            Toast.makeText(this, "已复制公众号：" + name + "\n微信搜索即可关注", Toast.LENGTH_LONG).show();
-        } catch (Throwable t) {
-            Toast.makeText(this, "复制失败，公众号：" + name, Toast.LENGTH_SHORT).show();
-        }
+        AppLinks.copyWechatOfficial(this);
     }
 
     private void openUrl(String url) {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Throwable t) {
-            Toast.makeText(this, "未找到可用的浏览器", Toast.LENGTH_SHORT).show();
-        }
+        AppLinks.openUrl(this, url);
     }
 
     // ================================================================

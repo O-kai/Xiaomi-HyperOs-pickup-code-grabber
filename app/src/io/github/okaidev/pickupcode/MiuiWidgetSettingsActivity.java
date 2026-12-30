@@ -392,31 +392,17 @@ public class MiuiWidgetSettingsActivity extends Activity {
         }
     }
 
-    /** 色阶块本身的底色：就是该档不透明度叠在主题底色上的样子 */
+    /** 色阶块本身的底色（实现见 WidgetThemeMath，桌面与负一屏共用） */
     private int alphaChipColor(int pct) {
-        int a = Math.round(Math.max(0, Math.min(100, pct)) / 100f * 255f);
-        return (a << 24) | (MiuiPickupWidgetProvider.isLightTheme(this) ? 0xFFFFFF : 0x1B1B1B);
+        return WidgetThemeMath.alphaChipColor(MiuiPickupWidgetProvider.isLightTheme(this), pct);
     }
 
     private int paletteIndex() {
-        String p = currentPaletteKey();
-        if ("rainbow".equals(p)) return 1;
-        if ("sunset".equals(p)) return 2;
-        if ("aurora".equals(p)) return 3;
-        if ("sakura".equals(p)) return 4;
-        if ("custom".equals(p)) return 5;
-        return 0;
+        return WidgetThemeMath.paletteIndex(currentPaletteKey());
     }
 
     private String paletteKey(int idx) {
-        switch (idx) {
-            case 1: return "rainbow";
-            case 2: return "sunset";
-            case 3: return "aurora";
-            case 4: return "sakura";
-            case 5: return "custom";
-            default: return "single";
-        }
+        return WidgetThemeMath.paletteKey(idx);
     }
 
     /** 当前生效的配色名（挑色时用临时值，让预览/文案先跟着走） */
@@ -436,15 +422,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 「单色」只说明「只有一种颜色」，不说明是哪一种，用户看不出自己选了什么。
      */
     private String paletteLabel() {
-        String key = currentPaletteKey();
-        if ("rainbow".equals(key)) return "雨后彩虹";
-        if ("sunset".equals(key)) return "夏日夕阳";
-        if ("aurora".equals(key)) return "极光夜空";
-        if ("sakura".equals(key)) return "樱花初雪";
-        if ("custom".equals(key)) {
-            return String.format("#%06X", currentCustomColor() & 0xFFFFFF);
-        }
-        return "单色";
+        return WidgetThemeMath.paletteLabel(currentPaletteKey(), currentCustomColor());
     }
 
     /** 文案前面加一个该配色的色点 */
@@ -487,49 +465,14 @@ public class MiuiWidgetSettingsActivity extends Activity {
         }
     }
 
-    /** 某档透明度色块叠在底衬上的实际颜色 */
+    /** 某档透明度色块叠在底衬上的实际颜色（实现见 WidgetThemeMath） */
     private int alphaChipBg(int pct) {
-        boolean light = MiuiPickupWidgetProvider.isLightTheme(this);
-        int base = light ? 0xFFFFFF : 0x1B1B1B;
-        int trough = light ? 0xFF3A3A3E : 0xFFE8E8EC;
-        float a = Math.max(0, Math.min(100, pct)) / 100f;
-        int r = Math.round(((base >> 16) & 0xFF) * a + ((trough >> 16) & 0xFF) * (1 - a));
-        int g = Math.round(((base >> 8) & 0xFF) * a + ((trough >> 8) & 0xFF) * (1 - a));
-        int bl = Math.round((base & 0xFF) * a + (trough & 0xFF) * (1 - a));
-        return 0xFF000000 | (r << 16) | (g << 8) | bl;
+        return WidgetThemeMath.alphaChipBg(MiuiPickupWidgetProvider.isLightTheme(this), pct);
     }
 
-    /**
-     * 让文字色在给定底色上看得清：色相不变，只调明度。
-     *
-     * <p>不直接写死黑/白 —— 那样「文字跟着配色走」就断了；
-     * 也不原样用 —— 浅色板（樱花、白色单色）压在浅底上会看不见。
-     */
+    /** 让文字色在给定底色上看得清（实现见 WidgetThemeMath） */
     private static int readableOn(int fg, int bg) {
-        float[] hsv = new float[3];
-        android.graphics.Color.colorToHSV(fg | 0xFF000000, hsv);
-        int out = fg | 0xFF000000;
-        boolean darker = relLum(bg) > 0.45f;
-        for (int i = 0; i < 18 && contrast(out, bg) < 2.6f; i++) {
-            hsv[2] = Math.max(0.05f, Math.min(1f, hsv[2] + (darker ? -0.06f : 0.06f)));
-            out = android.graphics.Color.HSVToColor(hsv);
-        }
-        return out;
-    }
-
-    private static float relLum(int c) {
-        float[] f = new float[3];
-        for (int i = 0; i < 3; i++) {
-            float v = ((c >> (16 - i * 8)) & 0xFF) / 255f;
-            f[i] = v <= 0.03928f ? v / 12.92f : (float) Math.pow((v + 0.055f) / 1.055f, 2.4f);
-        }
-        return 0.2126f * f[0] + 0.7152f * f[1] + 0.0722f * f[2];
-    }
-
-    private static float contrast(int a, int b) {
-        float la = relLum(a) + 0.05f;
-        float lb = relLum(b) + 0.05f;
-        return Math.max(la, lb) / Math.min(la, lb);
+        return WidgetThemeMath.readableOn(fg, bg);
     }
 
     private int themeIndex() {
