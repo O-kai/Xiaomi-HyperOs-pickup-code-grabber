@@ -619,111 +619,18 @@ public final class UiKit {
 
     public interface OnToggle { void onChanged(boolean checked); }
 
-    public static class Switch extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF track = new RectF();
-        private final Palette palette;
-        private boolean checked;
-        private float anim;              // 0=关 1=开（用于旋钮动画）
+    public static class Switch extends UiSwitch {
         private OnToggle listener;
-        private ValueAnimator va;
 
         public Switch(Context ctx, Palette p, boolean checked) {
-            super(ctx);
-            this.palette = p;
-            this.checked = checked;
-            this.anim = checked ? 1f : 0f;
-            setClickable(true);
-            setFocusable(true);
-            // 旋钮阴影需要软件层；必须在构造期设置——onDraw 里调用会触发反复重绘
-            setLayerType(LAYER_TYPE_SOFTWARE, null);
-        }
-
-        public boolean isChecked() { return checked; }
-
-        public void setChecked(boolean v) { setChecked(v, true); }
-
-        public void setChecked(boolean v, boolean notify) {
-            if (checked == v) { invalidate(); return; }
-            checked = v;
-            if (va != null) va.cancel();
-            va = ValueAnimator.ofFloat(anim, v ? 1f : 0f);
-            va.setDuration(160);
-            va.addUpdateListener(a -> { anim = (float) a.getAnimatedValue(); invalidate(); });
-            va.start();
-            sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
-            if (notify && listener != null) listener.onChanged(v);
+            super(ctx, p, checked);
         }
 
         public void setOnToggle(OnToggle l) { listener = l; }
 
         @Override
-        protected void onMeasure(int w, int h) {
-            setMeasuredDimension(
-                    resolveSizeAndState(Math.max(getSuggestedMinimumWidth(), UiKit.dp(getContext(), 52)), w, 0),
-                    resolveSizeAndState(Math.max(getSuggestedMinimumHeight(), UiKit.dp(getContext(), 31)), h, 0));
-        }
-
-        @Override
-        protected void onDraw(Canvas cv) {
-            float w = getWidth(), h = getHeight();
-            track.set(0, 0, w, h);
-            boolean dark = UiKit.isDark(getContext());
-            paint.setColor(checked ? palette.accent : (dark ? palette.track : 0xFFE5DDD3));
-            cv.drawRoundRect(track, h / 2, h / 2, paint);
-            float r = h / 2 - UiKit.dp(getContext(), 2);
-            float cx = UiKit.dp(getContext(), 2) + r + anim * (w - 2 * UiKit.dp(getContext(), 2) - 2 * r);
-            paint.setColor(dark ? 0xFFF2F3F5 : 0xFFFFFFFF);
-            paint.setShadowLayer(UiKit.dp(getContext(), 1.5f), 0, UiKit.dp(getContext(), 0.6f), 0x33000000);
-            cv.drawCircle(cx, h / 2, r, paint);
-            paint.clearShadowLayer();
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            if (!isEnabled()) return false;
-            // View handles touch slop, pressed/cancel states and keyboard/touch click dispatch.
-            // An ACTION_MOVE inside touch slop is still a tap; do not reject every MOVE.
-            return super.onTouchEvent(e);
-        }
-
-        @Override
-        public boolean performClick() {
-            // Accessibility ACTION_CLICK, keyboard and row clicks use the same entry point.
-            // Toggling here (not also on ACTION_UP) guarantees exactly one change per click.
-            if (!isEnabled() || !isClickable()) return false;
-            setChecked(!checked);
-            super.performClick();
-            return true;
-        }
-
-        @Override
-        public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
-            // View's default ACTION_CLICK can report handled even if performClick is rejected.
-            if (action == AccessibilityNodeInfo.ACTION_CLICK && (!isEnabled() || !isClickable())) {
-                return false;
-            }
-            return super.performAccessibilityAction(action, arguments);
-        }
-
-        @Override
-        public CharSequence getAccessibilityClassName() {
-            return "android.widget.Switch";
-        }
-
-        @Override
-        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
-            super.onInitializeAccessibilityNodeInfo(info);
-            info.setClassName(getAccessibilityClassName());
-            info.setCheckable(true);
-            info.setChecked(checked);
-        }
-
-        @Override
-        public void onInitializeAccessibilityEvent(AccessibilityEvent event) {
-            super.onInitializeAccessibilityEvent(event);
-            event.setClassName(getAccessibilityClassName());
-            event.setChecked(checked);
+        protected void onCheckedChanged(boolean checked) {
+            if (listener != null) listener.onChanged(checked);
         }
     }
 
@@ -846,279 +753,39 @@ public final class UiKit {
         return new Action(label, true, false, run);
     }
 
-    /** 基础弹窗：iconRes 为 0 表示不显示图标；message 为 null 时用 contentView 作为正文 */
+    /** 弹窗实现已抽到 UiDialog（P2-5 拆分），这里保留旧入口转调。 */
     public static Dialog dialog(Activity a, Palette p, int iconRes, String title, String message,
                                 View contentView, Action... actions) {
-        return dialog(a, p, iconRes, title, message, contentView, 0, actions);
+        return UiDialog.dialog(a, p, iconRes, title, message, contentView, actions);
     }
 
-    /**
-     * 长内容弹窗：正文区限制为屏幕高度的 contentPct%（内容再长也能滚动查看）；
-     * contentPct 为 0 表示按内容自适应。
-     */
     public static Dialog dialog(Activity a, Palette p, int iconRes, String title, String message,
                                 View contentView, int contentPct, Action... actions) {
-        return dialog(a, p, iconRes, title, message, null, contentView, contentPct, actions);
+        return UiDialog.dialog(a, p, iconRes, title, message, contentView, contentPct, actions);
     }
 
-    /**
-     * 带「固定头部」的长内容弹窗（v4.1.0）。
-     *
-     * <p>{@code headerView} 放在滚动区<b>外面</b>，跟着标题一起固定；
-     * 只有 {@code contentView} 会滚。这样滚动条只覆盖真正能滚的那一块，
-     * 不会莫名其妙从顶部一个不可滚的开关旁边开始。
-     */
     public static Dialog dialog(Activity a, Palette p, int iconRes, String title, String message,
                                 View headerView, View contentView, int contentPct, Action... actions) {
-        Dialog d = new Dialog(a);
-        LinearLayout wrap = new LinearLayout(a);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 10));
-
-        LinearLayout card = new LinearLayout(a);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(bg(p.card, a, 14));
-        card.setElevation(dp(a, 1));
-        card.setPadding(dp(a, 20), dp(a, 18), dp(a, 20), dp(a, 16));
-
-        // 标题行（图标 + 标题）
-        if (title != null || iconRes != 0) {
-            LinearLayout head = new LinearLayout(a);
-            head.setOrientation(LinearLayout.HORIZONTAL);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            if (iconRes != 0) {
-                ImageView iv = icon(a, iconRes, 22, p.accentInk);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(a, 22), dp(a, 22));
-                lp.setMargins(0, 0, dp(a, 10), 0);
-                iv.setLayoutParams(lp);
-                head.addView(iv);
-            }
-            TextView t = text(a, title == null ? "" : title, 17f, INK);
-            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            head.addView(t);
-            card.addView(head);
-        }
-
-        // 正文
-        // v4.5：原来 message 与 contentView 是 else-if 关系——只要传了 message，
-        // contentView 就会被静默丢弃（自定义来源弹窗的输入框因此不显示）。
-        // 改为两者都可以同时存在：先文字说明，再自定义内容。
-        if (message != null && !message.isEmpty()) {
-            TextView m = text(a, message, 13.5f, INK2);
-            m.setLineSpacing(dp(a, 4), 1.0f);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, dp(a, 12), 0, 0);
-            card.addView(m, lp);
-        }
-        if (headerView != null) {
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            hlp.setMargins(0, dp(a, 12), 0, 0);
-            if (headerView.getParent() instanceof ViewGroup) {
-                ((ViewGroup) headerView.getParent()).removeView(headerView);
-            }
-            card.addView(headerView, hlp);
-        }
-        if (contentView != null) {
-            ScrollView sc = new ScrollView(a);
-            sc.setClipToPadding(false);
-            // v4.6：contentView 可能已经被 addView 到别的容器（调用方常先塞进一个
-            // LinearLayout 再传进来）。若已有父容器，必须先 detach，
-            // 否则 ScrollView.addView 会抛
-            // IllegalStateException: The specified child already has a parent
-            // ——这正是「用户自定义规则 → 编辑」闪退的根因。
-            if (contentView.getParent() instanceof ViewGroup) {
-                ((ViewGroup) contentView.getParent()).removeView(contentView);
-            }
-            sc.addView(contentView);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, dp(a, 12), 0, 0);
-            if (contentPct > 0) {
-                lp.height = a.getResources().getDisplayMetrics().heightPixels * contentPct / 100;
-            }
-            sc.setLayoutParams(lp);
-            card.addView(sc);
-        }
-
-        // 动作按钮行
-        if (actions != null && actions.length > 0) {
-            LinearLayout row = new LinearLayout(a);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.setMargins(0, dp(a, 18), 0, dp(a, 2));
-            row.setLayoutParams(rlp);
-            for (Action act : actions) {
-                TextView btn = text(a, act.label, 14f, act.primary ? p.onAccent : p.accentInk);
-                btn.setGravity(Gravity.CENTER);
-                btn.setTypeface(null, Typeface.BOLD);
-                btn.setPadding(dp(a, 10), dp(a, 11), dp(a, 10), dp(a, 11));
-                btn.setBackground(act.primary
-                        ? bg(p.accent, a, 8)
-                        : bg(0x00000000, a, 8));
-                btn.setOnClickListener(v -> {
-                    if (act.autoDismiss) d.dismiss();
-                    if (act.run != null) act.run.run();
-                });
-                row.addView(btn, new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, act.primary ? 1.25f : 1f));
-            }
-            card.addView(row);
-        }
-
-        wrap.addView(card);
-        d.setContentView(wrap);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setDimAmount(0.45f);
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        }
-        d.show();
-        return d;
+        return UiDialog.dialog(a, p, iconRes, title, message, headerView, contentView, contentPct, actions);
     }
 
-    /** 简短信息弹窗（单个「知道了」） */
     public static Dialog info(Activity a, Palette p, int iconRes, String title, String message) {
-        return dialog(a, p, iconRes, title, message, null, primary("知道了", null));
+        return UiDialog.info(a, p, iconRes, title, message);
     }
 
-    /** 单选列表弹窗（替代系统 setSingleChoiceItems）：圆点用强调色描边 */
     public static Dialog chooser(Activity a, Palette p, int iconRes, String title,
                                 CharSequence[] items, int checked, java.util.function.IntConsumer onPick) {
-        LinearLayout list = new LinearLayout(a);
-        list.setOrientation(LinearLayout.VERTICAL);
-        Dialog[] holder = new Dialog[1];
-        for (int i = 0; i < items.length; i++) {
-            final int idx = i;
-            boolean on = i == checked;
-            LinearLayout row = new LinearLayout(a);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(a, 12), 0, dp(a, 12));
-
-            TextView dot = text(a, "", 12f, p.accent);
-            dot.setBackground(on
-                    ? bg(p.accent, a, 999)
-                    : bg(0x00000000, a, 999, p.muteInk, 1.8f));
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(a, 20), dp(a, 20));
-            dlp.setMargins(0, 0, dp(a, 13), 0);
-            row.addView(dot, dlp);
-            if (on) {
-                // 选中：用内嵌白点表示（实心圆 + 白环）
-                dot.setBackground(bg(p.accent, a, 999));
-                dot.setLayoutParams(dlp);
-            }
-
-            TextView label = text(a, items[i].toString(), 14.5f, on ? INK : INK2);
-            if (on) label.setTypeface(null, Typeface.BOLD);
-            row.addView(label, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (i > 0) {
-                View line = divider(a, p);
-                list.addView(line);
-            }
-            row.setOnClickListener(v -> {
-                if (onPick != null) onPick.accept(idx);
-                if (holder[0] != null) holder[0].dismiss();
-            });
-            list.addView(row);
-        }
-        holder[0] = dialog(a, p, iconRes, title, null, list, ghost("取消", null));
-        return holder[0];
+        return UiDialog.chooser(a, p, iconRes, title, items, checked, onPick);
     }
 
     // ================================================================
     //  两端行：左槽贴左、右槽贴右；只有宽度放不下时右槽整体换行靠右
     // ================================================================
 
-    public static class SplitRow extends ViewGroup {
-        private final int gapY;
+    public static class SplitRow extends UiSplitRow {
+        public SplitRow(Context ctx) { super(ctx); }
 
-        public SplitRow(Context ctx) {
-            this(ctx, 0);
-        }
-
-        public SplitRow(Context ctx, int gapY) {
-            super(ctx);
-            this.gapY = gapY;
-        }
-
-        @Override
-        protected ViewGroup.LayoutParams generateDefaultLayoutParams() {
-            return new MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int children = getChildCount();
-            if (children == 0) { setMeasuredDimension(0, 0); return; }
-            View left = getChildAt(0);
-            View right = children > 1 ? getChildAt(1) : null;
-            measureChild(left, widthMeasureSpec, heightMeasureSpec);
-            int lw = left.getMeasuredWidth() + leftMargin(left) + rightMargin(left);
-            int lh = left.getMeasuredHeight();
-            int rw = 0, rh = 0;
-            if (right != null) {
-                measureChild(right, widthMeasureSpec, heightMeasureSpec);
-                rw = right.getMeasuredWidth() + leftMargin(right) + rightMargin(right);
-                rh = right.getMeasuredHeight();
-            }
-            int mode = MeasureSpec.getMode(widthMeasureSpec);
-            int size = MeasureSpec.getSize(widthMeasureSpec);
-            int limit = mode == MeasureSpec.UNSPECIFIED
-                    ? Integer.MAX_VALUE : size - getPaddingLeft() - getPaddingRight();
-            boolean fits = lw + rw <= limit;
-            int w = Math.max(lw, rw) + getPaddingLeft() + getPaddingRight();
-            int h = fits ? Math.max(lh, rh) : lh + gapY + rh;
-            h = h + getPaddingTop() + getPaddingBottom();
-            setMeasuredDimension(resolveSize(w, widthMeasureSpec),
-                    resolveSize(h, heightMeasureSpec));
-        }
-
-        @Override
-        protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            int contentW = (r - l) - getPaddingLeft() - getPaddingRight();
-            if (getChildCount() == 0) return;
-            View left = getChildAt(0);
-            View right = getChildCount() > 1 ? getChildAt(1) : null;
-            int lw = left.getMeasuredWidth() + leftMargin(left) + rightMargin(left);
-            int lh = left.getMeasuredHeight();
-            int rw = 0, rh = 0;
-            if (right != null) {
-                rw = right.getMeasuredWidth() + leftMargin(right) + rightMargin(right);
-                rh = right.getMeasuredHeight();
-            }
-            boolean fits = lw + rw <= contentW;
-            int lx = getPaddingLeft() + leftMargin(left);
-            int ly = getPaddingTop() + (fits ? Math.max(0, (Math.max(lh, rh) - lh) / 2) : 0);
-            left.layout(lx, ly, lx + left.getMeasuredWidth(), ly + lh);
-            if (right == null) return;
-            int ry;
-            if (fits) {
-                int rx = getPaddingLeft() + contentW - rw + leftMargin(right);
-                ry = getPaddingTop() + Math.max(0, (Math.max(lh, rh) - rh) / 2);
-                right.layout(rx, ry, rx + right.getMeasuredWidth(), ry + rh);
-            } else {
-                int rx = getPaddingLeft() + contentW - rw + leftMargin(right);
-                ry = getPaddingTop() + lh + gapY;
-                right.layout(rx, ry, rx + right.getMeasuredWidth(), ry + rh);
-            }
-        }
-
-        private static int leftMargin(View c) {
-            ViewGroup.LayoutParams lp = c.getLayoutParams();
-            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).leftMargin : 0;
-        }
-
-        private static int rightMargin(View c) {
-            ViewGroup.LayoutParams lp = c.getLayoutParams();
-            return lp instanceof MarginLayoutParams ? ((MarginLayoutParams) lp).rightMargin : 0;
-        }
+        public SplitRow(Context ctx, int gapY) { super(ctx, gapY); }
     }
+
 }

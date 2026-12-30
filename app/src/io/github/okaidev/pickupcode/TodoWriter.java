@@ -35,6 +35,8 @@ public class TodoWriter {
 
     public static String getLastWriteDiag() { return lastWriteDiag; }
 
+    static void setLastWriteDiag(String diag) { lastWriteDiag = diag; }
+
     /**
      * v3.0.0：最近一次处理中被去重拦截的指纹（多条以 ; 分隔）
      * 用途：区分「写入失败」与「命中去重（本就写过了）」——
@@ -51,12 +53,12 @@ public class TodoWriter {
      * 系统进程兜底、界面上的「恢复默认」。抄四份的代价是改了一处另三处不跟着改，
      * 于是「界面里显示的默认」和「真正生效的默认」可能对不上。
      */
-    public static final String DEFAULT_BLACKLIST = "12306,验证码,余额,充值,账单,银行,优惠券,退订";
+    public static final String DEFAULT_BLACKLIST = TodoContent.DEFAULT_BLACKLIST;
 
     /** 模板模式：0=极简（仅取件码） 1=完整（默认） 2=自定义模板 */
-    public static final int MODE_MIN = 0;
-    public static final int MODE_FULL = 1;
-    public static final int MODE_CUSTOM = 2;
+    public static final int MODE_MIN = TodoContent.MODE_MIN;
+    public static final int MODE_FULL = TodoContent.MODE_FULL;
+    public static final int MODE_CUSTOM = TodoContent.MODE_CUSTOM;
 
     /**
      * 自定义模板的默认内容（也是「完整」模式的实际写法）。
@@ -65,7 +67,7 @@ public class TodoWriter {
      * 空模板兜底、界面里的模板编辑初值）。抄三份的代价是改了一处
      * 另两处不会跟着改——正是本项目在规则集上踩过的坑，这里不再重复。
      */
-    public static final String TPL_DEFAULT = "取件码 {code}｜{source}｜{place}｜{time}";
+    public static final String TPL_DEFAULT = TodoContent.TPL_DEFAULT;
 
     /**
      * 单条事件的写入结果（v4.0.2 第八轮，来自 PR #14）。
@@ -300,7 +302,7 @@ public class TodoWriter {
                 } else if (NotesBackend.BACKEND_NUBIA.equals(t)) {
                     // nubia 的取件码不在 db 里（标题是「N号柜」、content 是文件名），
                     // SQL 探针查不到，只能按候选待办的正文 XML 判。
-                    if (nubiaHasOpenItem(ctx, code)) return true;
+                    if (TodoNubia.hasOpenItem(ctx, code)) return true;
                 } else {
                     String out = runSqlForOutput(ctx, t, NotesBackend.existsSqlOf(t, code, TodoLinks.notesWhere(ctx, t, code)));
                     if (out != null && out.trim().matches("\\d+") && !out.trim().equals("0")) return true;
@@ -415,84 +417,11 @@ public class TodoWriter {
     private static final Object DEDUP_LOCK = new Object();
 
     /**
-     * nubia 文件级去重：候选待办里是否还有一条承载该码、且**未勾选**的 item。
-     *
-     * <p>为什么不能用 SQL：写入侧把带柜号条目的标题精简成「N号柜」，
-     * {@code content} 列存的是 XML 文件名 —— 取件码只存在于正文 XML 的 item 里。</p>
-     */
-    private static boolean nubiaHasOpenItem(Context ctx, String code) {
-        try {
-            NubiaNotesBackend.loadProfile(ctx);
-            String query = NubiaNotesBackend.markDoneCandidateQuerySql();
-            if (query == null) return false;
-            String db = NubiaNotesBackend.configuredDbPath();
-            String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db, ".timeout 5000\n" + query);
-            if (out == null) return false;
-            String filesDir = NubiaNotesBackend.filesDirOf(db);
-            for (String f : NubiaNotesBackend.parseCandidateRows(out)) {
-                String xml = ObsidianStore.readText(filesDir + "/" + f);
-                if (xml == null) continue;
-                if (NubiaNotesBackend.hasOpenItemForCode(xml, code)) {
-                    return true;
-                }
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "nubia dedupe 异常: " + t);
-        }
-        return false;
-    }
-
-    /**
-     * Obsidian 文件里是否还有一条**承载该取件码的未完成任务行**。
-     *
-     * <p>早先是「文件里含这个码 且 文件里有 {@code - [ ]}」，两个条件互不相干：
-     * 别的任务行 + 别处出现的码就能骗过它，于是真的新包裹会被判成「已有」而不写。</p>
-     */
-    static boolean fileHasOpenTask(String fileText, String code) {
-        if (fileText == null || code == null || code.trim().isEmpty()) return false;
-        for (String raw : fileText.split("\n")) {
-            String s = raw.trim();
-            if (!s.startsWith(ObsidianBackend.TODO.trim())) continue;
-            if (ObsidianBackend.containsCode(s, code)) return true;
-        }
-        return false;
-    }
-    /**
      * v3.1.0：su + sqlite3 单次执行的超时上限。
      * 没有它，一旦 su 卡在授权弹窗就会永久挂死调用线程；而写库发生在 DEDUP_LOCK 内，
      * 挂死还会连带锁死后续所有短信处理。
      */
     private static final long SU_TIMEOUT_MS = 15_000L;
-
-    /** 按模板构建待办内容 */
-    public static String buildContent(int mode, String customTpl, String code, String source, String place, String time) {
-        switch (mode) {
-            case MODE_MIN:
-                return code;
-            case MODE_CUSTOM:
-                String tpl = customTpl == null || customTpl.isEmpty() ? TPL_DEFAULT : customTpl;
-                return tpl.replace("{code}", code)
-                        .replace("{source}", source)
-                        .replace("{place}", place)
-                        .replace("{time}", time);
-            case MODE_FULL:
-            default:
-                return "取件码 " + code + "｜" + source + "｜" + place + "｜" + time;
-        }
-    }
-
-    /** 黑名单：正文含任一关键词则跳过（默认常见误报词） */
-    public static boolean isBlacklisted(Context ctx, String body) {
-        if (body == null || body.isEmpty()) return false;
-        String list = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString("blacklist", DEFAULT_BLACKLIST);
-        if (list == null || list.isEmpty()) return false;
-        for (String kw : list.split("[,，、;；\\s]+")) {
-            if (kw.isEmpty()) continue;
-            if (body.contains(kw)) return true;
-        }
-        return false;
-    }
 
     /** 统一 SQL 执行器（一键测试 / 已取件 共用，走主目标） */
     public static int runSql(Context ctx, String sql) {
@@ -626,96 +555,53 @@ public class TodoWriter {
         }
     }
 
-    private static String tail(String s, int max) {
-        if (s == null) return "";
-        s = s.trim();
-        return s.length() <= max ? s : s.substring(s.length() - max);
+    static String tail(String s, int max) {
+        return TodoContent.tail(s, max);
     }
 
-    /** 简单 SQL 单引号转义 */
+    // ===== 纯文本规则已抽到 TodoContent（P2-5 拆分），这里保留旧入口转调 =====
+    public static String buildContent(int mode, String customTpl, String code, String source, String place, String time) {
+        return TodoContent.buildContent(mode, customTpl, code, source, place, time);
+    }
+
+    public static boolean isBlacklisted(Context ctx, String body) {
+        return TodoContent.isBlacklisted(ctx, body);
+    }
+
     public static String escape(String s) {
-        if (s == null) return "";
-        return s.replace("'", "''").replace("\0", "");
+        return TodoContent.escape(s);
     }
 
-    /** 地点提取（委托 PickupExtractor 动态规则引擎处理） */
-    public static String extractPlace(String body) {
-        return PickupExtractor.extractPlace(null, body);
-    }
-
-    /** 【推荐】地点提取，显式携带发送方（用户规则指定地点时需同一套号码匹配） */
-    public static String extractPlace(String sender, String body) {
-        return PickupExtractor.extractPlace(sender, body);
-    }
-
-    /** 笔记标题（ColorOS rich_notes 的 summary_title 展示用）：取内容首个「｜」前的短句 */
-    public static String buildTitle(String code, String content) {
-        if (content == null) return code;
-        int cut = content.indexOf('｜');
-        String t = cut > 0 ? content.substring(0, cut) : content;
-        return t.length() > 40 ? t.substring(0, 40) : t;
-    }
-
-    /** 取短信中的括号品牌名（限 12 字以内防误吃正文括号）；无则 null */
-    private static String bracketBrand(String text, char open, char close) {
-        int l = text.indexOf(open);
-        if (l < 0) return null;
-        int r = text.indexOf(close, l + 1);
-        if (r <= l) return null;
-        String inner = text.substring(l + 1, r).trim();
-        if (inner.isEmpty() || inner.length() > 12) return null;
-        // 排除明显不是品牌名的内容（含数字/网址/标点的多半是正文）
-        if (inner.contains("http") || inner.contains("www.")) return null;
-        // v6.1：括号里含数字 → 是取件码/编号之类的正文，不是品牌名。
-        // 实测「包裹待签收【取件码-7-7-6622】，手机号已加密…」——
-        // 原逻辑把「取件码-7-7-6622」整个当成来源写进待办。
-        // 品牌名（菜鸟驿站/兔喜生活/驿小哥…）不会含数字，这条判据足够安全。
-        for (int i = 0; i < inner.length(); i++) {
-            if (Character.isDigit(inner.charAt(i))) return null;
-        }
-        return inner;
-    }
-
-    /** 来源识别（v2.9.1 重构 / v4 增强，来自用户洞察）：
-     *  策略1（首选）：取短信开头的括号品牌名——真实来源就是它
-     *               （同时支持全角【】与半角[]，欢猫驿站/兔喜生活等新品牌零规则自动支持）
-     *  策略2（回退）：无括号时按正文关键字判定 */
-    public static String resolveSource(String sender, String body) {
-        String t = (body == null ? "" : body);
-        // v13：通知通道优先按包名判定，且必须放在括号品牌之前。
-        // 淘宝通知正文以「【订单物流】」开头——那不是品牌名，是通知标题；
-        // 若先走括号策略就会把来源写成「订单物流」，而不是用户要的「淘宝通知」。
-        if (sender != null && sender.startsWith("通知:")) {
-            return AppLabels.notiSource(sender.substring(3));
-        }
-        // 策略1a：全角【】品牌名（限 12 字以内防误吃正文括号）
-        String brand = bracketBrand(t, '【', '】');
-        if (brand != null) return brand;
-        // 策略1b：半角 [] 品牌名（部分驿站短信用 [兔喜生活] 形式）
-        brand = bracketBrand(t, '[', ']');
-        if (brand != null) return brand;
-        // 策略2：关键字回退
-        if (t.contains("妈妈驿站")) return "妈妈驿站";
-        if (t.contains("兔喜")) return "兔喜生活";
-        if (t.contains("申通")) return "申通快递";
-        if (t.contains("圆通")) return "圆通速递";
-        if (t.contains("中通")) return "中通快递";
-        if (t.contains("顺丰") || t.contains("SF")) return "顺丰速运";
-        if (t.contains("京东")) return "京东快递";
-        if (t.contains("极兔")) return "极兔速递";
-        if (t.contains("韵达")) return "韵达快递";
-        if (t.contains("邮政") || t.contains("EMS")) return "中国邮政";
-        if (t.contains("丰巢") || t.contains("柜")) return "丰巢快递柜";
-        if (t.contains("菜鸟") || t.contains("驿站")) return "菜鸟驿站";
-        // v6.1：识别不出来源时不再回显发送方号码。
-        // 号码（1069888877 之类）对用户没有任何意义，写进待办只是噪音；
-        // 按「识别不到就不显示」的原则统一显示「—」。
-        return "—";
-    }
-
-    /** 简单 SQL 单引号转义（供 NotesBackend 组 SQL 用） */
     public static String sqlEscapePub(String s) {
-        return sqlEscape(s);
+        return TodoContent.sqlEscapePub(s);
+    }
+
+    public static String extractPlace(String body) {
+        return TodoContent.extractPlace(body);
+    }
+
+    public static String extractPlace(String sender, String body) {
+        return TodoContent.extractPlace(sender, body);
+    }
+
+    public static String buildTitle(String code, String content) {
+        return TodoContent.buildTitle(code, content);
+    }
+
+    public static String resolveSource(String sender, String body) {
+        return TodoContent.resolveSource(sender, body);
+    }
+
+    public static boolean isValidCode(String s) {
+        return TodoContent.isValidCode(s);
+    }
+
+    static boolean fileHasOpenTask(String fileText, String code) {
+        return TodoContent.fileHasOpenTask(fileText, code);
+    }
+
+    static boolean containsSameCode(String fileText, String content) {
+        return TodoContent.containsSameCode(fileText, content);
     }
 
     /**
@@ -766,7 +652,7 @@ public class TodoWriter {
                         Log.w(TAG, "markDone(" + t + ") rejected invalid code");
                         continue;
                     }
-                    if (markDoneNubia(ctx, code)) ok++;
+                    if (TodoNubia.markDone(ctx, code)) ok++;
                     continue;
                 }
                 String owned = TodoLinks.notesWhere(ctx, t, code);
@@ -800,7 +686,7 @@ public class TodoWriter {
             return ok;
         }
         if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return writeObsidian(ctx, content, place);
-        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return writeNubia(ctx, content, place);
+        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return TodoNubia.write(ctx, content, place);
         String sql = ".bail on\n.timeout 5000\n" + NotesBackend.insertSqlOf(backend, content, title)
                 + TodoMatch.CAPTURE_ROW_SQL;
         String output = runSqlForOutput(ctx, backend, sql);
@@ -813,13 +699,6 @@ public class TodoWriter {
         TodoLinks.remember(ctx, backend, code, NotesBackend.dbPathOf(backend),
                 TodoLinks.table(backend), TodoLinks.column(backend), rowId, content);
         return true;
-    }
-
-    /** 取件码入参白名单（新增后端在做文件/SQL 拼接前的统一防线） */
-    public static boolean isValidCode(String s) {
-        if (s == null) return false;
-        String c = s.trim();
-        return c.length() >= 3 && c.length() <= 20 && c.matches("[A-Za-z0-9-]{3,20}");
     }
 
     // ==================== 新增后端：Obsidian / nubia（opt-in） ====================
@@ -901,220 +780,6 @@ public class TodoWriter {
         }
     }
 
-    /** 文件里是否已有一条承载同一个取件码的任务行（按码而非整行比对，时间戳会变） */
-    static boolean containsSameCode(String fileText, String content) {
-        if (fileText == null || content == null || content.trim().isEmpty()) return false;
-        String code = ObsidianBackend.firstCode(content);
-        for (String raw : fileText.split("\n")) {
-            String s = raw.trim();
-            if (!(s.startsWith(ObsidianBackend.TODO.trim()) || s.startsWith(ObsidianBackend.DONE.trim()))) {
-                continue;
-            }
-            // 按「带边界的取件码」比对：4-9626 是 16-4-9626 的子串，
-            // 用 contains 会把新包裹判成「已存在」而根本不写。
-            if (code.isEmpty() ? s.contains(content.trim()) : ObsidianBackend.containsCode(s, code)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** nubia：先写正文 XML，成功后再插 db 行；group/cleanup 失败不影响主写入 */
-    private static boolean writeNubia(Context ctx, String content, String place) {
-        NubiaNotesBackend.Discovery d = NubiaNotesBackend.loadProfile(ctx);
-        if (d == null || !d.usable()) {
-            lastWriteDiag = "nubia 记事本库未就绪：" + (d == null ? "profile 为空" : d.problem);
-            Log.e(TAG, "nubia not ready: " + lastWriteDiag);
-            return false;
-        }
-        // 还没有用户确认过的 profile：用内置已确认 profile 并落盘一次；不覆盖已有自定义 dbPath。
-        if (d.dbPath == null || d.dbPath.isEmpty()) {
-            NubiaNotesBackend.Discovery known = NubiaNotesBackend.knownProfile(ctx);
-            if (known == null || !known.usable()) {
-                lastWriteDiag = "nubia 内置 profile 不可用";
-                return false;
-            }
-            NubiaNotesBackend.saveProfile(ctx, known);
-            d = known;
-        }
-        cleanupDoneNubia(ctx);
-        String locker = ObsidianBackend.extractLockerLabel(place);
-        String title = locker.isEmpty() ? content : locker;
-        if (!locker.isEmpty() && appendToExistingNubiaGroup(ctx, d, locker, content)) return true;
-        NubiaNotesBackend.WritePlan plan = NubiaNotesBackend.buildWrite(
-                content, title, NubiaNotesBackend.TodoConfig.todoPinned());
-        if (plan == null) {
-            lastWriteDiag = "nubia：写入方案构建失败（内部错误）";
-            return false;
-        }
-        String xmlPath = plan.xmlAbsPath(d.dbPath);
-        String xmlCmd = NubiaNotesBackend.xmlWriteCommand(xmlPath, plan.xmlContent);
-        if (xmlCmd == null) {
-            lastWriteDiag = "nubia：正文 XML 编码失败（内部错误）";
-            return false;
-        }
-        // nubia 专用通道：与体检同源的 suExecPublic，避免 RootShell 在 MyOS 上吞输出
-        String[] xr = ObsidianStore.runShellForNubia(xmlCmd, 15_000L);
-        boolean xmlOk = xr != null && xr[0] != null && xr[0].contains(NubiaNotesBackend.OBS_MARK);
-        if (!xmlOk) {
-            // v4.3.2：把 stdout / stderr / 是否拿到命令回显 三个来源全打出来。
-            // 前两轮报告里 xr[0] 和 xr[1] 都是空，说明失败发生在更早的一步——
-            // 连 su 回显都没拿到。打出「通道状态」才能区分「命令失败」和「命令没跑」。
-            String so = xr == null ? "" : (xr[0] == null ? "" : xr[0]);
-            String se = xr == null ? "" : (xr[1] == null ? "" : xr[1]);
-            lastWriteDiag = "nubia：写正文 XML 失败 → 文件=" + Privacy.path(xmlPath)
-                    + " | 通道=" + (xr == null ? "无返回" : "有返回")
-                    + " | stdout=" + (so.trim().isEmpty() ? "(空)" : tail(so, 200))
-                    + " | stderr=" + (se.trim().isEmpty() ? "(空)" : tail(se, 200));
-            return false;
-        }
-        boolean ok = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
-                ".timeout 5000\n" + plan.sql) != null;
-        lastWriteDiag = ok ? "OK（nubia 待办，文件=" + Privacy.path(plan.xmlFileName) + "）"
-                : "nubia：db 插入失败（正文 XML 已写入文件=" + Privacy.path(xmlPath) + "）";
-        return ok;
-    }
-
-    /**
-     * nubia 按货柜聚合：同柜的快递追加进已有待办的 XML item 列表。
-     *
-     * <p>候选可能有多条（同柜的历史待办）。必须挑一条**还没整条完成**的：
-     * 完成状态只在正文 XML 里，SQL 筛不出来；往一条已完成的待办里追加，
-     * 新包裹会挂在一个「已完成」的标题下面，用户根本看不到。</p>
-     */
-    private static boolean appendToExistingNubiaGroup(Context ctx, NubiaNotesBackend.Discovery d,
-                                                      String locker, String itemText) {
-        try {
-            String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
-                    ".timeout 5000\n" + NubiaNotesBackend.findGroupQuerySql(locker));
-            if (out == null) return false;
-            java.util.List<String[]> rows = NubiaNotesBackend.parseCleanupRows(out);
-            if (rows.isEmpty()) return false;
-            String filesDir = NubiaNotesBackend.filesDirOf(d.dbPath);
-            for (String[] row : rows) {
-                String xmlPath = filesDir + "/" + row[1];
-                synchronized (ObsidianStore.writeLockFor(xmlPath)) {
-                    String xml = ObsidianStore.readText(xmlPath);
-                    if (xml == null) continue;
-                    // 整条已完成 → 不能往里塞，换下一条候选（都没有就新建）
-                    if (NubiaNotesBackend.allItemsChecked(xml)) continue;
-                    if (NubiaNotesBackend.xmlHasItemLike(xml, itemText)) {
-                        lastWriteDiag = "OK（nubia → " + locker + " 已有该条目）";
-                        return true;
-                    }
-                    String merged = NubiaNotesBackend.addItemToXml(xml, itemText);
-                    if (merged == null) continue;
-                    ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, merged);
-                    if (!w.ok) {
-                        Log.w(TAG, "nubia group: 写回失败，改为新建。" + w.detail);
-                        return false;
-                    }
-                    runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, d.dbPath,
-                            ".timeout 5000\nUPDATE notes SET modify=1,"
-                                    + " modified=strftime('%s','now')*1000 WHERE _id=" + row[0] + ";\n");
-                    lastWriteDiag = "OK（nubia 追加到同柜待办，文件=" + Privacy.path(row[1]) + "）";
-                    return true;
-                }
-            }
-            return false;
-        } catch (Throwable t) {
-            Log.w(TAG, "nubia group 异常（改为新建）: " + t);
-            return false;
-        }
-    }
-
-    /**
-     * nubia 清理已完成条目：SQL 只查出**本模块写的**候选，逐条读 XML 判「全部 item 都已勾选」，
-     * 再**软删除**（{@code deleted=1}）。
-     *
-     * <p>相比早先的实现有三处收紧：</p>
-     * <ol>
-     *   <li>归属判据不再用「标题里含某中文词」，见 {@link NubiaNotesBackend#cleanupDoneQuerySql}；</li>
-     *   <li>必须所有 item 都勾选才算完成（只勾了其中一个包裹时不能整条删掉）；</li>
-     *   <li>软删除 + 保留正文 XML：应用自己就是软删，且这样还能恢复。
-     *       硬 DELETE + {@code rm} 一旦判错就彻底没了。</li>
-     * </ol>
-     */
-    private static void cleanupDoneNubia(Context ctx) {
-        try {
-            String db = NubiaNotesBackend.configuredDbPath();
-            if (db == null || db.isEmpty()) return;
-            String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db,
-                    ".timeout 5000\n" + NubiaNotesBackend.cleanupDoneQuerySql());
-            if (out == null) return;
-            java.util.List<String[]> rows = NubiaNotesBackend.parseCleanupRows(out);
-            if (rows.isEmpty()) return;
-            // filesDir 必须由**同一个** db 路径推出来（早先这里用的是内置 primaryDbPath，
-            // 换机型/换包名时会读到别的目录）
-            String filesDir = NubiaNotesBackend.filesDirOf(db);
-            java.util.List<String> ids = new ArrayList<String>();
-            for (String[] row : rows) {
-                String xmlPath = filesDir + "/" + row[1];
-                String xml;
-                synchronized (ObsidianStore.writeLockFor(xmlPath)) {
-                    xml = ObsidianStore.readText(xmlPath);
-                }
-                if (xml != null && NubiaNotesBackend.allItemsChecked(xml)) {
-                    ids.add(row[0]);
-                }
-            }
-            if (ids.isEmpty()) return;
-            String del = NubiaNotesBackend.softDeleteSql(ids);
-            if (del != null) {
-                runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db, ".timeout 5000\n" + del);
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "nubia cleanupDone 异常（不影响本次写入）: " + t);
-        }
-    }
-
-    /**
-     * nubia 已取件。
-     *
-     * <p>不能按标题找取件码：带柜号的待办标题是「N号柜」，码只存在于正文 XML 的 item 里。
-     * 所以先按 {@code classify=-10000 + content LIKE '%.xml'} 取候选，再逐个读 XML
-     * 在 Java 侧按 item 匹配，命中后**只把那一个 item** 置为已勾选；
-     * 只有当整条都勾完时才把 {@code todo_title_checked} 置 1。</p>
-     */
-    private static boolean markDoneNubia(Context ctx, String code) {
-        NubiaNotesBackend.loadProfile(ctx);
-        String query = NubiaNotesBackend.markDoneCandidateQuerySql();
-        if (query == null) {
-            lastWriteDiag = "nubia：库未就绪，无法标记已取件";
-            return false;
-        }
-        String db = NubiaNotesBackend.configuredDbPath();
-        String out = runSqlForPath(ctx, NotesBackend.BACKEND_NUBIA, db,
-                ".timeout 5000\n" + query);
-        if (out == null) {
-            lastWriteDiag = "nubia 已取件：查询没跑起来（su/sqlite3 不可用）";
-            return false;
-        }
-        java.util.List<String> files = NubiaNotesBackend.parseCandidateRows(out);
-        String filesDir = NubiaNotesBackend.filesDirOf(db);
-        for (String fileName : files) {
-            String xmlPath = filesDir + "/" + fileName;
-            synchronized (ObsidianStore.writeLockFor(xmlPath)) {
-                String xml = ObsidianStore.readText(xmlPath);
-                if (xml == null) continue;
-                if (!NubiaNotesBackend.xmlHasItemLike(xml, code)) continue;
-                String done = NubiaNotesBackend.markItemChecked(xml, code);
-                if (done == null) continue;
-                if (done.equals(xml)) {
-                    lastWriteDiag = "OK（nubia：该包裹已是已完成状态）";
-                    return true;
-                }
-                ObsidianStore.Result w = ObsidianStore.writeAppOwnedText(xmlPath, done);
-                lastWriteDiag = w.ok ? "OK（nubia 已取件：只勾选该包裹，其余不动）"
-                        : "nubia 已取件写入失败：" + w.detail;
-                return w.ok;
-            }
-        }
-        // 找不到不是「成功」：让上层如实显示失败，否则用户以为已经标记了
-        lastWriteDiag = "nubia 已取件：没找到含该取件码的待办（" + Privacy.code(code) + "）";
-        return false;
-    }
-
     /** Obsidian 已取件：把对应任务行的 - [ ] 改成 - [x] */
     private static boolean markDoneObsidian(Context ctx, String code) {
         String target = ObsidianBackend.targetPath(ctx);
@@ -1189,8 +854,5 @@ public class TodoWriter {
                 + dbPath + " < " + sqlFile.getAbsolutePath();
     }
 
-    private static String sqlEscape(String s) {
-        if (s == null) return "";
-        return s.replace("'", "''").replace("\0", "");
-    }
+
 }
