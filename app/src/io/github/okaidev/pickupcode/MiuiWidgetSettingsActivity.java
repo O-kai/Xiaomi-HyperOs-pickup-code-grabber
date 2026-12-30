@@ -23,11 +23,8 @@ import android.widget.Toast;
  *
  * 改动即时生效（写 WidgetPrefs 后立刻刷小组件），不需要「保存」按钮。
  */
-public class MiuiWidgetSettingsActivity extends Activity {
+public class MiuiWidgetSettingsActivity extends WidgetSettingsBaseActivity {
 
-    private UiKit.Palette P;
-    private LinearLayout fontSeg;
-    private LinearLayout rowsSeg;
     /** 底部预览的两页：4×2 与 2×2，左右滑动切换 */
     private PreviewPage previewLarge;
     private PreviewPage previewSmall;
@@ -41,15 +38,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>用户点一个色块先看效果，点「确定」才真正保存 —— 否则每点一下组件就变一下，
      * 退出后桌面还留着他不要的颜色。
      */
-    private String tempPalette;
-    private int tempColor;
 
     /** 配色展开区的容器与箭头 */
-    private LinearLayout paletteBox;
     /** 配色按钮那一行（单色 + 四套彩色）：选中态会变，需要就地重画 */
-    private LinearLayout paletteRow;
-    private LinearLayout settingsCard;
-    private LinearLayout bgSeg;
 
     /**
      * 透明度七块所在的容器。
@@ -57,30 +48,15 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>v4.2.1：从「每次点都 recreate 整页」改成「只重画这一条」。
      * 色块底色跟着深/浅主题走，主题一变这条就得重画，但整页不用动。
      */
-    private LinearLayout alphaStrip;
     /** 「透明度」标题右边那行当前档位（实底/微透…），改档位时要就地改字 */
-    private TextView alphaHeadValue;
 
     /** 「配色」行右边那行小字（色点 + 名称/色值），选色时要实时改 */
-    private TextView paletteValueText;
     /** 页内展开的色盘（不弹窗，免得盖住下面的实时预览） */
-    private LinearLayout colorPanel;
-    private final java.util.List<View> colorCells = new java.util.ArrayList<>();
     /** 透明度七块上的文字，颜色跟着配色走 */
-    private final java.util.List<TextView> alphaChips = new java.util.ArrayList<>();
-    private TextView paletteArrow;
-    private boolean paletteOpen;
-    private UiKit.Switch placeSwitch;
-    private UiKit.Switch codeSwitch;
     /** 下级的整行容器——上级关掉时要整行变淡 */
-    private LinearLayout placeRow;
     /** 根布局 / 底部预览区：抓完背景只换这一块，不重建整页 */
-    private LinearLayout rootView;
-    private View previewDock;
     /** 屏幕像素尺寸（预览框换算要用） */
-    private int screenW, screenH;
     /** 组件在桌面上的位置（v4.1.0）：预览卡片按它的宽高比渲染 */
-    private WidgetPlacement placement;
     /** 单个预览页的视图句柄（4×2 或 2×2）。 */
     private static final class PreviewPage {
         boolean small;
@@ -92,14 +68,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
         ImageView mark;
     }
     /** 「重新对齐」进行中：连点会连开抓取页，用标志位挡住 */
-    private boolean realigning = false;
     /** 桌面上到底有没有组件。示例预览要覆盖待取 + 已取，和真实组件分开算。 */
-    private boolean previewOnDesktop = false;
     /** 本次进页面是否已经做过「位置有没有被拖动」的静默检查 */
-    private boolean resumeChecked = false;
     /** 从「无障碍设置」回来、服务已开启 → 自动补一次重新校准 */
-    private boolean recalibrateOnResume = false;
-    private static final int REQ_BACKDROP = 1001;
 
     /**
      * ScrollView 的固定 ID（v4.2.1）。
@@ -109,7 +80,6 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 这一页虽然已经不再用 {@code recreate()} 刷界面了，但旋转、切换系统深色、
      * 改系统字号这些配置变更仍会重建 Activity，给个固定 ID 就能把滚动位置带回来。
      */
-    private static final int SCROLL_ID = 0x0A0A0001;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -230,7 +200,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
     }
 
     /** 文字色：深色主题白字、浅色主题深字（与组件里的 fg() 同一套口径） */
-    private int fg(int alpha) {
+    protected int fg(int alpha) {
         return (alpha << 24) | (MiuiPickupWidgetProvider.isLightTheme(this) ? 0x252724 : 0xF6F1E8);
     }
 
@@ -241,62 +211,18 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 只剩一条窄带，再盖住就完全看不到效果了。现在色盘在「配色」下面就地展开，
      * 预览始终露在外面，点一个色就能看见一个色。
      */
-    private void pickTempColor(int color) {
-        tempPalette = "custom";
-        tempColor = color;
-        paintColorCells(colorCells, tempColor);
-        refreshPreview();        // 只动预览，不落盘
-        refreshPaletteTint();    // 配色行的小字和透明度文字跟着变
-    }
 
-    private void paintColorCells(java.util.List<View> cells, int selected) {
-        WidgetAppearanceUi.paintColorCells(this, P, cells, selected);
-    }
+
+
 
     /** 展开/收起色盘（不弹窗，预览一直在下面露着） */
-    private void toggleColorPanel() {
-        if (colorPanel == null) return;
-        boolean open = colorPanel.getVisibility() != View.VISIBLE;
-        if (settingsCard != null) {
-            android.transition.TransitionManager.beginDelayedTransition(
-                    settingsCard, new android.transition.AutoTransition().setDuration(180));
-        }
-        colorPanel.setVisibility(open ? View.VISIBLE : View.GONE);
-        if (open) {
-            // 打开时按「当前自定义色」把色盘画好，但**不**改预览：
-            // 用户还没点，没理由让预览先跳到一个他没选的颜色。
-            paintColorCells(colorCells, MiuiWidgetPrefs.customColor(this));
-        } else if (tempPalette != null) {
-            tempPalette = null;
-            refreshPreview();
-            refreshPaletteTint();
-        }
-    }
+
 
     /** 确定：写盘、刷新桌面组件、收起色盘（不重建整页） */
-    private void confirmTempColor() {
-        if (tempPalette != null) {
-            MiuiWidgetPrefs.setCustomColor(this, tempColor);
-            MiuiWidgetPrefs.setPalette(this, "custom");
-        }
-        tempPalette = null;
-        applyToWidget();
-        // 收起色盘和配色区 —— 和原来 recreate 之后折叠态一致，也是「选完了」的反馈
-        if (colorPanel != null) colorPanel.setVisibility(View.GONE);
-        paletteOpen = false;
-        if (paletteBox != null) paletteBox.setVisibility(View.GONE);
-        refreshPaletteRow();
-        refreshPaletteTint();
-        refreshPreview();
-    }
+
 
     /** 七段色阶条：每块直接用该档的底色画出来，点到哪块就是哪档 */
-    private View buildAlphaStrip() {
-        alphaStrip = new LinearLayout(this);
-        alphaStrip.setOrientation(LinearLayout.HORIZONTAL);
-        fillAlphaStrip();
-        return alphaStrip;
-    }
+
 
     /**
      * 重画七块色阶（不重建整页）。
@@ -305,11 +231,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 这三样任何一个变了都调这里。以前是整页 {@code recreate()}，页面会闪一下、
      * 滚动位置也会被重置。
      */
-    private void fillAlphaStrip() {
-        WidgetAppearanceUi.fillAlphaStrip(this, P, alphaStrip, alphaChips,
-                MiuiWidgetPrefs.alphaIndex(this), MiuiWidgetPrefs.ALPHA_STEPS, MiuiWidgetPrefs.ALPHA_NAMES,
-                MiuiPickupWidgetProvider.isLightTheme(this), paletteTint(), this::pickAlpha);
-    }
+
 
     /**
      * 换透明度档位（v4.2.1：就地更新，不重建整页）。
@@ -318,21 +240,10 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 整页销毁重建一次：预览区会闪、会抖，滚动位置还被重置。
      * 真正需要变的只有「这一条七块 + 预览卡片的背景图」。
      */
-    private void pickAlpha(int idx) {
-        if (idx < 0 || idx >= MiuiWidgetPrefs.ALPHA_STEPS.length) return;
-        if (MiuiWidgetPrefs.alphaIndex(this) == idx) return;   // 点的是当前档，什么都不用做
-        MiuiWidgetPrefs.setAlphaPct(this, MiuiWidgetPrefs.ALPHA_STEPS[idx]);
-        applyToWidget();
-        applyPreviewCardBackground();
-        if (alphaHeadValue != null) {
-            alphaHeadValue.setText(MiuiWidgetPrefs.ALPHA_NAMES[MiuiWidgetPrefs.alphaIndex(this)]);
-        }
-        // 这一拍正在分发这条里某个色块的点击事件，重画要延后
-        if (alphaStrip != null) alphaStrip.post(this::fillAlphaStrip);
-    }
+
 
     /** 预览卡片换背景（深/浅 × 七档透明度，全在 drawable 里） */
-    private void applyPreviewCardBackground() {
+    protected void applyPreviewCardBackground() {
         int res = MiuiPickupWidgetProvider.backgroundRes(this);
         if (previewLarge != null && previewLarge.card != null) {
             previewLarge.card.setBackgroundResource(res);
@@ -343,27 +254,16 @@ public class MiuiWidgetSettingsActivity extends Activity {
     }
 
     /** 色阶块本身的底色（实现见 WidgetThemeMath，桌面与负一屏共用） */
-    private int alphaChipColor(int pct) {
-        return WidgetThemeMath.alphaChipColor(MiuiPickupWidgetProvider.isLightTheme(this), pct);
-    }
 
-    private int paletteIndex() {
-        return WidgetThemeMath.paletteIndex(currentPaletteKey());
-    }
 
-    private String paletteKey(int idx) {
-        return WidgetThemeMath.paletteKey(idx);
-    }
+
+
+
 
     /** 当前生效的配色名（挑色时用临时值，让预览/文案先跟着走） */
-    private String currentPaletteKey() {
-        return tempPalette != null ? tempPalette : MiuiWidgetPrefs.palette(this);
-    }
 
-    private int currentCustomColor() {
-        return (tempPalette != null && "custom".equals(tempPalette))
-                ? tempColor : MiuiWidgetPrefs.customColor(this);
-    }
+
+
 
     /**
      * 「配色」行下面那行小字。
@@ -371,74 +271,33 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>选了具体颜色之后显示的是**颜色本身**（色点 + 色值），不再是「单色」两个字：
      * 「单色」只说明「只有一种颜色」，不说明是哪一种，用户看不出自己选了什么。
      */
-    private String paletteLabel() {
-        return WidgetThemeMath.paletteLabel(currentPaletteKey(), currentCustomColor());
-    }
+
 
     /** 文案前面加一个该配色的色点 */
-    private CharSequence paletteSubText() {
-        int[] pal = MiuiPickupWidgetProvider.rampOf(currentPaletteKey(), currentCustomColor());
-        int dot = (pal != null && pal.length > 0) ? (pal[0] | 0xFF000000) : fg(0xFF);
-        android.text.SpannableString sp =
-                new android.text.SpannableString("■ " + paletteLabel());
-        sp.setSpan(new android.text.style.ForegroundColorSpan(dot), 0, 1,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return sp;
-    }
+
 
     /** row(...) 里那一列：0=标题，1=副标题 */
-    private TextView findRowSubText(LinearLayout row) {
-        for (int i = 0; i < row.getChildCount(); i++) {
-            View v = row.getChildAt(i);
-            if (!(v instanceof LinearLayout)) continue;
-            LinearLayout col = (LinearLayout) v;
-            if (col.getChildCount() >= 2 && col.getChildAt(1) instanceof TextView) {
-                return (TextView) col.getChildAt(1);
-            }
-        }
-        return null;
-    }
+
 
     /** 配色主色（单色时就是主题文字色） */
-    private int paletteTint() {
+    protected int paletteTint() {
         int[] pal = MiuiPickupWidgetProvider.rampOf(currentPaletteKey(), currentCustomColor());
         if (pal != null && pal.length > 0) return pal[0] | 0xFF000000;
         return MiuiPickupWidgetProvider.isLightTheme(this) ? 0xFF252724 : 0xFFF6F1E8;
     }
 
     /** 配色/临时色一变，配色行小字和透明度七块的字色一起跟着变 */
-    private void refreshPaletteTint() {
-        if (paletteValueText != null) paletteValueText.setText(paletteSubText());
-        int[] steps = MiuiWidgetPrefs.ALPHA_STEPS;
-        for (int i = 0; i < alphaChips.size() && i < steps.length; i++) {
-            alphaChips.get(i).setTextColor(readableOn(paletteTint(), alphaChipBg(steps[i])));
-        }
-    }
+
 
     /** 某档透明度色块叠在底衬上的实际颜色（实现见 WidgetThemeMath） */
-    private int alphaChipBg(int pct) {
-        return WidgetThemeMath.alphaChipBg(MiuiPickupWidgetProvider.isLightTheme(this), pct);
-    }
+
 
     /** 让文字色在给定底色上看得清（实现见 WidgetThemeMath） */
-    private static int readableOn(int fg, int bg) {
-        return WidgetThemeMath.readableOn(fg, bg);
-    }
 
-    private int themeIndex() {
-        String t = MiuiWidgetPrefs.theme(this);
-        return "light".equals(t) ? 1 : "system".equals(t) ? 2 : 0;
-    }
 
-    private String themeLabel() {
-        int i = themeIndex();
-        if (i == 1) return "浅色";
-        if (i == 2) {
-            return "跟随系统（当前"
-                    + (MiuiPickupWidgetProvider.isLightTheme(this) ? "浅色" : "深色") + "）";
-        }
-        return "深色";
-    }
+
+
+
 
     /** 负一屏入口：先在桌面添加 MIUI 组件，再长按拖到负一屏。 */
     private void showMiuiGuide() {
@@ -481,60 +340,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
      *
      * <p>位置读不到也照样抓背景：至少壁纸那块能对上，不至于白点一下。
      */
-    private void realign() {
-        if (realigning) return;
-        realigning = true;
-        // 这里以前会弹「正在重新校准…」的 Toast：它正好停在屏幕下方，
-        // 450ms 后的截图会把它一起拍进背景图，预览底部就多出一条灰条。
-        // 抓取页本身会闪一下，够当反馈了，不再用 Toast。
 
-        new Thread(() -> {
-            WidgetPlacement p = null;
-            try {
-                p = WidgetPlacement.remeasure(this);
-            } catch (Throwable t) {
-                android.util.Log.w("PICKUPDEBUG", "realign 读位置失败: " + t);
-            }
-            final WidgetPlacement got = p;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    realigning = false;
-                    return;
-                }
-                if (got == null) {
-                    Toast.makeText(this,
-                            "没读到桌面位置（需要 root 或无障碍权限），先按原有位置更新背景",
-                            Toast.LENGTH_LONG).show();
-                    captureBackdrop();
-                    return;
-                }
-                // 把这次算出的矩形直接带给抓取页，避免它再读一次缓存读到别的值
-                WidgetBackdrop.setPending(got);
-
-                boolean exact = got.fromLauncher || got.fromCalib;
-                if (!exact && a11yEnabled()) {
-                    // 服务开着，但这一刻桌面不在前台、还没读到 → 回桌面停一下就好
-                    Toast.makeText(this,
-                            "位置还是估算的：回桌面停一秒再进来，就能对上",
-                            Toast.LENGTH_LONG).show();
-                    captureBackdrop();
-                    return;
-                }
-                if (!exact) {
-                    // 没有标定、服务也关着：这才是真的需要用户开权限的场景。
-                    // 不直接抓背景 —— 先让他决定，免得抓完再弹窗、页面又被重建。
-                    realigning = false;
-                    showA11yDialog(() -> {
-                        realigning = true;
-                        captureBackdrop();
-                    });
-                    return;
-                }
-                // 走到这里交给抓取页；回来后整页 recreate，realigning 自然复位
-                captureBackdrop();
-            });
-        }, "realign").start();
-    }
 
     /**
      * 按上级开关的状态刷新下级的可用性。
@@ -542,15 +348,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>用「变淡 + 不可点」而不是「隐藏」：隐藏会让用户以为没这个功能；
      * 变淡保留位置和当前值，一眼能看出「它还在，只是现在不生效」。
      */
-    private void refreshSubordinateRows() {
-        boolean on = MiuiWidgetPrefs.showCode(this);
-        if (placeRow != null) {
-            placeRow.setAlpha(on ? 1f : 0.4f);
-        }
-        if (placeSwitch != null) {
-            placeSwitch.setEnabled(on);
-        }
-    }
+
 
     /**
      * 设置卡片（v4.2）：所有「组件长什么样」的选项合并成一张。
@@ -648,23 +446,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
     }
 
     /** 展开/收起配色区，带一次高度过渡，不做成弹窗 */
-    private void togglePalette() {
-        paletteOpen = !paletteOpen;
-        if (settingsCard != null) {
-            android.transition.TransitionManager.beginDelayedTransition(
-                    settingsCard, new android.transition.AutoTransition()
-                            .setDuration(180));
-        }
-        paletteBox.setVisibility(paletteOpen ? View.VISIBLE : View.GONE);
-        if (!paletteOpen) {
-            if (colorPanel != null) colorPanel.setVisibility(View.GONE);
-            if (tempPalette != null) {
-                tempPalette = null;
-                refreshPreview();
-                refreshPaletteTint();
-            }
-        }
-    }
+
 
     /**
      * 配色按钮行：单色（含自定义）+ 四套彩色。
@@ -672,36 +454,10 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>一行五个太挤时按权重让「单色」窄一点（它只有两个字），
      * 四套彩色各占一份 —— 4 个字刚好放得下。
      */
-    private View buildPaletteChips() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
 
-        paletteRow = new LinearLayout(this);
-        paletteRow.setOrientation(LinearLayout.HORIZONTAL);
-        paletteRow.setPadding(0, dp(2), 0, dp(8));
-        fillPaletteRow();
-        box.addView(paletteRow);
-
-        box.addView(buildColorPanel());
-        return box;
-    }
 
     /** 铺满配色按钮行（可重复调用：选中态变了只重画这一行） */
-    private void fillPaletteRow() {
-        if (paletteRow == null) return;
-        paletteRow.removeAllViews();
-        String cur = currentPaletteKey();
-        boolean single = "single".equals(cur) || "custom".equals(cur);
-        addPaletteChip(paletteRow, "单色", null, single, 0.72f, this::toggleColorPanel);
-        addPaletteChip(paletteRow, "雨后彩虹", new int[]{0xFFFF9EC4, 0xFFC6A8FF},
-                "rainbow".equals(cur), 1f, () -> selectPalette("rainbow"));
-        addPaletteChip(paletteRow, "夏日夕阳", new int[]{0xFFFFB067, 0xFFFFD54A},
-                "sunset".equals(cur), 1f, () -> selectPalette("sunset"));
-        addPaletteChip(paletteRow, "极光夜空", new int[]{0xFF7BE0A6, 0xFFC9A2FF},
-                "aurora".equals(cur), 1f, () -> selectPalette("aurora"));
-        addPaletteChip(paletteRow, "樱花初雪", new int[]{0xFFFFC2D8, 0xFFDCC6EC},
-                "sakura".equals(cur), 1f, () -> selectPalette("sakura"));
-    }
+
 
     /**
      * 重画配色按钮行（延后一拍）。
@@ -709,10 +465,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>调用点常常正处在「这一行里某个按钮的点击回调」中，
      * 直接 removeAllViews 会把正在分发事件的视图摘掉。等这一轮分发完再动。
      */
-    private void refreshPaletteRow() {
-        if (paletteRow == null) return;
-        paletteRow.post(this::fillPaletteRow);
-    }
+
 
     /**
      * 页内色盘（点「单色」时从按钮行下面展开）。
@@ -720,16 +473,9 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>不做弹窗：弹窗正好压在实时预览上，把「边调边看」这件事废掉了。
      * 展开在页面里，预览始终在下面露着，选一个色就能看到预览跟着变。
      */
-    private View buildColorPanel() {
-        colorPanel = WidgetAppearanceUi.buildColorPanel(this, P, colorCells,
-                MiuiWidgetPrefs.customColor(this), this::pickTempColor, this::toggleColorPanel, this::confirmTempColor);
-        return colorPanel;
-    }
 
-    private void addPaletteChip(LinearLayout row, String label, int[] gradient,
-                                boolean selected, float weight, Runnable onClick) {
-        WidgetAppearanceUi.addPaletteChip(this, P, row, label, gradient, selected, weight, onClick);
-    }
+
+
 
     /**
      * 四套预设：点一下直接生效。
@@ -737,31 +483,10 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>v4.2.1：不再 {@code recreate()}。整页重建会让预览闪一下、滚动位置回顶，
      * 而实际要变的只有「配色行的小字 + 配色按钮的选中态 + 透明度七块的字色 + 预览行」。
      */
-    private void selectPalette(String key) {
-        MiuiWidgetPrefs.setPalette(this, key);
-        applyToWidget();
-        // 之前可能正停在「挑自定义色」的临时态上：这次选了预设，临时值要作废，
-        // 否则 currentPaletteKey() 还返回临时色，预览会继续画那个颜色。
-        tempPalette = null;
-        if (colorPanel != null) colorPanel.setVisibility(View.GONE);
-        refreshPaletteRow();
-        refreshPaletteTint();
-        refreshPreview();
-    }
+
 
     /** 分段小标题：左标题、右当前值（都为正文色，靠字号区分层级） */
-    private View sectionHead(String title, String value) {
-        LinearLayout h = new LinearLayout(this);
-        h.setOrientation(LinearLayout.HORIZONTAL);
-        h.setGravity(Gravity.CENTER_VERTICAL);
-        h.setPadding(0, dp(10), 0, dp(8));
-        h.addView(UiKit.text(this, title, 14f, P.navInk),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (value != null) {
-            h.addView(UiKit.text(this, value, 12f, P.muteInk));
-        }
-        return h;
-    }
+
 
     /**
      * 底部固定预览（v4.1.0）。
@@ -813,7 +538,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
         return MiuiPickupWidgetProvider.accentColor(this, alpha);
     }
 
-    private View buildPreviewDock(WidgetPlacement pl, boolean onDesktop,
+    protected View buildPreviewDock(WidgetPlacement pl, boolean onDesktop,
                                   int screenW, int screenH) {
 
         LinearLayout dock = new LinearLayout(this);
@@ -1208,35 +933,10 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 第一帧用 20dp、第二帧才换成 nav+10dp，dock 高度一变，上面的预览就往上跳一下，
      * 这就是点按钮时看到的「抖」。
      */
-    private void applyDockInsets(View dock) {
-        int nav = navBarHeightPx();
-        int bottom = Math.max(dp(20), nav > 0 ? nav + dp(10) : dp(30));
-        if (dock.getPaddingBottom() != bottom) {
-            dock.setPadding(dock.getPaddingLeft(), dock.getPaddingTop(),
-                    dock.getPaddingRight(), bottom);
-        }
-    }
+
 
     /** 手势条 / 导航栏高度（px）；拿不到返回 0 */
-    private int navBarHeightPx() {
-        int nav = 0;
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.view.WindowInsets in = getWindowManager()
-                        .getCurrentWindowMetrics().getWindowInsets();
-                if (in != null) {
-                    nav = in.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
-                }
-            }
-        } catch (Throwable ignored) { }
-        if (nav == 0) {
-            try {
-                int id = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-                if (id > 0) nav = getResources().getDimensionPixelSize(id);
-            } catch (Throwable ignored) { }
-        }
-        return nav;
-    }
+
 
     /**
      * 什么时候真的需要「桌面位置读取」。
@@ -1249,54 +949,15 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * ③ 没有 root、读不到桌面库。
      * 所以提示只在「现在是估算」时出现，精确态不打扰。
      */
-    private void showA11yDialog() {
-        showA11yDialog(null);
-    }
+
 
     /**
      * @param onUseEstimate 点「先用估算」后要做的事（重新校准流程里是继续抓背景）；
      *                      为 null 表示只是解释一下
      */
-    private void showA11yDialog(Runnable onUseEstimate) {
-        if (isFinishing() || isDestroyed()) return;
 
-        if (a11yEnabled()) {
-            // 已经开了、只是服务还没读到桌面：这时候再引导去开权限只会让人困惑
-            UiKit.dialog(this, P, R.drawable.ic_pin, "已经开启，还差一步",
-                    "「取件码助手 - 桌面位置读取」是开着的，但刚才桌面被这个页面盖住，"
-                            + "服务读不到它。\n\n"
-                            + "回桌面看一眼再回来（或点右上角「重新校准」前先回一次桌面），"
-                            + "预览就会按实际位置对齐。",
-                    (View) null,
-                    UiKit.primary("知道了", () -> { }));
-            return;
-        }
 
-        UiKit.dialog(this, P, R.drawable.ic_pin, "让预览和桌面完全对齐",
-                "现在的位置是按桌面网格估算的，可能偏几十像素。\n\n"
-                        + "「取件码助手 - 桌面位置读取」是系统的无障碍服务，只读桌面窗口里"
-                        + "我们自己这个组件的位置和尺寸，不读其它应用的内容，也不替你执行任何操作。\n\n"
-                        + "开启后按桌面实际位置对齐；不开启也能用 —— 已经存下的网格参数仍然有效，"
-                        + "但换主题、改桌面网格之后会失准。",
-                (View) null,
-                UiKit.ghost("先用估算", () -> {
-                    if (onUseEstimate != null) onUseEstimate.run();
-                }),
-                UiKit.primary("去开启", () -> {
-                    recalibrateOnResume = true;
-                    openA11ySettings();
-                }));
-    }
 
-    private void openA11ySettings() {
-        try {
-            startActivity(new android.content.Intent(
-                    android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        } catch (Throwable t) {
-            Toast.makeText(this, "打不开系统设置，请到「设置 → 无障碍」里手动开启",
-                    Toast.LENGTH_LONG).show();
-        }
-    }
 
     /** 开一次透明页抓背景，回来刷新界面 */
     /**
@@ -1305,46 +966,11 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * <p>覆盖安装会把它从「已启用」里踢出去（系统认为服务变了），
      * 用户不知道，只会觉得「又不准了」。这里读一次做提示，不申请任何权限。
      */
-    private boolean a11yEnabled() {
-        try {
-            android.view.accessibility.AccessibilityManager am =
-                    (android.view.accessibility.AccessibilityManager)
-                            getSystemService(ACCESSIBILITY_SERVICE);
-            if (am == null) return false;
-            for (android.accessibilityservice.AccessibilityServiceInfo info
-                    : am.getEnabledAccessibilityServiceList(
-                            android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-                android.content.pm.ResolveInfo ri = info.getResolveInfo();
-                if (ri != null && ri.serviceInfo != null
-                        && getPackageName().equals(ri.serviceInfo.packageName)) return true;
-            }
-        } catch (Throwable ignored) { }
-        return false;
-    }
 
-    private void captureBackdrop() {
-        try {
-            android.util.Log.d("PICKUPDEBUG", "captureBackdrop: 启动抓取页");
-            startActivityForResult(
-                    new android.content.Intent(this, BackdropCaptureActivity.class), REQ_BACKDROP);
-        } catch (Throwable t) {
-            Toast.makeText(this, "打不开抓取页：" + t, Toast.LENGTH_LONG).show();
-        }
-    }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_BACKDROP) {
-            // v4.2.1：以前靠整页 recreate 把这个标志位「自然复位」，
-            // 现在不重建页面了，得手动清 —— 否则「重新校准」点过一次就再用不了，
-            // onResume 里的位置检查也会被它一直挡住。
-            realigning = false;
-            if (resultCode == RESULT_OK) rebuildPreviewDock();
-            else Toast.makeText(this,
-                    "没抓到背景（可能需要 root 授权），可以再试一次", Toast.LENGTH_LONG).show();
-        }
-    }
+
+
+
 
     /**
      * 只重画底部预览区（v4.2.1）。
@@ -1353,31 +979,10 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * 设置卡片会重新构建、滚动位置也回到顶上。其实上面那块完全没变，
      * 换掉 dock 一块就够。
      */
-    private void rebuildPreviewDock() {
-        if (rootView == null || previewDock == null) return;
-        int index = rootView.indexOfChild(previewDock);
-        if (index < 0) return;
 
-        boolean onDesktop = WidgetPlacement.hasWidget(this);
-        previewOnDesktop = onDesktop;
-        WidgetPlacement pl = onDesktop ? WidgetPlacement.cached(this) : null;
-        if (pl == null) pl = WidgetPlacement.fallback(this);
-        placement = pl;
-
-        rootView.removeViewAt(index);
-        previewDock = buildPreviewDock(pl, onDesktop, screenW, screenH);
-        rootView.addView(previewDock, index);
-        refreshPreview();
-    }
 
     /** 状态栏高度：整屏铺满后，标题栏要自己让出这一段 */
-    private int statusBarHeight() {
-        try {
-            int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-            if (id > 0) return getResources().getDimensionPixelSize(id);
-        } catch (Throwable ignored) { }
-        return dp(28);
-    }
+
 
     /** 4×2 预览加一行：取件码 左 · 取件地址 中 · ✓ 右。 */
     private void addLargePreviewRow(PreviewPage page, int index, boolean picked,
@@ -1449,54 +1054,7 @@ public class MiuiWidgetSettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
     }
 
-    private void rebuildSegments() {
-        if (fontSeg != null) {
-            fontSeg.removeAllViews();
-            int level = MiuiWidgetPrefs.fontLevel(this);
-            addSeg(fontSeg, "小", level == MiuiWidgetPrefs.FONT_SMALL, () -> {
-                MiuiWidgetPrefs.setFontLevel(this, MiuiWidgetPrefs.FONT_SMALL);
-                rebuildSegments();
-                refreshPreview();
-                applyToWidget();
-            });
-            addSeg(fontSeg, "标准", level == MiuiWidgetPrefs.FONT_NORMAL, () -> {
-                MiuiWidgetPrefs.setFontLevel(this, MiuiWidgetPrefs.FONT_NORMAL);
-                rebuildSegments();
-                refreshPreview();
-                applyToWidget();
-            });
-            addSeg(fontSeg, "大", level == MiuiWidgetPrefs.FONT_LARGE, () -> {
-                MiuiWidgetPrefs.setFontLevel(this, MiuiWidgetPrefs.FONT_LARGE);
-                rebuildSegments();
-                refreshPreview();
-                applyToWidget();
-            });
-        }
-        if (bgSeg != null) {
-            bgSeg.removeAllViews();
-            String t = MiuiWidgetPrefs.theme(this);
-            addSeg(bgSeg, "深色", "dark".equals(t), () -> pickTheme("dark"));
-            addSeg(bgSeg, "浅色", "light".equals(t), () -> pickTheme("light"));
-            addSeg(bgSeg, "跟随系统", "system".equals(t), () -> pickTheme("system"));
-        }
-        if (rowsSeg != null) {
-            rowsSeg.removeAllViews();
-            // v4.0.2：「显示内容」——待取件（默认）/ 全部信息（含已取件）
-            int current = MiuiWidgetPrefs.showMode(this);
-            addSeg(rowsSeg, "只看待取件", current == MiuiWidgetPrefs.SHOW_PENDING, () -> {
-                MiuiWidgetPrefs.setShowMode(this, MiuiWidgetPrefs.SHOW_PENDING);
-                rebuildSegments();
-                refreshPreview();
-                applyToWidget();
-            });
-            addSeg(rowsSeg, "全部信息", current == MiuiWidgetPrefs.SHOW_ALL, () -> {
-                MiuiWidgetPrefs.setShowMode(this, MiuiWidgetPrefs.SHOW_ALL);
-                rebuildSegments();
-                refreshPreview();
-                applyToWidget();
-            });
-        }
-    }
+
 
     /**
      * 换组件背景色（深色 / 浅色 / 跟随系统）—— 就地更新，不重建整页（v4.2.1）。
@@ -1509,33 +1067,11 @@ public class MiuiWidgetSettingsActivity extends Activity {
      * （浅色底 vs 深色底）、预览卡片的背景 drawable、预览里的文字色。
      * 逐个就地换掉，页面的滚动位置和预览图都不用动。
      */
-    private void pickTheme(String key) {
-        if (key == null || key.equals(MiuiWidgetPrefs.theme(this))) return;
-        MiuiWidgetPrefs.setTheme(this, key);
-        applyToWidget();
-        fillAlphaStrip();          // 七块色阶的底色/字色跟着深浅走
-        applyPreviewCardBackground();
-        refreshPreview();          // 预览行按新主题重新取色
-        refreshPaletteTint();      // 「配色」小字里的色点（单色时取主题文字色）
-        // 这一拍正在分发 bgSeg 里某个按钮的点击事件，重建这一段要延后
-        if (bgSeg != null) bgSeg.post(this::rebuildSegments);
-    }
 
-    private void addSeg(LinearLayout parent, String label, boolean selected, Runnable onClick) {
-        TextView tv = UiKit.text(this, label, 13.5f, selected ? P.onAccent : P.accentInk);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
-        tv.setPadding(0, dp(10), 0, dp(10));
-        GradientDrawable bg = UiKit.bg(selected ? P.accent : P.chipBg, this, 12);
-        tv.setBackground(bg);
-        tv.setOnClickListener(v -> onClick.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(3), 0, dp(3), 0);
-        parent.addView(tv, lp);
-    }
 
-    private void refreshPreview() {
+
+
+    protected void refreshPreview() {
         if (previewLarge == null || previewSmall == null) return;
         refreshLargePreview(previewLarge);
         refreshSmallPreview(previewSmall);
@@ -1622,11 +1158,28 @@ public class MiuiWidgetSettingsActivity extends Activity {
         if (showAll) addSmallPreviewRow(page, shown++, true, "09-8-7654");
     }
 
-    private void applyToWidget() {
-        MiuiPickupWidgetProvider.refreshAsync(this);
-    }
 
-    private int dp(float v) {
-        return UiKit.dp(this, v);
-    }
+
+
+
+    // ===== WidgetSettingsBaseActivity 的偏好 / Provider 钩子 =====
+    @Override protected int prefFontLevel() { return MiuiWidgetPrefs.fontLevel(this); }
+    @Override protected void prefSetFontLevel(int level) { MiuiWidgetPrefs.setFontLevel(this, level); }
+    @Override protected String prefTheme() { return MiuiWidgetPrefs.theme(this); }
+    @Override protected void prefSetTheme(String v) { MiuiWidgetPrefs.setTheme(this, v); }
+    @Override protected int prefShowMode() { return MiuiWidgetPrefs.showMode(this); }
+    @Override protected void prefSetShowMode(int mode) { MiuiWidgetPrefs.setShowMode(this, mode); }
+    @Override protected boolean prefShowCode() { return MiuiWidgetPrefs.showCode(this); }
+    @Override protected String prefPalette() { return MiuiWidgetPrefs.palette(this); }
+    @Override protected void prefSetPalette(String v) { MiuiWidgetPrefs.setPalette(this, v); }
+    @Override protected int prefCustomColor() { return MiuiWidgetPrefs.customColor(this); }
+    @Override protected void prefSetCustomColor(int color) { MiuiWidgetPrefs.setCustomColor(this, color); }
+    @Override protected int prefAlphaIndex() { return MiuiWidgetPrefs.alphaIndex(this); }
+    @Override protected int[] prefAlphaSteps() { return MiuiWidgetPrefs.ALPHA_STEPS; }
+    @Override protected String[] prefAlphaNames() { return MiuiWidgetPrefs.ALPHA_NAMES; }
+    @Override protected void prefSetAlphaPct(int pct) { MiuiWidgetPrefs.setAlphaPct(this, pct); }
+    @Override protected boolean prefIsLightTheme() { return MiuiPickupWidgetProvider.isLightTheme(this); }
+    @Override protected int[] prefRampOf(String key, int color) { return MiuiPickupWidgetProvider.rampOf(key, color); }
+    @Override protected void prefRefreshWidget() { MiuiPickupWidgetProvider.refreshAsync(this); }
+
 }
