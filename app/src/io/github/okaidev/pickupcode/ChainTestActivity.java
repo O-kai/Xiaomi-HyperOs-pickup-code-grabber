@@ -367,6 +367,7 @@ public class ChainTestActivity extends Activity {
         new Thread(() -> {
             final String wrote;
             final String dedup;
+            final String diag;
             try {
                 android.os.Bundle extras = new android.os.Bundle();
                 // 必须与第 2 步解析用同一个发送方：Provider 侧会拿它去做用户规则号码匹配，
@@ -387,9 +388,11 @@ public class ChainTestActivity extends Activity {
                         "onSms", null, extras);
                 String r = res == null ? null : res.getString("result");
                 wrote = (r == null) ? "" : r.replace("[", "").replace("]", "").trim();
-                // 去重命中情况在写入线程里紧接着读取，与原实现时序一致
-                String d = TodoWriter.getLastDedupHits();
-                dedup = (d == null) ? "" : d;
+                // 用本次回执里的 dedup_count / diag，不再读进程级全局变量：
+                // 并发真短信会覆盖 lastDedupHits / lastWriteDiag，导致结果页串味（旧审计 T7）。
+                int dedupCount = res == null ? 0 : res.getInt("dedup_count", 0);
+                dedup = dedupCount > 0 ? String.valueOf(dedupCount) : "";
+                diag = res == null ? "" : res.getString("diag", "");
             } catch (final Throwable t) {
                 final String msg = String.valueOf(t.getMessage());
                 runOnUiThread(() -> UiKit.dialog(this, UiKit.palette(this),
@@ -397,7 +400,7 @@ public class ChainTestActivity extends Activity {
                         UiKit.primary("知道了", null)));
                 return;
             }
-            runOnUiThread(() -> showWriteResult(wrote, dedup));
+            runOnUiThread(() -> showWriteResult(wrote, dedup, diag));
         }).start();
     }
 
@@ -407,8 +410,9 @@ public class ChainTestActivity extends Activity {
      *
      * @param wrote  写入返回的取件码串（空串=没写进去）
      * @param dedup  本次命中的去重记录（空串=未命中）
+     * @param diag   本次写入失败诊断（来自 Provider 回执，避免并发串味）
      */
-    private void showWriteResult(String wrote, String dedup) {
+    private void showWriteResult(String wrote, String dedup, String diag) {
         if (isFinishing() || isDestroyed()) return;
         String title, msg;
         // v3.0.0 修复：必须先判「是否命中去重」。
@@ -421,10 +425,12 @@ public class ChainTestActivity extends Activity {
                     + "说明整条链路是通的，且不会重复打扰你。\n\n"
                     + "想看写入效果？换一条没测过的短信再试一次即可。";
         } else if (wrote.isEmpty()) {
-            String diag = TodoWriter.getLastWriteDiag();
-            if (diag.length() > 160) diag = diag.substring(0, 160) + "…";
+            String d = diag == null ? "" : diag;
+            if (d.isEmpty()) d = TodoWriter.getLastWriteDiag();
+            if (d == null) d = "";
+            if (d.length() > 160) d = d.substring(0, 160) + "…";
             title = "写入未成功";
-            msg = "解析出了取件码，但写入这步没通过。\n\n可能原因：\n" + diag
+            msg = "解析出了取件码，但写入这步没通过。\n\n可能原因：\n" + d
                     + "\n\n可回主界面点「规则 → 排查问题向导」按向导定位。";
         } else {
             title = "全链路已跑通";

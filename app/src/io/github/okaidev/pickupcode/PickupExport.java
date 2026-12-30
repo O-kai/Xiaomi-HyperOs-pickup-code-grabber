@@ -119,6 +119,10 @@ public final class PickupExport {
             res.error = "文件是空的";
             return res;
         }
+        if (text.length() > MAX_IMPORT_CHARS) {
+            res.error = "文件过大（最多 5MB）";
+            return res;
+        }
         JSONObject root;
         try {
             root = new JSONObject(text);
@@ -129,6 +133,10 @@ public final class PickupExport {
         JSONArray arr = root.optJSONArray("records");
         if (arr == null) {
             res.error = "文件里没有 records 列表，可能不是本模块导出的记录";
+            return res;
+        }
+        if (arr.length() > MAX_ROWS) {
+            res.error = "记录过多（最多 " + MAX_ROWS + " 条）";
             return res;
         }
         for (int i = 0; i < arr.length(); i++) {
@@ -167,6 +175,10 @@ public final class PickupExport {
             res.error = "文件是空的";
             return res;
         }
+        if (text.length() > MAX_IMPORT_CHARS) {
+            res.error = "文件过大（最多 5MB）";
+            return res;
+        }
         String[] lines = text.split("\r?\n");
         int start = 0;
         // 跳过 BOM
@@ -182,6 +194,10 @@ public final class PickupExport {
                 res.error = "CSV 表头不对，应以 code,source,place,receivedAt,status,pickedAt 开头";
                 return res;
             }
+        }
+        if (lines.length - start > MAX_ROWS) {
+            res.error = "记录过多（最多 " + MAX_ROWS + " 条）";
+            return res;
         }
         for (int i = start; i < lines.length; i++) {
             String line = lines[i];
@@ -262,6 +278,10 @@ public final class PickupExport {
         }
         return sb.toString().trim();
     }
+
+    /** 单次导入上限：文件字符数 / 记录条数（异常大文件不应把内存或数据库拖垮）。 */
+    public static final int MAX_IMPORT_CHARS = 5 * 1024 * 1024;
+    public static final int MAX_ROWS = 20_000;
 
     /** 来源 / 地点字段的长度上限（导出/导入共用）。 */
     public static final int MAX_FIELD_CHARS = 200;

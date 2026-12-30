@@ -740,6 +740,10 @@ public final class PickupRepository {
     public ImportResult importRowsSync(List<PickupRow> rows) {
         ImportResult res = new ImportResult();
         if (rows == null || rows.isEmpty()) return res;
+        if (rows.size() > PickupExport.MAX_ROWS) {
+            res.error = "记录过多（最多 " + PickupExport.MAX_ROWS + " 条）";
+            return res;
+        }
         long now = System.currentTimeMillis();
         for (PickupRow row : rows) {
             try {

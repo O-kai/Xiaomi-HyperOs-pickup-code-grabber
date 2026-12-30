@@ -822,11 +822,12 @@ public class TodoWriter {
                     + " out=" + r.output.trim());
             if (r.ok()) {
                 lastWriteDiag = "OK（常驻 root 通道）";
-                // 已经付过一次 root 的代价了：顺手把跨进程配置快照同步出去、
-                // 并把旧版本留在 /data/local/tmp 的 sqlite3 + 依赖库清掉。
-                // 两件事复用同一个常驻通道，不会再多弹一次授权框。
+                // 已经付过一次 root 的代价了：顺手把跨进程配置快照同步出去。
+                // ProcessSync.flushIfReady 只是调度到后台单线程（180ms 去抖），不会阻塞锁。
+                // 旧版本残留清理（Repair.autoCleanupLegacyOnce）需要再跑 RootShell.exec，
+                // 曾放在这里导致 DEDUP_LOCK 内多等最多 20s；改由完整体检/手动清理触发，
+                // 不再占用写库临界区（2026-12-31 审批）。
                 try { ProcessSync.flushIfReady(ctx); } catch (Throwable ignored) { }
-                try { Repair.autoCleanupLegacyOnce(ctx); } catch (Throwable ignored) { }
                 return r.output;
             }
             lastWriteDiag = "常驻通道执行失败 exit=" + r.code

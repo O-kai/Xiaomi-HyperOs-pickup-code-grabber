@@ -144,7 +144,9 @@ public final class RootShell {
     public static Result execResult(String script, long timeoutMs) {
         synchronized (LOCK) {
             try {
-                if (!ensureShell()) return null;
+                // 建 shell 与执行共用本次预算：此前 ensureShell 固定 20s，叠加 exec 的 15s
+                // 最坏要等 35s（且发生在写库锁内），调用方的超时形同虚设。
+                if (!ensureShell(timeoutMs)) return null;
                 int id = ++seq;
                 String marker = "__PC_END_" + id + "__";
                 writer.write(script);
@@ -210,6 +212,11 @@ public final class RootShell {
 
     /** 建立（或复用）常驻 shell。必须在 LOCK 内调用。 */
     private static boolean ensureShell() throws Exception {
+        return ensureShell(DEFAULT_TIMEOUT_MS);
+    }
+
+    /** 建立（或复用）常驻 shell；budgetMs 为本次建 shell 的时间预算（不超过默认 20s）。 */
+    private static boolean ensureShell(long budgetMs) throws Exception {
         if (proc != null && proc.isAlive() && writer != null && reader != null) {
             return true;
         }
@@ -219,7 +226,8 @@ public final class RootShell {
         Exception lastErr = null;
         // 所有候选共享同一个总预算：路径不存在时进程会立刻退出（快速换下一个），
         // 不会出现「su 已退出 → 每个路径都傻等 20 秒」的 9×20s 卡死。
-        final long overallDeadline = System.currentTimeMillis() + DEFAULT_TIMEOUT_MS;
+        long budget = Math.max(1L, Math.min(DEFAULT_TIMEOUT_MS, budgetMs));
+        final long overallDeadline = System.currentTimeMillis() + budget;
         for (String suBin : SU_BINS) {
             if (System.currentTimeMillis() >= overallDeadline) break;
             Process p = null;
@@ -252,7 +260,7 @@ public final class RootShell {
                 errDrain.start();
 
                 proc = p;
-                final BlockingQueue<String> q = new ArrayBlockingQueue<>(256);
+                final BlockingQueue<String> q = new ArrayBlockingQueue<>(1024);
                 lines = q;
                 readerThread = new Thread(() -> {
                     try {

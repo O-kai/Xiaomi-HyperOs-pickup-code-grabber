@@ -322,6 +322,7 @@ public class TodoProvider extends ContentProvider {
             r.putInt("written_count", wrote.size());
             r.putInt("dedup_count", outcome.dedupCount);
             r.putInt("failed_count", outcome.failedCount);
+            r.putString("diag", outcome.diagnostic == null ? "" : outcome.diagnostic);
             r.putString("result", wrote.toString());   // 兼容旧调用方
             return r;
         }

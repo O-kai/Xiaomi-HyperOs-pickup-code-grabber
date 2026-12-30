@@ -88,10 +88,8 @@ public final class LauncherProbe {
             FileWriter w = new FileWriter(f, false);
             w.write(sb.toString());
             w.close();
-            try {
-                // 让 App 侧（root 读）一定能读到
-                f.setReadable(true, false);
-            } catch (Throwable ignored) { }
+            // 不设 world-readable：App 侧通过 root（WidgetPlacement）读取该文件，
+            // root 可读任意文件；放开给其他 App 只会扩大桌面布局的暴露面（2026-12-31 审批）。
             log("LauncherProbe wrote " + sb.toString().trim());
         } catch (Throwable t) {
             log("LauncherProbe probe err: " + t);

@@ -66,7 +66,8 @@ public class Diagnostics {
 
     /** Modern configuration IPC does not rely on file labels or su. */
     private static Check checkConfigLabels() {
-        boolean ready = FrameworkClient.connected() && HookConfig.published();
+        boolean ready = FrameworkClient.connected()
+                && (HookConfig.published() || HookConfig.hasSnapshot());
         return new Check("配置快照", ready, ready
                 ? "配置通过框架远程偏好同步，无需 root 或公开文件"
                 : "等待框架确认配置同步；本地设置已保留");

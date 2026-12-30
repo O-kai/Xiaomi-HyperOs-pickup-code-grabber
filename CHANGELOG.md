@@ -26,7 +26,7 @@
 - 第二轮结构拆分（行为不变、旧入口保留转调）：`UiKit` → `UiDialog` / `UiSwitch` / `UiSplitRow`；`TodoWriter` → `TodoContent` / `TodoNubia`；`Diagnostics` → `DiagReport`；桌面与负一屏设置页共用 `WidgetThemeMath` / `WidgetAppearanceUi`；`LauncherActivity` → `AppLinks` / `AppTexts` / `AboutUi`。新增纯逻辑单测。
 - 第三轮拆分：组件设置页公共基类 `WidgetSettingsBaseActivity`（两端 44 个重复方法上移）；`Diagnostics` 探针 → `DiagProbes`；`LauncherActivity` 工具 → `LauncherUtils`、升级提示 → `UpgradeNotice`。行为不变。
 - 新增组合场景数据形态边界回归 `ComboDataShapeTest`（D3–D12，31 项）：无地点占位、超长码/2 位码边界、SQL 转义、LIKE 子串防误伤、正文上限、语义排除、跨年事件时间、去重 500 条淘汰。
-- 独立审批修补（2026-12-31，详见 `docs/AUDIT-2026-12-31.md`）：配置快照黑名单缺省 fail-open 修复（未设置时推送默认词表、旧快照缺字段回落默认）；兜底直写 `SystemDirectWriter` 的 su 子进程加 15s 超时、临时文件唯一化、su 路径统一；ColorOS 便签 `raw_text` 做 HTML 转义（D13，`ComboDataShapeTest` 扩到 D3–D13 34 项）；分条通知「已取件」后撤销；异步回调弹窗补生命周期保护；导入 JSON/CSV 的码与来源/地点做长度与控制字符校验（`DataTest` 95 项）；不再回写陈旧的 `todo_mode`；`markDone` 校验与纯数字码统一；`ProcessSync` 去反射、旧目录文案/注释同步；`Locale.ROOT` 修正。门禁：离线回归 24 项全绿、Gradle 单测 93/0、lint 0 Error / 329 Warning、生产签名 APK 构建与 K90 覆盖安装正常。
+- 独立审批修补（2026-12-31，详见 `docs/AUDIT-2026-12-31.md`）：配置快照黑名单缺省 fail-open 修复（未设置时推送默认词表、旧快照缺字段回落默认）；兜底直写 `SystemDirectWriter` 的 su 子进程加 15s 超时、临时文件唯一化、su 路径统一；ColorOS 便签 `raw_text` 做 HTML 转义（D13，`ComboDataShapeTest` 扩到 D3–D13 34 项）；分条通知「已取件」后撤销；异步回调弹窗补生命周期保护；导入 JSON/CSV 的码与来源/地点做长度/控制字符/大小/行数校验（`DataTest` 97 项）；不再回写陈旧的 `todo_mode`；`markDone` 校验与纯数字码统一；`ProcessSync` 去反射、旧目录文案/注释同步；`Locale.ROOT` 修正；`RootShell` 建 shell 共享超时预算与队列扩大、写库锁内旧残留清理移出；`HookConfig` 快照就绪判定；桌面探针去 world-readable；链路测试改读 Provider 回执。门禁：离线回归 24 项全绿、Gradle 单测 93/0、lint 0 Error / 328 Warning、生产签名 APK 构建与 K90 覆盖安装冷启动正常。
 - 本地审计目录 `_tmp/` 与临时产物 `artifacts/` 加入 `.gitignore`。
 
 ## [4.5.0] - 2026-12-26 · 小米负一屏组件与 App 内包裹提取

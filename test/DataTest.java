@@ -218,6 +218,13 @@ public class DataTest {
                 "len=" + (er.rows.isEmpty() ? -1 : er.rows.get(0).source.length()));
         check("异常地点控制字符被清理", er.rows.size() == 1
                 && !er.rows.get(0).place.contains("\n"), er.rows.isEmpty() ? "" : er.rows.get(0).place);
+        String huge = new String(new char[PickupExport.MAX_IMPORT_CHARS + 1]).replace('\0', 'a');
+        check("超大 JSON 导入被拒", !PickupExport.fromJson(huge).ok(), "size limit");
+        StringBuilder csvHuge = new StringBuilder(PickupExport.CSV_HEADER).append('\n');
+        for (int i = 0; i <= PickupExport.MAX_ROWS; i++) {
+            csvHuge.append("12-3-4567,a,b,1,PENDING,0\n");
+        }
+        check("超多行 CSV 导入被拒", !PickupExport.fromCsv(csvHuge.toString()).ok(), "row limit");
     }
 
     // ==================== 规则完整性 ====================
