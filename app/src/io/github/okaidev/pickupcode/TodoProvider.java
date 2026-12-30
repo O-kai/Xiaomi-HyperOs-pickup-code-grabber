@@ -32,6 +32,8 @@ public class TodoProvider extends ContentProvider {
     private static final String METHOD_SELFTEST = "selftest";
 
     private static final int MAX_BODY_CHARS = 4000;
+    /** P2-2：按调用方 UID 做速率限制，防止白名单身份被异常高频触发 */
+    private static final IpcRateLimiter RATE_LIMITER = new IpcRateLimiter();
     private static final int MAX_SENDER_CHARS = 128;
     private static final long MAX_FUTURE_SKEW_MS = 24L * 60L * 60L * 1000L;
 
@@ -70,6 +72,10 @@ public class TodoProvider extends ContentProvider {
     public Bundle call(String method, String arg, Bundle extras) {
         final Context ctx = getContext();
         final int callingUid = Binder.getCallingUid();
+        if (!RATE_LIMITER.allow(callingUid, System.currentTimeMillis())) {
+            Log.w(TAG, "IPC rate limited: method=" + method + " " + CallerPolicy.describe(ctx, callingUid));
+            return error("rate_limited");
+        }
 
         if ("appParcelEnabled".equals(method) || "onAppParcel".equals(method)) {
             if (!CallerPolicy.isAppParcelUid(ctx, callingUid, arg)) {

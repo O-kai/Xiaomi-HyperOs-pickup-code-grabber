@@ -64,6 +64,8 @@ public class UserRules {
     public static final int MAX_RULES = 20;
     /** 正则长度上限——超长正则几乎必然是冗余或恶意构造 */
     private static final int MAX_PATTERN_LEN = 300;
+    /** 实际进入正则的正文长度上限——避免超长文本放大回溯，卡住短信处理线程 */
+    public static final int MAX_MATCH_TEXT = 1024;
 
     // ==================== 发送方匹配模式 ====================
     /** 全局规则：不限制发送方，任何短信都走这条规则 */
@@ -250,6 +252,12 @@ public class UserRules {
         return "u_" + seq + "_" + (seq * 7919);
     }
 
+    /** 只把前 MAX_MATCH_TEXT 个字符交给正则匹配；超出部分不参与，避免 ReDoS 放大。 */
+    static String matchInput(String sms) {
+        if (sms == null) return null;
+        return sms.length() <= MAX_MATCH_TEXT ? sms : sms.substring(0, MAX_MATCH_TEXT);
+    }
+
     private static SharedPreferences sp(Context ctx) {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -306,6 +314,8 @@ public class UserRules {
             {"(?<!\\?)[+*](?<!\\\\)[+*]", "量词重复叠加（如 a+*），可能导致灾难性回溯"},
             // 相邻的 .*
             {"\\.\\*[^)]{0,4}\\.\\*", "相邻的 .* 可能导致灾难性回溯"},
+            // 多分支再套量词：(a|aa)+ 这类「分支有公共前缀」的结构是经典指数回溯
+            {"\\((?:\\?:)?[^()]*\\|[^()]*\\)[+*]", "括号内多分支再套量词（如 (a|aa)+），可能导致指数级回溯"},
     };
 
     static String scanDangerous(String regex) {
@@ -480,7 +490,7 @@ public class UserRules {
     /** 按规则匹配取件码 */
     static String matchCode(Rule r, String sms) {
         if (r == null || r.pCode == null || sms == null) return null;
-        Matcher m = r.pCode.matcher(sms);
+        Matcher m = r.pCode.matcher(matchInput(sms));
         if (!m.find()) return null;
         int g = r.codeGroup;
         if (g < 0 || g > m.groupCount()) return null;
@@ -505,13 +515,14 @@ public class UserRules {
      */
     public static String[] tryMatch(List<Rule> rules, String sender, String sms) {
         if (rules == null || rules.isEmpty() || sms == null) return null;
+        final String text = matchInput(sms);
         for (Rule r : sortedBySpecificity(rules)) {
             if (!r.enabled || !r.compiledOk || r.pCode == null) continue;
             if (!senderMatches(r, sender)) continue;
 
             List<String> codes;
             try {
-                codes = matchCodes(r, sms);
+                codes = matchCodes(r, text);
             } catch (Throwable ignored) {
                 codes = new ArrayList<>();
             }
@@ -521,11 +532,11 @@ public class UserRules {
             String source = null;
             String place = null;
             if (r.source != null && !r.source.trim().isEmpty()) {
-                source = interpolate(r.source, first, r, sms);
+                source = interpolate(r.source, first, r, text);
             }
             if (r.placeRegex != null && r.pPlace != null) {
                 try {
-                    Matcher pm = r.pPlace.matcher(sms);
+                    Matcher pm = r.pPlace.matcher(text);
                     if (pm.find()) {
                         int g = r.placeGroup;
                         if (g >= 0 && g <= pm.groupCount()) {
@@ -535,7 +546,7 @@ public class UserRules {
                 } catch (Throwable ignored) { }
             }
             if ((place == null || place.isEmpty()) && r.place != null && !r.place.trim().isEmpty()) {
-                place = interpolate(r.place, first, r, sms);
+                place = interpolate(r.place, first, r, text);
             }
             lastHitRule = r;   // 溯源：记录本次命中的是哪条用户规则（供 UI 展示"用了哪条规则"）
             return new String[]{String.join(";", codes), source, place};
@@ -573,6 +584,7 @@ public class UserRules {
     static List<String> matchCodes(Rule r, String sms) {
         List<String> out = new ArrayList<>();
         if (r == null || r.pCode == null || sms == null) return out;
+        sms = matchInput(sms);
 
         Matcher m = r.pCode.matcher(sms);
         while (m.find()) {

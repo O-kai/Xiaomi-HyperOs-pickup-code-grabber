@@ -144,7 +144,7 @@ public class MiuiPickupWidgetProvider extends AppWidgetProvider {
             // only handles android.appwidget.action.APPWIDGET_UPDATE.
             int[] ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS);
             if (ids == null) ids = intent.getIntArrayExtra("appWidgetIds");
-            if (ids != null) onUpdate(context, AppWidgetManager.getInstance(context), ids);
+            if (ids != null && ids.length > 0) onUpdate(context, AppWidgetManager.getInstance(context), ids);
             return;
         }
         super.onReceive(context, intent);

@@ -28,6 +28,21 @@ public class UserRulesTest {
         check("放行正常正则 凭([A-Za-z0-9-]+)到", UserRules.scanDangerous("凭([A-Za-z0-9-]+)到") == null);
         check("放行带量词的正常正则 \\d{3,9}", UserRules.scanDangerous("\\d{3,9}") == null);
         check("拦截超长正则", UserRules.scanDangerous(longPattern(400)) != null);
+        check("拦截多分支套量词 (a|aa)+", UserRules.scanDangerous("(a|aa)+$") != null);
+
+        // ========== 正文长度上限（P2-3：防 ReDoS 放大） ==========
+        System.out.println("\n=== 正文长度上限 ===");
+        check("matchInput 截断到上限",
+                UserRules.matchInput(repeat("a", 3000)).length() == UserRules.MAX_MATCH_TEXT);
+        UserRules.Rule capRule = rule("长文本", "取件码(\\d{4})");
+        UserRules.compileRule(capRule);
+        List<UserRules.Rule> capList = new ArrayList<>();
+        capList.add(capRule);
+        check("上限内前段仍能匹配",
+                "1234".equals(UserRules.tryMatch(capList, "any", "取件码1234" + repeat("x", 5000)) == null
+                        ? null : UserRules.tryMatch(capList, "any", "取件码1234" + repeat("x", 5000))[0]));
+        check("超出上限的后段不参与匹配",
+                UserRules.tryMatch(capList, "any", repeat("x", 5000) + "取件码1234") == null);
 
         // ========== 防线2：强制自测样本 ==========
         System.out.println("\n=== 防线2：强制自测样本 ===");

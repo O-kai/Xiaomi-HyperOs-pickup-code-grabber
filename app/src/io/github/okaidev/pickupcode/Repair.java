@@ -278,7 +278,10 @@ public class Repair {
             sb.append("rm -f ").append(f).append("; ");
         }
         sb.append("rm -f ").append(RuntimePaths.HOOK_TRACE_FILE).append("; ");
+        sb.append("rm -f ").append(RuntimePaths.SYNC_DIR).append("/hook_trace*.log; ");
         sb.append("rm -f ").append(RuntimePaths.HOOK_TRACE_RADIO_FILE).append("; ");
+        sb.append("rm -f ").append(RuntimePaths.WIDGET_BACKDROP_TMP).append("; ");
+        sb.append("rm -f ").append(RuntimePaths.SELFTEST_DB).append("; ");
         sb.append("rmdir ").append(RuntimePaths.SYNC_DIR).append(" 2>/dev/null; ");
         sb.append("ls ").append(RuntimePaths.SYNC_DIR).append(" 2>&1 | head -5; ");
         sb.append("echo PURGE_DONE");
@@ -316,6 +319,8 @@ public class Repair {
         String cmd = "rm -f " + L + "/sqlite3 " + L + "/sqlite3.bak "
                 + L + "/*.sql " + L + "/*.db " + L + "/wtest 2>/dev/null; "
                 + "rm -rf " + L + "/lib 2>/dev/null; "
+                + "rm -f " + RuntimePaths.WIDGET_BACKDROP_TMP + " "
+                + RuntimePaths.SELFTEST_DB + " " + L + "/hook_trace*.log 2>/dev/null; "
                 + "ls -l " + L + " 2>&1 | head -20; echo CLEAN_DONE";
         String[] r = Diagnostics.suExecPublic(cmd, 20);
         String out = r == null ? "" : (r[0] == null ? "" : r[0]);
@@ -398,7 +403,7 @@ public class Repair {
         // suExec 会把命令里的双引号换成单引号（cmd.replace("\"", "'")），
         // 内联 SQL 会被 shell 当成字符串字面量，执行必然失败——
         // 这也是本类 runSqlFile() 存在的同一个原因。
-        String db = "/data/local/tmp/pickup_selftest.db";
+        String db = RuntimePaths.SELFTEST_DB;
         String sqlPath = null;
         try {
             File sf = new File(ctx.getCacheDir(), "pickup_selftest.sql");

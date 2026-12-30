@@ -1,0 +1,66 @@
+# 审计 P2 项处置记录（2026-12-30 · 4.5.0.dev）
+
+> 对应 `_tmp/audit-report-20261221.md` 的 P2-1 ~ P2-6。原则：低风险、可回归的先落地；
+> 涉及系统链路或大改动的保留现状并写清原因，不做一次性大重构。
+
+## P2-1 targetSdk 34 兼容性
+
+- **状态**：已升级 `targetSdk 34 → 35`（`app/build.gradle`），版本进入 `4.5.0.dev(451)`。
+- **依据**：
+  - 随包 `assets/sqlite3/sqlite3` 与 `lib/*.so` 的 ELF `PT_LOAD` 对齐均为 **16384**，满足 16KB 页设备。
+  - 主题加 `android:windowOptOutEdgeToEdgeEnforcement=true`（AppTheme.NoActionBar / Dark / Wallpaper / Transparent），
+    保持现有自绘布局，避免 targetSdk 35 强制 edge-to-edge 后状态栏/手势条遮挡。
+  - K90（Android 17 / API 37）覆盖安装实测：首页、设置、取件记录、负一屏/桌面组件正常，无 crash。
+- **保留项**：完整 edge-to-edge 适配与 targetSdk 36+（predictive back / 大屏适配）另立专项，不混入本版。
+
+## P2-2 导出组件攻击面
+
+- **状态**：已做保守加固。
+  - `WidgetAddActivity`：API 34+ 在能取到调用方包名时用 `getLaunchedFromPackage()` 校验，只接受默认桌面、
+    系统或自身拉起；取不到调用方（null，例如 adb shell）时保持旧行为不阻断（真机桌面静态快捷方式入口不受影响）。
+  - `MiuiPickupWidgetProvider` / `MiuiSmallPickupWidgetProvider`：自定义 `miui.appwidget.action.APPWIDGET_UPDATE`
+    必须带非空 `appWidgetIds` 才触发刷新。
+  - `TodoProvider`：保留原有 UID/包名白名单，新增按调用方 UID 的 60 秒 120 次速率限制
+    （`IpcRateLimiter`，超限返回 `rate_limited`）。
+- **保留项**：`TodoProvider` 仍必须 exported（系统进程唤醒）；`WidgetAddActivity` 在 API < 34 或调用方包名为 null
+  时无法校验；MIUI 自定义广播仍可被伪造触发刷新（仅资源消耗，不涉及数据读写）。如后续要更严格，需要系统级签名权限方案，
+  会牵动桌面/系统广播链路，暂不冒险。
+
+## P2-3 用户正则运行时 ReDoS
+
+- **状态**：已落地。
+  - `UserRules`：正文进入正则前统一截断到 `MAX_MATCH_TEXT = 1024`（`matchInput`，覆盖 `matchCode`/`matchCodes`/`tryMatch`/地点正则）。
+  - `UserRules.scanDangerous` 新增拦截「括号内多分支再套量词」（如 `(a|aa)+`）。
+  - `PickupExtractor` 增加 `MAX_BODY_CHARS = 4096` 的正文兜底截断（Provider 入口本身已限制 4000）。
+  - 回归：`UserRulesTest` 增加多分支套量词拦截、正文上限截断、超长后段不参与匹配等断言。
+- **保留项**：Java `Pattern` 无协作式中断；仍建议后续评估更严格的正则子集或 RE2/J，但不阻塞当前版本。
+
+## P2-4 跨进程残留文件口径
+
+- **状态**：已收口。
+  - `RuntimePaths` 集中声明 `WIDGET_BACKDROP_TMP`（`/data/local/tmp/pickup_bd.png`）与
+    `SELFTEST_DB`（`/data/local/tmp/pickup_selftest.db`）；`WidgetBackdrop` / `Repair` 改为引用常量。
+  - `Repair.cleanupLegacy` 与 `purgeSyncDir` 清理范围补上上述临时文件；卸载说明补充 Hook 轨迹文件。
+- **现状口径**：
+  - 卸载时系统自动删：应用私有目录（含 sqlite3/依赖库、Room、设置、诊断事件）。
+  - 仍在 `/data/local/tmp/pickup_sqlite/` 的少量文本：`app_state.json`、`enable_noti_hook`、`user_rules.json`
+    （约 5KB；系统进程免 root 读取所必需）；「卸载前清理 → 彻底清理」可全部删除。
+  - 导出诊断可能创建 `hook_trace.log` / `/data/misc/radio/pickup_hook_trace.log`；彻底清理会一并删除。
+
+## P2-5 架构文档超前与超大文件
+
+- **状态**：部分完成，按渐进方式推进。
+  - `docs/ARCHITECTURE-4.0.md` 增加现状校正，第二节改为实际单 `:app` 模块结构，目标多模块标注为未落地。
+  - `docs/TOOLCHAIN.md` 按实际工具链重写（Gradle 9.3.1 / AGP 9.1.1 / JDK 21 / compileSdk 37 / targetSdk 35 / API 102）。
+  - `docs/DECISIONS.md` 增加 D-24（targetSdk 35），D-23 标记被取代；`docs/modern-xposed.md` 历史测试段加时间边界说明。
+  - 代码拆分第一轮：
+    - `Diagnostics` 脱敏逻辑抽到 `DiagSanitizer`（`Diagnostics.sanitize` 保留转调）。
+    - `NubiaNotesBackend` 的 XML 编解码/条目操作抽到 `NubiaXmlCodec`（旧静态入口保留转调，测试无需改调用）。
+- **下一步拆分顺序（未在本轮展开）**：纯规则/模型 → Provider contract → 数据层 → 后端适配 → UI 状态。
+  当前大文件仍包括 `LauncherActivity`、`Diagnostics`、`MiuiWidgetSettingsActivity`、`WidgetSettingsActivity`、
+  `TodoWriter`、`UiKit`；建议每次只抽一个无状态逻辑块并保持旧入口，避免大爆炸式改动。
+
+## P2-6 历史文档把旧测试当现状
+
+- **状态**：已处理。`docs/modern-xposed.md` 的原移植分支验证段增加「历史记录，当前门禁以实跑为准」；
+  `docs/TOOLCHAIN.md` 已按当前实际工具链重写；本文件记录当前 P2 状态与验证。

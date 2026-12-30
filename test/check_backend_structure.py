@@ -100,6 +100,7 @@ FILES = [
     "SystemDirectWriter.java",
     "ObsidianBackend.java",
     "NubiaNotesBackend.java",
+    "NubiaXmlCodec.java",
     "ObsidianStore.java",
     "Diagnostics.java",
     "TodoWriter.java",
@@ -445,8 +446,9 @@ check("xmlWriteCommand 恢复 tmp/mv 原子写",
 check("NubiaNotesBackend 有 hasOpenItemForCode",
       "hasOpenItemForCode" in nub_src,
       "按单个 item 判重，不能用整份 XML contains")
+xml_codec_src = strip_comments(raw["NubiaXmlCodec.java"] or "")
 check("setAttr 用 Matcher.quoteReplacement",
-      "quoteReplacement" in nub_src,
+      "quoteReplacement" in xml_codec_src,
       "替换值含 $ / \\ 时必须转义，否则抛异常")
 todo_src2 = strip_comments(raw["TodoWriter.java"] or "")
 check("writeObsidian 传裸正文给 groupTask",

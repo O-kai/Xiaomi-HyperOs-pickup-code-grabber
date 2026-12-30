@@ -213,7 +213,9 @@ android {
     defaultConfig {
         applicationId 'io.github.okaidev.pickupcode'
         minSdk 28
-        targetSdk 34
+        // 4.5.x：升到 35；K90（Android 17）已实测 UI/通知/小组件正常，
+        // 暂用 windowOptOutEdgeToEdgeEnforcement 保持现有布局，后续再评估完全 edge-to-edge。
+        targetSdk 35
         versionCode pickupVersionCode
         versionName pickupVersionName
     }

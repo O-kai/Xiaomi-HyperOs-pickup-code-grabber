@@ -50,6 +50,21 @@ public class CallerPolicyTest {
             }
         }
 
+        // P2-2：Provider 调用速率限制
+        IpcRateLimiter limiter = new IpcRateLimiter(3, 1000L);
+        boolean ok = limiter.allow(1000, 100) && limiter.allow(1000, 200) && limiter.allow(1000, 300);
+        boolean blocked = !limiter.allow(1000, 400);
+        boolean otherUid = limiter.allow(1001, 400);
+        boolean reset = limiter.allow(1000, 1500);
+        if (ok && blocked && otherUid && reset) {
+            pass++;
+            System.out.println("PASS rate limiter per-uid window");
+        } else {
+            fail++;
+            System.out.println("FAIL rate limiter ok=" + ok + " blocked=" + blocked
+                    + " otherUid=" + otherUid + " reset=" + reset);
+        }
+
         System.out.println("TOTAL: PASS=" + pass + " FAIL=" + fail);
         if (fail != 0) {
             System.exit(1);

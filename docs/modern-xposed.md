@@ -23,7 +23,7 @@
 
 ## 构建与升级
 
-使用 JDK 17、AGP 9.1.1、Gradle 9.3.1、Android SDK Platform 37.0 / Build Tools 37.0.0。compileSdk 升到 37 是服务库的要求；minSdk 28、targetSdk 34 保持原值。Robolectric 升到 4.17，与 Android 37 编译类路径兼容。
+使用 JDK 21、AGP 9.1.1、Gradle 9.3.1、Android SDK Platform 37.0 / Build Tools 37.0.0。compileSdk 升到 37 是服务库的要求；minSdk 28 保持，targetSdk 在 4.5.0.dev 起升到 35（K90 Android 17 实测，见 docs/TOOLCHAIN.md）。Robolectric 升到 4.17，与 Android 37 编译类路径兼容。
 
 ```bash
 ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
@@ -36,6 +36,9 @@ sh tools/test_coloros_gate.sh
 官方资料：[模块 API](https://github.com/libxposed/api)、[框架服务](https://github.com/libxposed/service)、[现代模块示例](https://github.com/libxposed/example)、[AGP 9.1.1](https://developer.android.com/build/releases/agp-9-1-0-release-notes)。
 
 ## 原移植分支的验证记录
+
+> 历史记录（2026-11）：以下测试数字与构建结论只代表当时的提交；当前门禁以
+> `tools/run_all_tests.sh`、`:app:testDebugUnitTest`、`:app:lintRelease` 的实跑结果为准。
 
 2026-11-13：54 项 Android/Robolectric 测试通过（含 Hook 结果/异常语义、ColorOS 放行边界、框架配置同步和原有卡片/Provider 链路），包裹解析 117 项、ColorOS 类检测 33 项通过；debug、surfaceProbe 和 release 构建及 release 必需 lint 检查通过。APK 检查确认现代入口存在、旧入口及 legacy API 引用消失，框架 API 类未被打包，渲染探针未注册成模块。
 

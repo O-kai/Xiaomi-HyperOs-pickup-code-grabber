@@ -1,4 +1,12 @@
-# 4.0 目标架构
+# 4.0 架构（现状与目标对照）
+
+> **现状校正（2026-12-30）**：实际工程目前是**单 `:app` 模块**（Java + UiKit + Room，源码在
+> `app/src/io/github/okaidev/pickupcode/`），不是本文第二节最初设想的多模块 Gradle 工程；
+> 下文带「目标设计」字样的内容（`:core` / `:contract` / `:hook` / `:backend`、Compose、outbox 等）
+> 是 4.0 规划期的目标方案，**尚未落地**。当前实现以 `PickupApplication`、`TodoProvider`、
+> `SmsBridge`、`NotiHook`、`PickupExtractor`、`PickupRepository`（Room）、`TodoWriter`、
+> `Diagnostics` 等单模块类为准；拆分工作按「先纯逻辑、后接口、再模块」渐进推进（见
+> `docs/AUDIT-P2-STATUS-2026-12-30.md`）。
 
 > 设备级 hack 红线见 `HANDOFF-INTEGRATION.md` 第二节：sqlite3 16KB 对齐、部署路径、通知字段补全、白名单顺序等，改动前必须有等价替代 + 真机验证。
 
@@ -22,32 +30,42 @@
 - 不引入云、账号、统计、广告。
 - 不为了“架构漂亮”删除设备级 hack。
 
-## 二、目标模块
+## 二、实际模块（单 `:app`）与目标拆分
+
+**当前实际**：
 
 ```
-:app        Kotlin + Compose + Room + Widget + 通知 + 诊断 + 后端编排
+:app（唯一 Gradle 模块，Java + 自定义 UiKit，无 Compose）
+  app/src/io/github/okaidev/pickupcode/
+    ├─ Xposed 入口与 Hook：XposedEntry / SmsBridge / NotiHook / SystemDirectWriter
+    ├─ 跨进程边界：TodoProvider / CallerPolicy / ProcessSync / RuntimePaths
+    ├─ 规则与提取：PickupExtractor / ExtractorRules / UserRules / PkgInput
+    ├─ 数据与写入：PickupRepository（Room）/ TodoWriter / NotesBackend / 各 ROM Backend
+    ├─ 界面：LauncherActivity / PickupListActivity / Widget* / UiKit / ReleaseNotes
+    └─ 诊断：Diagnostics / DiagSanitizer / SmsAudit / MissedSmsStore / DiagEvents
+  app/src/test/java/...       Gradle 单测（JUnit + Robolectric）
+  test/*.java                 离线全量回归（tools/run_all_tests.sh）
+```
+
+**约束仍然成立**：
+
+- Hook / 规则引擎代码不得引入 AndroidX（避免进入 `system_server`）；Room 只在 App 进程。
+- Hook 进程不读 App 私有目录；跨进程配置走 `RuntimePaths.SYNC_DIR`（`/data/local/tmp/pickup_sqlite`
+  的少量文本）或 libxposed 框架远程偏好；业务数据只通过 `TodoProvider` 的 UID/包名白名单上报。
+- 规则源唯一：`rules/rules.json` 构建时生成 assets + Java 常量，三副本校验。
+
+**目标拆分（渐进，不做一次性多模块重写）**：
+
+```
 :core       纯 JVM：模型、提取器、规则、归一化、指纹、模板、脱敏
-:contract   纯 Java：Provider authority、method、extras key、事件 DTO
-:hook       Java：Xposed 入口、SMS/通知 Hook、跨进程上报（禁止 AndroidX）
-:backend    Java：小米笔记 / ColorOS 日历·便签 SQL 适配器（禁止 AndroidX）
+:contract   Provider authority / method / extras key 常量与事件 DTO
+:hook       Xposed 入口、SMS/通知 Hook、跨进程上报（禁止 AndroidX）
+:backend    各 ROM 写入适配器（禁止 AndroidX）
 ```
 
-依赖方向：
-
-```
-:app -> :core, :contract, :hook, :backend
-:hook -> :core, :contract, :backend
-:core -> 无 Android 依赖
-:contract -> 无 Android 依赖
-:backend -> Android API（但无 AndroidX）
-```
-
-强制约束：
-
-- `:hook` 的依赖树里不能出现 `androidx.*`、Compose、Room、Kotlin Coroutines Android。
-- `:hook` 不读取 App 私有目录；只通过 Provider 上报，或读取 `/data/local/tmp` 的只读快照。
-- `:app` 不直接把 Compose 类型传给 Hook。
-- `:core` 可以在普通 JVM 上跑全部提取测试。
+依赖方向目标：`:app -> :core, :contract, :hook, :backend`；`:hook -> :core, :contract, :backend`。
+当前已先把纯逻辑拆出独立类（`DiagSanitizer`、`NubiaXmlCodec` 等），后续按“纯规则与模型 →
+Provider contract → 数据层 → 后端适配 → UI 状态”顺序推进，每一步保留现有离线回归。
 
 ## 三、运行时拓扑
 
@@ -229,7 +247,7 @@ interface PickupSink {
 - `version.properties` 单一版本源；Manifest 删除硬编码版本。
 - **4.0 生产建议（稳定优先）**：沿用已验证的 Gradle 8.6 + AGP 8.4.2 + Kotlin 1.9.24 + Compose BOM 2024.06.00 + Room 2.6.1；AGP 8.7+/Kotlin 2.x 作为 4.1 升级项，不在 4.0 冒险。
 - **已完成的 spike（2026-10-30）**：上述组合在 `compileSdk 34` 可构建；debug APK 约 20MB，正式版必须开 R8 并保留 Hook 反射类。
-- `compileSdk`/`targetSdk` 先做 spike：候选 `compileSdk 36 / targetSdk 35`；若 K90 Pro Max 上出现 edge-to-edge、通知、16KB 页问题，4.0 先保持 34，后续 4.0.x 再升。
+- `compileSdk 37 / targetSdk 35`（4.5.0.dev 起）：随包 sqlite3 与 `.so` 已确认 16KB LOAD 对齐；主题通过 `windowOptOutEdgeToEdgeEnforcement` 保持现有自绘布局，K90（Android 17）已实测页面/通知/小组件正常。完整 edge-to-edge 与 targetSdk 36+ 留待后续专项。
 - `:hook` 不使用 R8 混淆敏感类；release 先保持 `minifyEnabled false`，后续再加 keep 规则。
 - CI：单元测试、规则一致性、lint、assembleDebug；tag 时构建 release 测试包。
 - 保留 16KB 对齐 sqlite3；新增 ELF 对齐检查脚本。
@@ -250,7 +268,7 @@ interface PickupSink {
 | 风险 | 对策 |
 |---|---|
 | Compose/Room 升级导致构建链不稳 | Stage 0 先 spike；失败则保持 Java UI，分阶段迁移 |
-| targetSdk 升级触发 Android 17 行为变更 | 先 34 保稳，单独兼容性任务；不阻塞 4.0 核心 |
+| targetSdk 升级触发 Android 17 行为变更 | 已升到 35 并真机回归；opt-out edge-to-edge，36+ 需单独评估（见 docs/TOOLCHAIN.md） |
 | 小米笔记/ColorOS schema 变化 | 后端健康检查 + 本地库兜底 + 可切换“仅本地” |
 | 小组件 OEM 刷新限制 | 事件驱动 + 开机/启动补刷 + 固定行不用 collection |
 | 安全回归 | UID 白名单 + 未授权调用测试 + 安全 checklist |

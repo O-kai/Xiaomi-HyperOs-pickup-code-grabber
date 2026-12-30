@@ -29,7 +29,8 @@ public final class RebootNotice {
      *
      * <p>4.4.0(440)：Flyme 抓取、通知钩子自检等 system_server 侧改动。
      * 4.4.0.dev(441)：合入 PR #21——libxposed API 102、菜鸟/拼多多 App 内 Hook、背屏宿主 Hook。
-     * 4.5.0(450)：正式发布，纪元置 450；以后哪版改了系统进程/目标 App Hook 同理。
+     * 4.5.0(450)：正式发布，纪元置 450；4.5.0.dev(451) 只做 App 内兼容/加固，未改 Hook，纪元保持 450。
+     * 以后哪版改了系统进程/目标 App Hook 再把纪元抬到对应版本码。
      */
     public static final int HOOK_EPOCH_CODE = 450;
 

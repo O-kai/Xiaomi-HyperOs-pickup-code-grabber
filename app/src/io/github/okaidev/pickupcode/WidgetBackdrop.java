@@ -26,7 +26,7 @@ import java.io.FileOutputStream;
 public final class WidgetBackdrop {
 
     private static final String FILE = "widget_backdrop.png";
-    private static final String TMP = "/data/local/tmp/pickup_bd.png";
+    private static final String TMP = RuntimePaths.WIDGET_BACKDROP_TMP;
     /**
      * 裁切时四周各外扩多少 dp（v4.1.0）。
      *

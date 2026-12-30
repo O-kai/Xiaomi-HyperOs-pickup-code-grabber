@@ -68,7 +68,7 @@ public class MiuiSmallPickupWidgetProvider extends AppWidgetProvider {
             // 小米桌面 / 负一屏宿主用这个 action 推送刷新。
             int[] ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS);
             if (ids == null) ids = intent.getIntArrayExtra("appWidgetIds");
-            if (ids != null) onUpdate(context, AppWidgetManager.getInstance(context), ids);
+            if (ids != null && ids.length > 0) onUpdate(context, AppWidgetManager.getInstance(context), ids);
             return;
         }
         super.onReceive(context, intent);

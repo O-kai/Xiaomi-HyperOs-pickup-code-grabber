@@ -30,16 +30,16 @@ package io.github.okaidev.pickupcode;
 final class ReleaseNotes {
 
     /** 与 version.properties 的 VERSION_CODE 一致 */
-    static final int CURRENT_CODE = 450;
+    static final int CURRENT_CODE = 451;
     /** 与 version.properties 的 VERSION_NAME 一致（界面统一带 V 前缀） */
-    static final String CURRENT_VERSION = "V4.5.0";
+    static final String CURRENT_VERSION = "V4.5.0.dev";
 
     static final String QQ_GROUP = "901543676";
 
     /**
      * 每条 = { 关键标题, 说明 }。标题单独放大加粗，说明保持正文。
      *
-     * <p>当前为 4.5.0 正式版。
+     * <p>当前为 4.5.0.dev（4.5.0 正式版之后的维护开发）。
      * 随开发进度持续追加，发版前按结算结果统一排版。
      */
     static final String[][] HIGHLIGHTS = {

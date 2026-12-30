@@ -31,7 +31,8 @@
 | D-20 | 历史导入 | 一次性导入，来源记 `notes:<id>:<code>`，按码去重 | 3.1.0 用户的历史只在小米笔记里，不导就永远是空的 | 已确认 |
 | D-21 | 版本显示 | 界面统一显示 **V + versionCode**，不带 `-internal` | 内部节奏不该暴露给用户；顺带修好 compareVersions 对后缀解析失败导致「更新检查恒为最新」的 bug | 已确认 |
 | D-22 | 模块迭代方式 | 一律用 `pm install -r` 覆盖安装，**不卸载重装** | 卸载重装会让 Magisk 授权、App 数据属主、LSPosed 作用域同时失效，恢复成本高 | 已确认 |
-| D-23 | targetSdk | 4.0 保持 34 | 升 35/36 会触发 edge-to-edge 与 16KB 页回归，风险与收益不匹配 | 已确认（4.1 再评估） |
+| D-23 | targetSdk | 4.0 保持 34 | 升 35/36 会触发 edge-to-edge 与 16KB 页回归，风险与收益不匹配 | 已被 D-24 取代 |
+| D-24 | targetSdk | 4.5.0.dev 升到 **35** | 16KB ELF 已对齐；主题 `windowOptOutEdgeToEdgeEnforcement` 保现有布局；K90 Android 17 实测通过；36+ 与完整 edge-to-edge 另立专项 | 已确认（2026-12-30） |
 
 ## 二、待确认
 

@@ -78,3 +78,7 @@ docs/ISSUE-REPLY-*.md
 # ---------- Python 测试缓存（跑 obsidian_shell_test.py 等会生成）----------
 __pycache__/
 *.pyc
+
+# ---------- 本地审计材料与临时产物（P2 清理）----------
+_tmp/
+artifacts/

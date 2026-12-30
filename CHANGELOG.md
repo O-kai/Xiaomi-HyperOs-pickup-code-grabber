@@ -17,9 +17,13 @@
 4.0.3 ·
 4.0.2（2026-10-31）· 4.0.1（2026-10-31）· 4.0.0（2026-10-30）· 3.1.1（2026-10-17）· 3.1.0（2026-10-04）
 
-## [未发布]
+## [未发布]（4.5.0.dev / 451）
 
-（下一版改动先记在这里，发版结算时改名为正式版本段。）
+- targetSdk 34 → 35：随包 sqlite3/依赖库确认 16KB 对齐；主题通过 `windowOptOutEdgeToEdgeEnforcement` 保持现有布局，K90 真机回归通过。
+- 安全加固（审计 P2）：用户规则正则正文上限 1024 字并拦截多分支套量词；提取器正文兜底 4096 字；`TodoProvider` 按调用方 UID 限流；`WidgetAddActivity` 校验调用方；MIUI 小组件刷新广播校验非空 id。
+- 跨进程临时路径集中到 `RuntimePaths`；清理旧残留与彻底清理补上 `pickup_bd.png` / `pickup_selftest.db` / Hook 轨迹文件。
+- 拆分 `DiagSanitizer`（诊断脱敏）与 `NubiaXmlCodec`（Nubia XML 编解码）；更新 `ARCHITECTURE-4.0.md`、`TOOLCHAIN.md`、`DECISIONS.md`、`modern-xposed.md` 与审计 P2 状态文档。
+- 本地审计目录 `_tmp/` 与临时产物 `artifacts/` 加入 `.gitignore`。
 
 ## [4.5.0] - 2026-12-26 · 小米负一屏组件与 App 内包裹提取
 

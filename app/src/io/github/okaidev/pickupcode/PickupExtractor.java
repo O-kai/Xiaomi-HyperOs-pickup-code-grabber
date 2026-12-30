@@ -40,6 +40,14 @@ public class PickupExtractor {
     private static final Pattern P_TIME = Pattern.compile("\\d{1,2}:\\d{2}");
     private static final Pattern P_PHONE = Pattern.compile("1[3-9]\\d{9}");
 
+    /** 实际进入官方规则正则的正文上限：Provider 已限制 4000 字，这里再兜一层防超长输入拖慢匹配 */
+    public static final int MAX_BODY_CHARS = 4096;
+
+    static String clipBody(String body) {
+        if (body == null) return null;
+        return body.length() <= MAX_BODY_CHARS ? body : body.substring(0, MAX_BODY_CHARS);
+    }
+
     // 内置冒烟沙箱样本（用于在热更新应用前在端侧本地回归）
     private static final String[][] SMOKE_TEST_CASES = {
             {"【菜鸟驿站】您有3个包裹到站，取件码为16-4-9626, 15-3-2194, 16-3-0906，凭码取件", "16-4-9626;15-3-2194;16-3-0906"},
@@ -300,6 +308,7 @@ public class PickupExtractor {
     /** 【推荐】显式带发送方版本：避免并发场景下号码与短信错配 */
     public static boolean lookLikePickupSms(String sender, String body) {
         if (body == null || body.isEmpty()) return false;
+        body = clipBody(body);
         // 用户规则优先：它命中就放行（由 extract() 再做一次实际提取确认）
         if (UserRules.tryMatch(userRuleCache, sender, body) != null) return true;
         ExtractorRules r = activeRules;
@@ -327,6 +336,7 @@ public class PickupExtractor {
     /** 【推荐】显式带发送方版本：避免并发场景下号码与短信错配 */
     public static boolean hasFeatureWords(String sender, String body) {
         if (body == null || body.isEmpty()) return false;
+        body = clipBody(body);
         if (UserRules.tryMatch(userRuleCache, sender, body) != null) return true;
         ExtractorRules r = activeRules;
         if (r == null || r.patternFeature == null) return false;
@@ -362,6 +372,7 @@ public class PickupExtractor {
     /** 【推荐】显式带发送方版本：地点若由用户规则指定，需用同一套号码匹配判定 */
     public static String extractPlace(String sender, String body) {
         if (body == null || body.isEmpty()) return "—";
+        body = clipBody(body);
         ExtractorRules r = activeRules;
         if (r == null) return "—";
 
@@ -511,6 +522,7 @@ public class PickupExtractor {
     public static List<String> extractWithRules(ExtractorRules r, String sender, String body) {
         Set<String> result = new LinkedHashSet<>();
         if (body == null || body.isEmpty() || r == null) return new ArrayList<>(result);
+        body = clipBody(body);
 
         // ===== v3.0.0：用户自定义规则优先（仅提取层，权限边界见 UserRules 类头注释）=====
         // v3.0.1：tryMatch 返回的 [0] 可能是多个码（";" 分隔），这里逐个加入 → 每个码写一条待办

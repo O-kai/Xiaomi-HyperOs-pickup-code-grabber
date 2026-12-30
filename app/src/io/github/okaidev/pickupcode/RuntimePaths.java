@@ -59,6 +59,12 @@ public final class RuntimePaths {
     /** 跨进程同步快照 */
     public static final String SYNC_FILE = SYNC_DIR + "/app_state.json";
 
+    /** 外观预览截屏临时文件（用完即删，不在卸载后保留） */
+    public static final String WIDGET_BACKDROP_TMP = "/data/local/tmp/pickup_bd.png";
+
+    /** sqlite3 深度自检临时库（用完即删） */
+    public static final String SELFTEST_DB = "/data/local/tmp/pickup_selftest.db";
+
     /** 通知通道开关标志（system_server 里的 NotiHook 要读，故与快照同目录） */
     public static final String FLAG_FILE = SYNC_DIR + "/enable_noti_hook";
 

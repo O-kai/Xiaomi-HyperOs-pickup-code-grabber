@@ -2,7 +2,11 @@ package io.github.okaidev.pickupcode;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 
 /**
  * 长按图标的「添加小部件」中转页（v4.2.1）。
@@ -35,14 +39,47 @@ public class WidgetAddActivity extends Activity {
             "io.github.okaidev.pickupcode.action.ADD_MIUI_SMALL_WIDGET";
 
     private boolean fired;
+    private boolean blocked;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // 被系统重建（极少见）：直接退出，别重复发请求
         if (savedInstanceState != null) {
+            blocked = true;
+            finish();
+            return;
+        }
+        // P2-2：本页必须 exported 才能被桌面静态快捷方式拉起；只接受桌面 / 自身拉起，
+        // 其他 App 显式启动一律忽略，避免被当作「强制弹添加组件确认框」的入口。
+        if (!fromTrustedLauncher()) {
+            blocked = true;
+            Log.w("PICKUPDEBUG", "WidgetAddActivity ignored: caller=" + launchedFromPackage());
             finish();
         }
+    }
+
+    private String launchedFromPackage() {
+        if (Build.VERSION.SDK_INT < 34) return null;
+        try {
+            return getLaunchedFromPackage();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private boolean fromTrustedLauncher() {
+        String from = launchedFromPackage();
+        // 低版本 API 拿不到调用方，或系统未提供（null）时保持旧行为，不阻断正常入口。
+        if (from == null || from.equals(getPackageName()) || "android".equals(from)) return true;
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo ri = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri != null && ri.activityInfo != null && from.equals(ri.activityInfo.packageName)) {
+                return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
     }
 
     /**
@@ -60,6 +97,10 @@ public class WidgetAddActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (blocked) {
+            finish();
+            return;
+        }
         if (fired) return;
         fired = true;
         Intent in = getIntent();
