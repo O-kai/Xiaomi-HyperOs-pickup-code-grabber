@@ -19,17 +19,36 @@
 
 ## [未发布]（4.5.0.dev / 451）
 
+> 2026-12-31 这一波：独立审批 → P1-1/P1-2 → 静态作用域。完整证据见 `docs/AUDIT-2026-12-31.md`、`docs/P1-2-PROVIDER-ASYNC.md`、`docs/AUDIT-P2-STATUS-2026-12-30.md`。
+
+### 稳定性与安全
+
 - targetSdk 34 → 35：随包 sqlite3/依赖库确认 16KB 对齐；主题通过 `windowOptOutEdgeToEdgeEnforcement` 保持现有布局，K90 真机回归通过。
-- 安全加固（审计 P2）：用户规则正则正文上限 1024 字并拦截多分支套量词；提取器正文兜底 4096 字；`TodoProvider` 按调用方 UID 限流；`WidgetAddActivity` 校验调用方；MIUI 小组件刷新广播校验非空 id。
-- 跨进程临时路径集中到 `RuntimePaths`；清理旧残留与彻底清理补上 `pickup_bd.png` / `pickup_selftest.db` / Hook 轨迹文件。
-- 拆分 `DiagSanitizer`（诊断脱敏）与 `NubiaXmlCodec`（Nubia XML 编解码）；更新 `ARCHITECTURE-4.0.md`、`TOOLCHAIN.md`、`DECISIONS.md`、`modern-xposed.md` 与审计 P2 状态文档。
-- 第二轮结构拆分（行为不变、旧入口保留转调）：`UiKit` → `UiDialog` / `UiSwitch` / `UiSplitRow`；`TodoWriter` → `TodoContent` / `TodoNubia`；`Diagnostics` → `DiagReport`；桌面与负一屏设置页共用 `WidgetThemeMath` / `WidgetAppearanceUi`；`LauncherActivity` → `AppLinks` / `AppTexts` / `AboutUi`。新增纯逻辑单测。
-- 第三轮拆分：组件设置页公共基类 `WidgetSettingsBaseActivity`（两端 44 个重复方法上移）；`Diagnostics` 探针 → `DiagProbes`；`LauncherActivity` 工具 → `LauncherUtils`、升级提示 → `UpgradeNotice`。行为不变。
-- 新增组合场景数据形态边界回归 `ComboDataShapeTest`（D3–D12，31 项）：无地点占位、超长码/2 位码边界、SQL 转义、LIKE 子串防误伤、正文上限、语义排除、跨年事件时间、去重 500 条淘汰。
-- 独立审批修补（2026-12-31，详见 `docs/AUDIT-2026-12-31.md`）：配置快照黑名单缺省 fail-open 修复（未设置时推送默认词表、旧快照缺字段回落默认）；兜底直写 `SystemDirectWriter` 的 su 子进程加 15s 超时、临时文件唯一化、su 路径统一；ColorOS 便签 `raw_text` 做 HTML 转义（D13，`ComboDataShapeTest` 扩到 D3–D13 36 项）；分条通知「已取件」后撤销；异步回调弹窗补生命周期保护；导入 JSON/CSV 的码与来源/地点做长度/控制字符/大小/行数校验（`DataTest` 97 项）；不再回写陈旧的 `todo_mode`；`markDone` 校验与纯数字码统一；`ProcessSync` 去反射、旧目录文案/注释同步；`Locale.ROOT` 修正；`RootShell` 建 shell 共享超时预算与队列扩大、写库锁内旧残留清理移出；`HookConfig` 快照就绪判定；桌面探针去 world-readable；链路测试改读 Provider 回执。第二轮补齐（2026-12-31 续）：`TodoWriter` 拆分 `DEDUP_LOCK`/`WRITE_LOCK`（短锁只读写去重集合，写库在 `WRITE_LOCK` 内重新查目标库，失败回滚指纹；`markDoneAll` 同步迁移）；写库诊断改 `ThreadLocal` 防并发串味；`Diagnostics.suExec` 改位置参数传参并新增 `shellSingleQuote`（`sqliteSnap` 可安全含单引号）；小米笔记 `chmod 666` 改为子 shell 内临时放开、写后恢复 `660`；导出诊断默认不含正文预览（事件/对账/错题本），`MissedSmsStore` 复制文本追加脱敏与提示，`DiagSanitizer` 增加 106 服务号掩码；`NotiRelay` 队列 16→64 且满时丢最旧并记录；导入整批事务；兜底节流 `THROTTLE_LOCK` 原子占位；删除 `writeTodo`/`markPending` 死代码；`isValidCode` 拒绝纯横线串；`WidgetBackdrop` 整屏截图降采样。门禁：离线回归 24 项全绿（1069 断言）、Gradle 单测 95/0、lint 0 Error / 328 Warning、生产签名 APK（SHA-256 `64dd8771…`）构建与 K90 覆盖安装冷启动正常（`todo.db` 660、su 位置参数/子 shell 语法真机验证通过）。
-- P1-2 Provider 异步化（2026-12-31，详见 `docs/P1-2-PROVIDER-ASYNC.md`）：`onSms` 改为持久入队 + 快速回执（`queued` + `event_id`），后台单线程按序处理（`SmsIngest`/`SmsIngestQueue`），`ingestResult` 供链测轮询；入队失败回退同步、`sync=true` 仅自身 UID；启动路径不自动 drain（不触发 su）。`ChainTestActivity` 轮询异步结果；新增 `SmsIngestQueueTest` 5 项。同轮 P3：`Notifier` 渠道按需创建、`DiagEvents` 追加写 + 阈值压缩、`scope.list` 补齐 AOSP/ColorOS/华为/小米短信包名、诊断报告显示待处理短信事件。门禁：离线回归 24 项全绿（1069 断言）、Gradle 单测 100/0、lint 0 Error / 328 Warning、生产签名 APK（SHA-256 `ae0aa3eb…`）构建与 K90 覆盖安装冷启动正常。
-- 静态作用域（2026-12-31）：`module.prop` 设 `staticScope=true`，LSPosed 作用域锁定为 `scope.list` 可选应用；新增 `XposedTargets` 作为注入目标单一事实源，`scope.list` 与 `XposedEntry` 对齐（补齐 9 个桌面包与 `com.oplus.mms`，移除无专用 Hook 的 AOSP/Google/华为/旧 ColorOS/`com.miui.mms` 短信包，它们由 telephony provider 覆盖）；新增 `ScopeListTest` 强制 `staticScope=true`、API 102、清单与代码目标一致、含 `system` 不含 `android`。门禁：离线回归 24 项全绿（1069 断言）、Gradle 单测 102/0、lint 0 Error / 328 Warning、生产签名 APK（SHA-256 `ad07a903…`）构建与 K90 覆盖安装冷启动正常。
-- 本地审计目录 `_tmp/` 与临时产物 `artifacts/` 加入 `.gitignore`。
+- Provider 异步化（P1-2）：`onSms` 改为持久入队 + 快速回执（`queued` + `event_id`），后台单线程按序处理（`SmsIngest`/`SmsIngestQueue`），`ingestResult` 供链测轮询；入队失败回退同步、`sync=true` 仅自身 UID；启动路径不自动 drain（不触发 su）。`ChainTestActivity` 改为轮询异步结果。
+- 写库锁拆分（P1-1）：`TodoWriter` 拆分 `DEDUP_LOCK` / `WRITE_LOCK`，短锁只读写去重集合，写库在 `WRITE_LOCK` 内重新查目标库、失败回滚指纹；`markDoneAll` 同步迁移；写库诊断改 `ThreadLocal`。
+- 兜底与 root 通道：`SystemDirectWriter` su 子进程加 15s 超时、临时文件唯一化、su 路径统一；`RootShell` 建 shell 与执行共享超时预算、队列 256→1024；`Diagnostics.suExec` 改位置参数传参并新增 `shellSingleQuote`；小米笔记 `chmod 666` 改为写前临时放开、写后恢复 `660`；锁内旧残留清理移出。
+- 配置与入口：配置快照黑名单缺省 fail-open 修复（未设置时推送默认词表、旧快照缺字段回落默认）；`notiHook` 缺省 true；`HookConfig.hasSnapshot` 修正配置就绪体检；`ProcessSync` 去反射；`TodoProvider` 按调用方 UID 限流；`WidgetAddActivity` 校验调用方；MIUI 小组件刷新广播校验非空 id；用户规则正文上限 1024 字并拦截多分支套量词；提取器正文兜底 4096 字；`UpdateCenter` 网络响应体 2MB 上限。
+- 隐私与权限：导出诊断默认不含正文预览（事件/对账/错题本），`MissedSmsStore` 复制文本追加脱敏与提示，`DiagSanitizer` 增加 106 服务号掩码；桌面探针去 world-readable；`RuntimePaths` 集中跨进程临时路径；彻底清理补 `pickup_bd.png` / `pickup_selftest.db` / Hook 轨迹文件。
+- 数据边界：导入 JSON/CSV 的码与来源/地点做长度/控制字符校验，文件 5MB / 记录 20000 条上限，整批事务；`isValidCode` 拒绝纯横线串；`markDone` 校验与纯数字码统一；不再回写陈旧 `todo_mode`；`NotiRelay` 队列 16→64 且满时丢最旧；`SystemDirectWriter` 节流原子化。
+
+### 识别、写入与通知
+
+- 静态作用域（API 102）：`module.prop` 设 `staticScope=true`，LSPosed 作用域锁定为 `scope.list` 可选应用；新增 `XposedTargets` 单一事实源，`scope.list` 与 `XposedEntry` 注入目标对齐（补齐 9 个桌面包与 `com.oplus.mms` 及 `hookMmsApp` 分支；移除无专用 Hook 的 AOSP/Google/华为/旧 ColorOS/`com.miui.mms` 短信包，由 telephony provider 覆盖）；`ScopeListTest` 强制 `staticScope=true`、API 102、清单与代码一致、含 `system` 不含 `android`；`onPackageReady` 未处理目标记日志。
+- ColorOS 便签 `raw_text` 做 HTML 转义（D13）；`ComboDataShapeTest` 扩到 D3–D13 36 项（无地点占位、超长码/2 位码、SQL 转义、LIKE 子串、正文上限、语义排除、跨年事件时间、500 条去重淘汰、纯横线码拒绝）。
+- 分条通知「已取件」后撤销；`Notifier` 渠道按需创建（保留用户清除通知设置后自动重建）；异步回调弹窗补生命周期保护；`ChainTestActivity` 读 Provider 回执并按 `event_id` 轮询；`DiagEvents.append` 改追加写 + 96KB 压缩；诊断报告显示待处理短信事件数。
+- 删除 `writeTodo` / `markPending` 死代码；`Locale.ROOT` 修正；`WidgetBackdrop` 整屏截图降采样；旧 `/data/local/tmp` 文案/注释同步。
+
+### 结构与工程
+
+- 大文件拆分（行为不变、旧入口保留转调）：`UiKit` → `UiDialog`/`UiSwitch`/`UiSplitRow`；`TodoWriter` → `TodoContent`/`TodoNubia`；`Diagnostics` → `DiagReport`/`DiagProbes`；`LauncherActivity` → `AppLinks`/`AppTexts`/`AboutUi`/`LauncherUtils`/`UpgradeNotice`；桌面与负一屏设置页共用 `WidgetThemeMath`/`WidgetAppearanceUi` 与基类 `WidgetSettingsBaseActivity`；`DiagSanitizer`、`NubiaXmlCodec` 独立。
+- 构建/文档：更新 `ARCHITECTURE-4.0.md`、`TOOLCHAIN.md`、`DECISIONS.md`、`modern-xposed.md`（含静态作用域维护规则）；`.gitignore` 加 `_tmp/`、`artifacts/`。
+
+### 测试与验证
+
+- 离线回归 `tools/run_all_tests.sh`：24 项全绿，约 1069 项断言（`RulesRegression` 186+16、`RuleLab` 186、`FeatureTest` 63、`DataTest` 97、`ComboDataShapeTest` 36、`DiagnosticsSanitizeTest` 9、`ObsidianTextTest` 111、`NubiaXmlTest` 84、`obsidian_shell` 48 等）。
+- Gradle 单测：**102 / 0 失败**（新增 `FrameworkConfigTest` 2、`AuditHardeningTest` 2、`SmsIngestQueueTest` 5、`ScopeListTest` 2）。
+- `lintRelease`：0 Error / 328 Warning。
+- 生产签名 APK：4.5.0.dev / 451，6.5 MB，SHA-256 `ad07a903c39423db6fe507c95cfa9dfe9d87d989dff1bbfc58ae87ef19f12a8c`；APK 内 `module.prop` 为 `staticScope=true`，`scope.list` 22 个目标包 + `system`；K90 覆盖安装、冷启动正常，无 `FATAL EXCEPTION`。
 
 ## [4.5.0] - 2026-12-26 · 小米负一屏组件与 App 内包裹提取
 
