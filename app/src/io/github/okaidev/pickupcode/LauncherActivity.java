@@ -42,11 +42,8 @@ public class LauncherActivity extends Activity {
 
     private static final String PREFS = "dedup";
     /** v4.0.3：上次运行过的 versionCode（用来判断「这次是升级」） */
-    private static final String KEY_SEEN_VERSION_CODE = "seen_version_code";
     /** v4.0.3：上次运行过的点分版本名（只用于提示文案） */
-    private static final String KEY_SEEN_VERSION_NAME = "seen_version_name";
     /** v4.2.1：用户点掉「建议重启」叉叉的版本码（分级提醒用） */
-    private static final String KEY_REBOOT_DISMISSED = "reboot_notice_dismissed";
     private static final String KEY_SYS_DIRECT = "sys_direct_write";
     private static final String REPO_URL = AppLinks.REPO_URL;
     private static final String ISSUES_URL = AppLinks.ISSUES_URL;
@@ -817,36 +814,12 @@ public class LauncherActivity extends Activity {
 
     /** 缺项串（顿号分隔）里是否有某一项——按整项比对，不做子串匹配 */
     private static boolean hasScopeToken(String missing, String pkg) {
-        if (missing == null) return false;
-        for (String p : missing.split("、")) {
-            if (pkg.equals(p.trim())) return true;
-        }
-        return false;
+        return LauncherUtils.hasScopeToken(missing, pkg);
     }
 
     /** 包名转成人话；认不出的原样显示，总比不提示强 */
     private String friendlyScopeName(String pkg) {
-        // 截图里能看到两条：置顶的「系统框架」(system) 与列表里的「Android 系统」(android)。
-        // API 102 的系统进程作用域必须为 system。
-        // 新版 LSPosed 认 system，且会给它打「推荐应用」标记。
-        if ("system".equals(pkg)) return "系统框架（置顶那一项，带推荐标记）";
-        // 只在「框架项缺失」时才会显示到这一行——优先让用户勾带推荐标记的那个
-        if ("android".equals(pkg)) return "Android 系统应用（不能替代系统框架）";
-        if ("com.android.phone".equals(pkg)) return "电话";
-        if ("com.android.mms".equals(pkg)) return "短信";
-        if ("com.android.messaging".equals(pkg)
-                || "com.google.android.apps.messaging".equals(pkg)) return "短信";
-        if (Honor.PKG_MMS.equals(pkg)) return "信息（荣耀）";
-        if ("com.android.providers.telephony".equals(pkg)) return "电话和短信存储";
-        // v4.1.0：桌面进程 —— 用来读小组件在桌面上的真实像素位置
-        if ("com.miui.home".equals(pkg)) return "系统桌面";
-        if ("com.hihonor.home".equals(pkg)) return "系统桌面（荣耀）";
-        if (pkg != null && (pkg.contains("launcher") || pkg.endsWith(".home"))) {
-            return "系统桌面";
-        }
-        if (NotesBackend.PKG_XIAOMI.equals(pkg)) return "小米笔记";
-        if (NotesBackend.PKG_COLOROS_NOTE.equals(pkg)) return "ColorOS 便签";
-        return pkg;
+        return LauncherUtils.friendlyScopeName(pkg);
     }
 
     /** 尽量直接把用户送到 LSPosed 管理器；找不到就告诉他从哪进 */
@@ -869,124 +842,9 @@ public class LauncherActivity extends Activity {
                 Toast.LENGTH_LONG).show();
     }
 
-    private boolean systemHookFresh(long lastUpdateTime) {
-        if (lastUpdateTime <= 0) return false;
-        try {
-            long uptime = android.os.SystemClock.elapsedRealtime();
-            long bootWallClock = System.currentTimeMillis() - uptime;
-            // 留 5 秒余量：安装动作与开机时间都可能被取整
-            return bootWallClock > lastUpdateTime + 5_000L;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
 
-    private void maybeAddUpgradeNotice(LinearLayout box) {
-        final int cur = AppVersion.code(this);
-        if (cur <= 0) return;
-        final String curName = AppVersion.dotted(this);
 
-        android.content.SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        final int seen = sp.getInt(KEY_SEEN_VERSION_CODE, 0);
-        final String seenName = sp.getString(KEY_SEEN_VERSION_NAME, "");
 
-        // v4.0.3：首次安装也要提示。
-        //
-        // 用户原话：「只要安装了 4.0.3 版本的 APP，安装完之后就要弹出来一次重启提示。
-        // 因为很多其他用户可能是 3.1.0 版本，不是非得是 4.0.2 升级到 4.0.3。」
-        // 而且首次安装本来也必须重启——LSPosed 只在进程启动时注入，
-        // 不重启的话用户会以为「装完就能用」，结果什么都抓不到。
-        boolean upgraded = false;
-        long lastUpdateTime = 0L;
-        try {
-            android.content.pm.PackageInfo pi = getPackageManager()
-                    .getPackageInfo(getPackageName(), 0);
-            upgraded = pi.lastUpdateTime - pi.firstInstallTime > 60_000L;
-            lastUpdateTime = pi.lastUpdateTime;
-        } catch (Throwable ignored) { }
-        // v4.4.x 起按「hook 纪元」判定（RebootNotice.HOOK_EPOCH_CODE）：
-        //   · 已重启（开机晚于安装）→ 不显示，并清掉 dismissed；
-        //   · 从 hook 比当前旧的版本升上来（seenCode < HOOK_EPOCH_CODE）→ 显示，
-        //     且点叉后仍会提醒，直到用户真的重启（hook 跑在系统进程，不重启不生效）；
-        //   · 同一 hook 纪元内升级（如 440 → 441 只改 App 内代码）→ 不提示；
-        //   · 首次安装（seenCode == 0）→ 一律提示。见 RebootNotice.shouldNotify()。
-        // 判定逻辑和文档见 docs/REBOOT-NOTICE.md。
-        if (systemHookFresh(lastUpdateTime)) {
-            sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
-                    .putString(KEY_SEEN_VERSION_NAME, curName)
-                    .putInt(KEY_REBOOT_DISMISSED, 0).apply();
-            return;
-        }
-        final boolean needReboot = RebootNotice.shouldNotify(seen);
-        if (!needReboot) {
-            sp.edit().putInt(KEY_SEEN_VERSION_CODE, cur)
-                    .putString(KEY_SEEN_VERSION_NAME, curName).apply();
-            return;
-        }
-        final boolean firstInstall = seen == 0 && !upgraded;
-
-        final String head;
-        if (seen != 0 && seenName != null && !seenName.isEmpty()) {
-            head = "V" + seenName + " → V" + curName;
-        } else {
-            // seen==0：可能是真·首次安装，也可能是从没写过这个键的旧版本升上来（版本跳跃）
-            head = (upgraded ? "已更新到 V" : "已安装 V") + curName;
-        }
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(UiKit.bg(P.chipBg, this, 14));
-        card.setPadding(dp(14), dp(11), dp(8), dp(11));
-
-        ImageView ic = UiKit.icon(this, R.drawable.ic_refresh, 18, P.accentInk);
-        card.addView(ic);
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp.setMargins(dp(10), 0, dp(6), 0);
-
-        TextView t = UiKit.text(this, head + " · 建议重启一次", 13f, P.accentInk);
-        t.setTypeface(null, Typeface.BOLD);
-        col.addView(t);
-
-        // v4.2.1：升级提示说清「哪些已生效、哪些要重启才换」，措辞通用，
-        // 不再写死某一版的具体改动（之前写 4.2.0 的小组件/作用域，升到 4.2.1 就不准了）。
-        // 能走到这里的都是「确实需要重启」的升级，统一多说一句「重启后这条自动消失」，
-        // 让用户理解关掉叉叉后还会再出现是设计如此，不是 bug。
-        // v4.3.1：把「一键链路测试能过、实际收不到」这句提前说给用户——
-        // issue #23 就是这么困惑的（测试跑在 App 内新代码，真实短信走系统进程旧代码）。
-        // 只放在这张可以关掉的提示卡里，不做成首页红色异常态。
-        TextView sub = UiKit.text(this,
-                firstInstall
-                        ? "LSPosed 要在重启后才会注入本模块；首次使用请先勾选作用域，"
-                        + "尤其带「推荐应用」标记的「系统框架」那项"
-                        : "短信和通知的识别代码要重启才换。没重启时「一键链路测试」能通过，"
-                        + "但实际收发可能抓不到。重启后这条自动消失。",
-                11.5f, P.label);
-        sub.setLineSpacing(dp(1), 1f);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.setMargins(0, dp(3), 0, 0);
-        col.addView(sub, slp);
-        card.addView(col, clp);
-
-        TextView close = UiKit.text(this, "✕", 13f, P.muteInk);
-        close.setGravity(Gravity.CENTER);
-        close.setPadding(dp(10), dp(8), dp(10), dp(8));
-        close.setOnClickListener(v -> {
-            // 记下用户主动关闭的版本（仅作记录）。
-            // 能显示这张卡的升级都是「跨过了 hook 改动」的关键升级，
-            // 所以下次冷启动仍会提醒，直到用户真的重启。
-            sp.edit().putInt(KEY_REBOOT_DISMISSED, cur).apply();
-            box.removeView(card);
-        });
-        card.addView(close);
-
-        box.addView(card, UiKit.cardLp(this, 12));
-    }
 
     /**
      * 首页内容。simple=true 时追加「反馈与关于」卡片，并去掉底栏预留空间。
@@ -1010,7 +868,7 @@ public class LauncherActivity extends Activity {
         }
 
         // v4.0.3：升级后的一次性提示，插在状态卡正上方
-        maybeAddUpgradeNotice(box);
+        UpgradeNotice.maybeAdd(this, box, P);
 
         // 状态卡
         heroCard = new LinearLayout(this);
@@ -2544,9 +2402,7 @@ public class LauncherActivity extends Activity {
     }
 
     private static String modeLabel(int mode) {
-        if (mode == TodoWriter.MODE_MIN) return "极简";
-        if (mode == TodoWriter.MODE_CUSTOM) return "自定义";
-        return "完整";
+        return LauncherUtils.modeLabel(mode);
     }
 
     /**
@@ -2732,8 +2588,7 @@ public class LauncherActivity extends Activity {
     }
 
     private int indexOfMode(int mode) {
-        for (int i = 0; i < modeIds.length; i++) if (modeIds[i] == mode) return i;
-        return 1;
+        return LauncherUtils.indexOfMode(mode);
     }
 
     private void switchMode(int mode, String label) {
@@ -2795,28 +2650,16 @@ public class LauncherActivity extends Activity {
 
     /** 判断码点是否属于常见 emoji 区段 */
     private static boolean isEmoji(int cp) {
-        return (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF)
-                || (cp >= 0x2B00 && cp <= 0x2BFF) || cp == 0x2705 || cp == 0x274C;
+        return LauncherUtils.isEmoji(cp);
     }
 
     /** 去掉开头连续的 emoji 与其后的空白 */
     private static String stripLeadingEmoji(String s) {
-        if (s == null || s.isEmpty()) return "";
-        int i = 0;
-        while (i < s.length()) {
-            int cp = s.codePointAt(i);
-            if (isEmoji(cp) || cp == 0xFE0F) i += Character.charCount(cp);
-            else break;
-        }
-        String rest = s.substring(i);
-        while (rest.startsWith(" ") || rest.startsWith("\u3000")) rest = rest.substring(1);
-        return rest;
+        return LauncherUtils.stripLeadingEmoji(s);
     }
 
     private static String renderTemplate(String tpl, String code, String source, String place, String time) {
-        if (tpl == null || tpl.isEmpty()) return "（空模板）";
-        return tpl.replace("{code}", code).replace("{source}", source)
-                .replace("{place}", place).replace("{time}", time);
+        return LauncherUtils.renderTemplate(tpl, code, source, place, time);
     }
 
     /** 外观面板：主题、配色与底栏效果。 */
@@ -3127,12 +2970,7 @@ public class LauncherActivity extends Activity {
 
     /** 读系统属性（反射，不依赖隐藏 API；与 Diagnostics.prop 同款写法） */
     private static String sysProp(String key) {
-        try {
-            Class<?> sp = Class.forName("android.os.SystemProperties");
-            return (String) sp.getMethod("get", String.class).invoke(null, key);
-        } catch (Throwable t) {
-            return "";
-        }
+        return LauncherUtils.sysProp(key);
     }
 
     private void showVersionDialog() {
@@ -3508,26 +3346,11 @@ public class LauncherActivity extends Activity {
     }
 
     private static String backendAppName(String value) {
-        if (NotesBackend.BACKEND_XIAOMI.equals(value)) return "小米笔记";
-        if (NotesBackend.BACKEND_HONOR_TODO.equals(value)) return "荣耀日历";
-        if (NotesBackend.BACKEND_COLOROS_TODO.equals(value)) return "ColorOS 日历";
-        if (NotesBackend.BACKEND_COLOROS_NOTE.equals(value)) return "ColorOS 便签";
-        if (NotesBackend.BACKEND_OBSIDIAN.equals(value)) return "Obsidian";
-        if (NotesBackend.BACKEND_NUBIA.equals(value)) return "nubia 记事本";
-        if (NotesBackend.BACKEND_VIVO_TODO.equals(value)) return "vivo 待办";
-        return "";
+        return LauncherUtils.backendAppName(value);
     }
 
     private boolean isPackageInstalled(String pkg) {
-        if (pkg == null || pkg.isEmpty()) return false;
-        try {
-            getPackageManager().getPackageInfo(pkg, 0);
-            return true;
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            return false;
-        } catch (Throwable t) {
-            return true;   // 探测本身出错时按「已安装」放行，不因查询异常挡住用户
-        }
+        return LauncherUtils.isPackageInstalled(this, pkg);
     }
 
     /**
@@ -3553,13 +3376,7 @@ public class LauncherActivity extends Activity {
     }
 
     private String shortName(String backend) {
-        if (NotesBackend.BACKEND_XIAOMI.equals(backend)) return "小米笔记待办";
-        if (NotesBackend.BACKEND_HONOR_TODO.equals(backend)) return "日历待办";
-        if (NotesBackend.BACKEND_COLOROS_NOTE.equals(backend)) return "便签";
-        if (NotesBackend.BACKEND_OBSIDIAN.equals(backend)) return "Obsidian 待办";
-        if (NotesBackend.BACKEND_NUBIA.equals(backend)) return "nubia 记事本";
-        if (NotesBackend.BACKEND_VIVO_TODO.equals(backend)) return "vivo 待办";
-        return "日历待办";
+        return LauncherUtils.shortName(backend);
     }
 
     /**

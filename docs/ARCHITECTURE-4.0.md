@@ -41,9 +41,10 @@
     ├─ 跨进程边界：TodoProvider / CallerPolicy / ProcessSync / RuntimePaths
     ├─ 规则与提取：PickupExtractor / ExtractorRules / UserRules / PkgInput
     ├─ 数据与写入：PickupRepository（Room）/ TodoWriter + TodoContent / TodoNubia / NotesBackend / 各 ROM Backend
-    ├─ 界面：LauncherActivity + AppLinks / AppTexts / AboutUi；PickupListActivity；
-    │        Widget* + WidgetThemeMath / WidgetAppearanceUi；UiKit + UiDialog / UiSwitch / UiSplitRow / ReleaseNotes
-    └─ 诊断：Diagnostics + DiagReport / DiagSanitizer / SmsAudit / MissedSmsStore / DiagEvents
+    ├─ 界面：LauncherActivity + AppLinks / AppTexts / AboutUi / LauncherUtils / UpgradeNotice；
+    │        PickupListActivity；Widget* + WidgetSettingsBaseActivity / WidgetThemeMath / WidgetAppearanceUi；
+    │        UiKit + UiDialog / UiSwitch / UiSplitRow / ReleaseNotes
+    └─ 诊断：Diagnostics + DiagReport / DiagProbes / DiagSanitizer / SmsAudit / MissedSmsStore / DiagEvents
   app/src/test/java/...       Gradle 单测（JUnit + Robolectric）
   test/*.java                 离线全量回归（tools/run_all_tests.sh）
 ```

@@ -66,10 +66,17 @@
     - `LauncherActivity`（4834 → 4639 行）：外部链接/反馈渠道 → `AppLinks`；长文案与致谢名单 → `AppTexts`；
       版本/协议/关于弹窗 → `AboutUi`。
     - 新增 `SplitLogicTest` 覆盖 `WidgetThemeMath` 与 `TodoContent` 纯逻辑；Gradle 单测 91 / 0 失败。
+  - 代码拆分第三轮（2026-12-31 续）：
+    - 新增 `WidgetSettingsBaseActivity`：桌面 / 负一屏组件设置页 44 个完全相同的字段与方法上移基类
+      （外观、色盘、透明度、预览抓背景、无障碍引导、主题分段）；两端只保留各自预览渲染与偏好钩子。
+      `WidgetSettingsActivity` 1422 → 975 行，`MiuiWidgetSettingsActivity` 1632 → 1185 行。
+    - `Diagnostics` 1384 → 1008 行：待办库检查、链路预演、深度探测、候选扫描、表名探测抽到 `DiagProbes`。
+    - `LauncherActivity` 4639 → 4456 行：纯工具方法抽到 `LauncherUtils`，首页升级提示卡抽到 `UpgradeNotice`。
+    - 门禁：`run_all_tests.sh` 全绿；Gradle 单测 91 / 0；`lintRelease` 0 Error / 336 Warning；K90 覆盖安装正常。
 - **下一步拆分顺序（后续按需推进）**：纯规则/模型 → Provider contract → 数据层 → 后端适配 → UI 状态。
-  当前大文件：`LauncherActivity`（UI 编排，建议后续按页面/tab 继续抽）、`MiuiWidgetSettingsActivity` /
-  `WidgetSettingsActivity`（可进一步抽公共基类或外观控制器）、`Diagnostics`（可继续抽体检项）；
-  每次只抽一个无状态逻辑块并保留旧入口，避免大爆炸式改动。
+  当前大文件：`LauncherActivity`（UI 编排，后续可按首页/设置/规则/通知四个 tab 继续抽）、
+  `MiuiWidgetSettingsActivity` / `WidgetSettingsActivity`（仅剩各自预览渲染，规模已明显收敛）、
+  `Diagnostics`（体检项仍在其中，可再抽 `DiagChecks`）；每次只抽一个无状态逻辑块并保留旧入口。
 
 ## P2-6 历史文档把旧测试当现状
 
